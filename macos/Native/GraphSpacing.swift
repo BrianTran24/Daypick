@@ -246,9 +246,9 @@ struct GraphTimeAxis {
         let month = calendar.component(.month, from: stamp.day)
         let day = calendar.component(.day, from: stamp.day)
         if isToday {
-          title = "今天"
+          title = L("今天")
         } else if stampYear == year {
-          title = "\(month)月\(day)日"
+          title = L("%1$@月%2$@日", month, day)
         } else {
           title = "\(stampYear)/\(month)/\(day)"
         }

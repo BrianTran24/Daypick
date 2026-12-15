@@ -7,11 +7,11 @@
 <key>CFBundleIdentifier</key><string>app.daypick.desktop</string>
 <key>CFBundleIconFile</key><string>Daypick.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>3</string>
-<key>CFBundleShortVersionString</key><string>0.2.1</string>
+<key>CFBundleVersion</key><string>7</string>
+<key>CFBundleShortVersionString</key><string>0.2.5</string>
 <key>DaypickUpdatePublicKey</key><string>nspc0L0u3lckbjdmvPHCodWZb1HTkTsakkfqOJ7sNeQ=</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
-<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+<key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
 </dict></plist>

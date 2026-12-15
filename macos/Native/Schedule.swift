@@ -12,7 +12,7 @@ struct DateButtons: View {
         store.day = Clock.add(store.day, delta, unit)
         onNavigate()
       }
-      Button("今天") {
+      Button(L("今天")) {
         store.day = Date()
         onNavigate()
         onToday()
@@ -30,7 +30,7 @@ struct Schedule: View {
   @FocusState private var focusedCard: String?
   private func periodTitle(_ range: ScheduleRange) -> String {
     let start = range.start
-    let locale = Locale(identifier: "zh_CN")
+    let locale = Localization.shared.locale
     switch range.unit {
     case .day:
       return start.formatted(.dateTime.locale(locale).year().month().day())
@@ -51,8 +51,8 @@ struct Schedule: View {
       TaskActionBar {
         DateButtons(unit: range.unit, label: periodTitle(range), onToday: { store.period = 0 })
         Spacer(minLength: 0)
-        Switcher(title: "日历视图", options: [0, 1, 2], selection: $store.period) {
-          ["日", "周", "月"][$0]
+        Switcher(title: L("日历视图"), options: [0, 1, 2], selection: $store.period) {
+          [L("日"), L("周"), L("月")][$0]
         }
       }
       if store.period == 2 {
@@ -61,8 +61,8 @@ struct Schedule: View {
             columns: Array(repeating: GridItem(.flexible(), spacing: 5, alignment: .top), count: 7),
             spacing: 5
           ) {
-            ForEach(Array("一二三四五六日"), id: \.self) { d in
-              Text("周" + String(d)).foregroundStyle(.secondary)
+            ForEach(0..<7, id: \.self) { index in
+              Text(Clock.add(range.first, index), format: .dateTime.weekday(.abbreviated)).foregroundStyle(.secondary)
             }
             ForEach(0..<range.count, id: \.self) { i in
               let date = Clock.add(range.first, i)

@@ -37,7 +37,7 @@ struct ColumnHeading: View {
     Button { store.panel = .column(column) } label: {
       HStack(spacing: 7) {
         TaskStatusIcon(status: column.id, size: 18)
-        Text(column.name).font(DaypickStyle.title.weight(.semibold)).lineLimit(1)
+        Text(column.displayName).font(DaypickStyle.title.weight(.semibold)).lineLimit(1)
         Text("\(count)").foregroundStyle(.secondary).font(DaypickStyle.detail).monospacedDigit()
         Spacer(minLength: 0)
         Image(systemName: "line.3.horizontal").foregroundStyle(.secondary).opacity(hovered ? 1 : 0)
@@ -45,9 +45,9 @@ struct ColumnHeading: View {
       .padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
     }
     .buttonStyle(MenuRow()).onHover { hovered = $0 }
-    .help("点按编辑「\(column.name)」，左右拖动调整顺序")
-    .accessibilityHint("左右拖动可调整列表顺序")
-    .accessibilityLabel("编辑列表，\(column.name)").accessibilityValue("\(count) 项任务")
+    .help(L("点按编辑「%1$@」，左右拖动调整顺序", column.displayName))
+    .accessibilityHint(L("左右拖动可调整列表顺序"))
+    .accessibilityLabel(L("编辑列表，%1$@", column.displayName)).accessibilityValue(L("%1$@ 项任务", count))
   }
 }
 
@@ -62,7 +62,7 @@ struct AddColumn: View {
         Image(systemName: "plus").font(.system(size: 16, weight: .medium))
           .frame(width: 32, height: 32)
           .background(.primary.opacity(0.055), in: Circle())
-        Text("添加列表").font(DaypickStyle.heading)
+        Text(L("添加列表")).font(DaypickStyle.heading)
       }
       .foregroundStyle(hovered ? Color.accentColor : Color.secondary)
       .padding(.top, 32)
@@ -72,7 +72,7 @@ struct AddColumn: View {
       .contentShape(.rect(cornerRadius: 22))
     }
     .buttonStyle(.plain).onHover { hovered = $0 }
-    .accessibilityLabel("添加列表").help("添加列表")
+    .accessibilityLabel(L("添加列表")).help(L("添加列表"))
   }
 }
 
@@ -87,21 +87,24 @@ struct ColumnEditor: View {
 
   init(original: BoardColumn?) {
     self.original = original
-    _name = State(initialValue: original?.name ?? "")
+    _name = State(initialValue: original?.displayName ?? "")
     _icon = State(initialValue: original?.icon ?? "list.bullet")
   }
 
   private var duplicate: Bool {
-    columns.contains { $0.id != original?.id && $0.name.lowercased() == name.clean.lowercased() }
+    let value = name.clean.lowercased()
+    return columns.contains {
+      $0.id != original?.id && ($0.name.lowercased() == value || $0.displayName.lowercased() == value)
+    }
   }
   private var changed: Bool {
-    name.clean != (original?.name ?? "") || icon != (original?.icon ?? "list.bullet")
+    name.clean != (original?.displayName ?? "") || icon != (original?.icon ?? "list.bullet")
   }
   private var valid: Bool { !name.clean.isEmpty && !duplicate }
 
   private func save() {
     guard valid else { return }
-    var fields: [String: Any] = ["name": name.clean, "icon": icon]
+    var fields: [String: Any] = ["name": original?.savedName(name.clean) ?? name.clean, "icon": icon]
     if let original { fields["id"] = original.id }
     if store.change("saveColumn", fields) { store.panel = nil }
   }
@@ -109,17 +112,17 @@ struct ColumnEditor: View {
   var body: some View {
     let color = statusTint(original?.id ?? columns.count)
     VStack(alignment: .leading, spacing: 16) {
-      Text(original == nil ? "添加列表" : "编辑列表").font(DaypickStyle.panelTitle)
+      Text(original == nil ? L("添加列表") : L("编辑列表")).font(DaypickStyle.panelTitle)
       HStack(spacing: 10) {
         Image(systemName: icon).font(.system(size: 16, weight: .medium))
           .foregroundStyle(color).frame(width: 32, height: 32)
           .background(color.opacity(0.14), in: .rect(cornerRadius: 10))
-        TextField("列表名称", text: $name).textFieldStyle(.plain)
+        TextField(L("列表名称"), text: $name).textFieldStyle(.plain)
           .font(DaypickStyle.inputTitle).focused($focused).onSubmit(save)
-          .accessibilityLabel("列表名称")
+          .accessibilityLabel(L("列表名称"))
       }.padding(8).background(.primary.opacity(0.045), in: .rect(cornerRadius: 14))
-      if duplicate { Text("列表名称已存在").foregroundStyle(.red) }
-      Text("列表图标").font(DaypickStyle.heading).foregroundStyle(.secondary)
+      if duplicate { Text(L("列表名称已存在")).foregroundStyle(.red) }
+      Text(L("列表图标")).font(DaypickStyle.heading).foregroundStyle(.secondary)
       LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8), spacing: 8) {
         ForEach(BoardColumn.icons, id: \.0) { symbol, label in
           Button { icon = symbol } label: {
@@ -129,27 +132,30 @@ struct ColumnEditor: View {
               .frame(maxWidth: .infinity, minHeight: 36)
           }
           .buttonStyle(MenuRow(selected: icon == symbol)).tint(color)
-          .accessibilityLabel(label).help(label)
+          .accessibilityLabel(L(label)).help(L(label))
           .accessibilityRemoveTraits(icon == symbol ? [] : .isSelected)
         }
       }
       HStack {
         if original?.id == 2 {
-          Text("此列表中的任务仍视为已完成").foregroundStyle(.secondary)
+          Text(L("此列表中的任务仍视为已完成")).foregroundStyle(.secondary)
         }
         Spacer()
-        Button("取消") {
+        Button(L("取消")) {
           if changed { confirm = true } else { store.panel = nil }
         }.keyboardShortcut(.cancelAction)
-        Button(original == nil ? "添加" : "保存", action: save)
+        Button(original == nil ? L("添加") : L("保存"), action: save)
           .keyboardShortcut(.defaultAction).disabled(!valid)
       }
     }
     .onAppear { focused = true }
-    .alert("保存列表修改？", isPresented: $confirm) {
-      Button("保存", action: save).disabled(!valid)
-      Button("不保存", role: .destructive) { store.panel = nil }
-      Button("继续编辑", role: .cancel) {}
+    .onChange(of: original?.displayName) { previous, next in
+      if name == previous, let next { name = next }
+    }
+    .alert(L("保存列表修改？"), isPresented: $confirm) {
+      Button(L("保存"), action: save).disabled(!valid)
+      Button(L("不保存"), role: .destructive) { store.panel = nil }
+      Button(L("继续编辑"), role: .cancel) {}
     }
   }
 }

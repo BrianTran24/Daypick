@@ -21,14 +21,14 @@ struct BoardInspector: View {
       } else if let item, let owner {
         let key = Key(owner: owner, task: item.id)
         InspectorContent(
-          task: item, line: line.lineTitle, branch: owner.branchId == "main" ? nil : line.name(owner.branchId),
+          task: item, line: line.displayLineTitle, branch: owner.branchId == "main" ? nil : line.name(owner.branchId),
           owner: owner, shown: $shown,
           status: Binding(get: { item.status }, set: { move(item, $0) }))
           .id(key)
       } else {
         VStack(spacing: 10) {
           Image(systemName: "rectangle.stack").font(.title2)
-          Text("暂无卡片").font(DaypickStyle.heading)
+          Text(L("暂无卡片")).font(DaypickStyle.heading)
         }.foregroundStyle(Color.primary.opacity(0.64))
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .overlay(alignment: .topTrailing) {
@@ -37,7 +37,7 @@ struct BoardInspector: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .accessibilityElement(children: .contain).accessibilityLabel("卡片详情")
+    .accessibilityElement(children: .contain).accessibilityLabel(L("卡片详情"))
   }
 }
 
@@ -47,7 +47,7 @@ private struct InspectorCloseButton: View {
     Button { shown = false } label: {
       Image(systemName: "xmark").frame(width: 26, height: 26)
     }.buttonStyle(MenuRow()).foregroundStyle(Color.primary.opacity(0.64))
-      .help("收起详情").accessibilityLabel("收起详情")
+      .help(L("收起详情")).accessibilityLabel(L("收起详情"))
   }
 }
 
@@ -61,7 +61,7 @@ private struct SnapshotInspector: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack {
-        Label("任务快照 · 只读", systemImage: "clock.arrow.circlepath")
+        Label(L("任务快照 · 只读"), systemImage: "clock.arrow.circlepath")
         Spacer()
         InspectorCloseButton(shown: $shown)
       }
@@ -71,17 +71,17 @@ private struct SnapshotInspector: View {
           Text(task.title).font(.system(size: 17, weight: .semibold, design: .rounded))
           HStack {
             TaskStatusIcon(status: task.status)
-            Text(columns.column(task.status).name)
+            Text(columns.column(task.status).displayName)
           }
           Label(branch, systemImage: "arrow.triangle.branch")
-          Label(task.assignees.isEmpty ? "未指派" : task.assignees.labels, systemImage: "person.2")
-          Label(task.deadline.map(Clock.stamp) ?? "未设置截止日期", systemImage: "calendar")
-          Label { Text(priorities[task.priority] + "优先级") } icon: { PriorityFlag(priority: task.priority) }
+          Label(task.assignees.isEmpty ? L("未指派") : task.assignees.labels, systemImage: "person.2")
+          Label(task.deadline.map(Clock.stamp) ?? L("未设置截止日期"), systemImage: "calendar")
+          Label { Text(L("%1$@优先级", L(priorities[task.priority]))) } icon: { PriorityFlag(priority: task.priority) }
           if !task.selectedTags.isEmpty {
-            Label(task.selectedTags.map(\.name).joined(separator: "、"), systemImage: "tag")
+            Label(task.selectedTags.map(\.name).joined(separator: L("、")), systemImage: "tag")
           }
           if !task.notes.isEmpty {
-            Label("备注", systemImage: "text.alignleft").foregroundStyle(.secondary)
+            Label(L("备注"), systemImage: "text.alignleft").foregroundStyle(.secondary)
             Text(task.notes)
           }
         }
@@ -126,24 +126,24 @@ private struct InspectorContent: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
           VStack(alignment: .leading, spacing: 14) {
-            TextField("任务名称", text: title, axis: .vertical)
+            TextField(L("任务名称"), text: title, axis: .vertical)
               .textFieldStyle(.plain).font(.system(size: 17, weight: .semibold, design: .rounded))
-              .accessibilityLabel("任务名称").focused($editing, equals: .title)
+              .accessibilityLabel(L("任务名称")).focused($editing, equals: .title)
               .onSubmit { editing = nil }
-            if columns.count == 3 && columns.allSatisfy({ $0.name.count <= 3 }) {
+            if columns.count == 3 && columns.allSatisfy({ $0.displayName.count <= 3 }) {
               Switcher(
-                title: "状态", options: columns.map(\.id), selection: $status, expand: true,
+                title: L("状态"), options: columns.map(\.id), selection: $status, expand: true,
                 leading: { TaskStatusIcon(status: $0) }
-              ) { columns.column($0).name }
+              ) { columns.column($0).displayName }
             } else {
               Menu {
                 ForEach(columns) { list in
-                  Button(list.name, systemImage: list.icon) { status = list.id }
+                  Button(list.displayName, systemImage: list.icon) { status = list.id }
                 }
               } label: {
                 HStack {
                   TaskStatusIcon(status: status)
-                  Text(columns.column(status).name).lineLimit(1)
+                  Text(columns.column(status).displayName).lineLimit(1)
                   Spacer()
                   Image(systemName: "chevron.up.chevron.down").foregroundStyle(.secondary)
                 }
@@ -151,7 +151,7 @@ private struct InspectorContent: View {
                 .background(.primary.opacity(0.06), in: Capsule())
               }
               .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-              .accessibilityLabel("状态，" + columns.column(status).name)
+              .accessibilityLabel(L("状态，") + columns.column(status).displayName)
             }
           }
           VStack(spacing: 2) {
@@ -162,21 +162,21 @@ private struct InspectorContent: View {
           VStack(alignment: .leading, spacing: 8) {
             let priority = field(\.priority)
             Label {
-              Text("优先级").foregroundStyle(Color.primary.opacity(0.64))
+              Text(L("优先级")).foregroundStyle(Color.primary.opacity(0.64))
             } icon: {
               PriorityFlag(priority: priority.wrappedValue)
             }
             Switcher(
-              title: "优先级", options: priorityOrder, selection: priority,
+              title: L("优先级"), options: priorityOrder, selection: priority,
               expand: true
-            ) { priorities[$0] }
+            ) { L(priorities[$0]) }
           }
           VStack(alignment: .leading, spacing: 10) {
-            Label("备注", systemImage: "text.alignleft").foregroundStyle(Color.primary.opacity(0.64))
-            TextField("添加备注", text: field(\.notes), axis: .vertical)
+            Label(L("备注"), systemImage: "text.alignleft").foregroundStyle(Color.primary.opacity(0.64))
+            TextField(L("添加备注"), text: field(\.notes), axis: .vertical)
               .textFieldStyle(.plain).lineLimit(4...).focused($editing, equals: .notes)
               .padding(12).background(.primary.opacity(0.045), in: .rect(cornerRadius: 12))
-              .accessibilityLabel("备注")
+              .accessibilityLabel(L("备注"))
           }
         }.padding(.horizontal, 16).padding(.vertical, 12)
       }
@@ -193,11 +193,11 @@ private struct InspectorContent: View {
       }
     }
     .onDisappear { store.flushInspector() }
-    .alert("删除任务「\(task.title)」？", isPresented: $deleting) {
-      Button("删除", role: .destructive) {
-        store.change("remove", ["id": task.id], undo: "任务已删除")
+    .alert(L("删除任务「%1$@」？", task.title), isPresented: $deleting) {
+      Button(L("删除"), role: .destructive) {
+        store.change("remove", ["id": task.id], undo: L("任务已删除"))
       }
-      Button("取消", role: .cancel) {}
+      Button(L("取消"), role: .cancel) {}
     }
   }
 
@@ -216,7 +216,7 @@ private struct InspectorContent: View {
       Spacer(minLength: 0)
       Button { deleting = true } label: {
         Image(systemName: "trash").frame(width: 26, height: 26)
-      }.help("删除任务").accessibilityLabel("删除任务")
+      }.help(L("删除任务")).accessibilityLabel(L("删除任务"))
       InspectorCloseButton(shown: $shown)
     }
     .buttonStyle(MenuRow()).foregroundStyle(Color.primary.opacity(0.64))
@@ -226,13 +226,13 @@ private struct InspectorContent: View {
   private var deadlineRow: some View {
     Button { deadlineOpen = true } label: {
       HStack {
-        Label("截止日期", systemImage: "calendar").foregroundStyle(Color.primary.opacity(0.64))
+        Label(L("截止日期"), systemImage: "calendar").foregroundStyle(Color.primary.opacity(0.64))
         Spacer()
         if let deadline = task.deadline {
           Text(Clock.stamp(deadline)).monospacedDigit()
             .foregroundStyle(task.status != 2 && deadline < Date() ? Color.red : Color.primary)
         } else {
-          Text("未设置").foregroundStyle(Color.primary.opacity(0.48))
+          Text(L("未设置")).foregroundStyle(Color.primary.opacity(0.48))
         }
       }.frame(minHeight: 32)
     }.buttonStyle(MenuRow())
@@ -248,10 +248,10 @@ private struct InspectorContent: View {
     let tags = task.selectedTags
     return Button { tagsOpen = true } label: {
       HStack(alignment: .top) {
-        Label("标签", systemImage: "tag").foregroundStyle(Color.primary.opacity(0.64)).fixedSize()
+        Label(L("标签"), systemImage: "tag").foregroundStyle(Color.primary.opacity(0.64)).fixedSize()
         Spacer()
         if tags.isEmpty {
-          Text("未设置").foregroundStyle(Color.primary.opacity(0.48))
+          Text(L("未设置")).foregroundStyle(Color.primary.opacity(0.48))
         } else {
           TagRows {
             ForEach(tags) { tag in
@@ -264,7 +264,7 @@ private struct InspectorContent: View {
         }
       }.padding(.vertical, 8).frame(minHeight: 32)
     }.buttonStyle(MenuRow())
-      .accessibilityLabel("标签，" + (tags.isEmpty ? "未设置" : tags.map(\.name).joined(separator: "、")))
+      .accessibilityLabel(L("标签，") + (tags.isEmpty ? L("未设置") : tags.map(\.name).joined(separator: L("、"))))
       .popover(isPresented: $tagsOpen) {
         TagPanel(tags: field(\.selectedTags), saved: store.workspace?.tagOptions ?? [])
       }

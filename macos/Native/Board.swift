@@ -160,7 +160,7 @@ struct Board: View {
   }
 
   private func arrow(left: Bool, reader: ScrollViewProxy) -> some View {
-    let label = left ? "向左滚动列表" : "向右滚动列表"
+    let label = left ? L("向左滚动列表") : L("向右滚动列表")
     let enabled = left ? visible.minX > 1 : visible.maxX < contentWidth - 1
     return Button {
       let step = BoardMetrics.step
@@ -191,6 +191,7 @@ struct Board: View {
       let drag = cardDrag(grab, in: viewport)
       let slide = columnDrag(grab)
       let speed = horizontalSpeed(in: viewport)
+      let shadowRoom: CGFloat = slide == nil ? 0 : 12
       ScrollView(.horizontal) {
         HStack(alignment: .top, spacing: BoardMetrics.gap) {
           ForEach(Array(columns.enumerated()), id: \.element.id) { index, list in
@@ -209,6 +210,9 @@ struct Board: View {
         } action: { visible = $0 }
       }
       .coordinateSpace(.named("boardViewport"))
+      // Only crop the lifted list's shadow at edges that fade into more columns.
+      .scrollClipDisabled(slide != nil)
+      .padding(shadowRoom)
       .mask {
         HStack(spacing: 0) {
           LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
@@ -217,7 +221,10 @@ struct Board: View {
           LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
             .frame(width: BoardMetrics.fadeLength(hidden: contentWidth - visible.maxX, extent: visible.width))
         }
+        .padding(.leading, visible.minX > 0 ? shadowRoom : 0)
+        .padding(.trailing, visible.maxX < contentWidth ? shadowRoom : 0)
       }
+      .padding(-shadowRoom)
       .overlay(alignment: .topLeading) { dragPreview(drag, in: viewport) }
       .onChange(of: columns.count) { old, new in
         if new > old, let last = columns.last {
@@ -262,9 +269,9 @@ struct Board: View {
     if let drag, let r = grab?.cardFrame {
       let x = r.minX + drag.translation.width - scrollX
       let y = r.minY + drag.translation.height
-      Card(item: drag.task, origin: scope.origins[drag.task.id])
+      Card(item: drag.task, origin: scope.origins[drag.task.id],
+        lift: .drop(color: .black.opacity(0.24), radius: 12, y: 6))
         .frame(width: r.width, height: r.height)
-        .shadow(color: .black.opacity(0.24), radius: 12, y: 6)
         .offset(
           x: BoardMetrics.previewOrigin(x, length: r.width, extent: viewport.width),
           y: BoardMetrics.previewOrigin(y, length: r.height, extent: viewport.height))
@@ -280,14 +287,16 @@ struct Board: View {
     let previewX = BoardMetrics.previewOrigin(
       origin + (slide?.translation ?? 0), length: BoardMetrics.width, extent: viewport.width)
     let motion: Animation? = reduceMotion || slide == nil ? nil : .spring(duration: 0.26, bounce: 0.06)
+    let well = RoundedRectangle(cornerRadius: 22, style: .continuous)
     return column(list, index: index, viewport: viewport, drag: drag)
       .frame(width: BoardMetrics.width)
+      .clipShape(well)
       .background {
         // A single opaque surface keeps cards in other columns out of the lifted list.
-        let well = RoundedRectangle(cornerRadius: 22, style: .continuous)
         if lifted {
-          well.fill(Color(white: scheme == .dark ? 0.15 : 0.94))
-            .shadow(color: .black.opacity(scheme == .dark ? 0.32 : 0.14), radius: 8, y: 2)
+          let base = Color(white: scheme == .dark ? 0.15 : 0.94)
+          let shadow = Color.black.opacity(scheme == .dark ? 0.32 : 0.14)
+          well.fill(base.shadow(.drop(color: shadow, radius: 6, y: 2)))
         } else {
           well.fill(.black.opacity(scheme == .dark ? 0.20 : 0.035))
             .overlay { if drag?.column == list.id { well.fill(statusTint(list.id).opacity(0.085)) } }
@@ -306,8 +315,8 @@ struct Board: View {
     return VStack(alignment: .leading, spacing: 0) {
       ColumnHeading(column: list, count: items.count)
         .highPriorityGesture(gesture(.column(status), in: viewport))
-        .accessibilityAction(named: "列表左移") { reorder(index, to: index - 1) }
-        .accessibilityAction(named: "列表右移") { reorder(index, to: index + 1) }
+        .accessibilityAction(named: L("列表左移")) { reorder(index, to: index - 1) }
+        .accessibilityAction(named: L("列表右移")) { reorder(index, to: index + 1) }
         .padding(.horizontal, 6).padding(.top, 7)
       BoardAddCard(status: status, activeColumn: $activeColumn)
         .padding(.horizontal, 10).padding(.top, 6)
@@ -358,7 +367,7 @@ struct Board: View {
               .contextMenu {
                 ForEach(columns) { destination in
                   if destination.id != status {
-                    Button(destination.name, systemImage: destination.icon) {
+                    Button(destination.displayName, systemImage: destination.icon) {
                       move(item, to: destination.id)
                     }
                   }
@@ -366,7 +375,7 @@ struct Board: View {
               }
           }
           if items.isEmpty && preview.slotY == nil {
-            Text("暂无任务").font(DaypickStyle.detail).foregroundStyle(.tertiary).padding(.top, 40)
+            Text(L("暂无任务")).font(DaypickStyle.detail).foregroundStyle(.tertiary).padding(.top, 40)
           }
         }
         .frame(maxWidth: .infinity)
@@ -482,6 +491,7 @@ struct Card: View {
   let item: Item
   var origin: String? = nil
   var focused = false
+  var lift: ShadowStyle?
   @Environment(\.colorScheme) var scheme
   private let radius: CGFloat = 14
   private var dark: Bool { scheme == .dark }
@@ -535,12 +545,17 @@ struct Card: View {
       status: item.status, radius: radius, baseOpacity: dark ? 0.17 : 0.07, focused: focused))
     .background {
       // An opaque base isolates the status tint from the glass behind the board.
-      RoundedRectangle(cornerRadius: radius, style: .continuous)
-        .fill(LinearGradient(
-          colors: dark ? [Color(white: 0.24), Color(white: 0.185)] : [.white, Color(white: 0.995)],
-          startPoint: .topLeading, endPoint: .bottomTrailing))
-        .shadow(color: .black.opacity(dark ? 0.20 : 0.065), radius: 0.8, y: 1)
-        .shadow(color: .black.opacity(dark ? 0.14 : 0.045), radius: 3, y: 2)
+      let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+      let base = LinearGradient(
+        colors: dark ? [Color(white: 0.24), Color(white: 0.185)] : [.white, Color(white: 0.995)],
+        startPoint: .topLeading, endPoint: .bottomTrailing)
+        .shadow(.drop(color: .black.opacity(dark ? 0.20 : 0.065), radius: 0.8, y: 1))
+        .shadow(.drop(color: .black.opacity(dark ? 0.14 : 0.045), radius: 3, y: 2))
+      if let lift {
+        shape.fill(base.shadow(lift))
+      } else {
+        shape.fill(base)
+      }
     }
   }
 }

@@ -13,6 +13,7 @@ import SwiftUI
   @AppStorage("lastAppTagCheck") private var lastAppTagCheck = 0.0
   @Environment(\.scenePhase) private var scenePhase
   var body: some Scene {
+    let locale = Localization.shared.locale
     Window(title, id: "workspace") {
       Group {
         #if DAYPICK_LIVE
@@ -45,26 +46,27 @@ import SwiftUI
         .preferredColorScheme(
           store.theme == "system" ? nil : store.theme == "light" ? .light : .dark
         )
-        .environment(\.locale, Locale(identifier: "zh_CN"))
+        .environment(\.locale, locale)
     }
     .windowToolbarStyle(.unified(showsTitle: false))
     .defaultSize(width: 1180, height: 760)
     .commands {
-      #if !DAYPICK_LIVE
       CommandGroup(after: .appInfo) {
+        LanguageMenu()
+        #if !DAYPICK_LIVE
         Button(store.appUpdateTitle) { store.panel = .appUpdate }
           .disabled(!store.editable || store.busy)
+        #endif
       }
-      #endif
       CommandGroup(replacing: .newItem) {
-        Button("添加卡片") { store.focusID = UUID() }.keyboardShortcut("n").disabled(!store.editable)
-        Button("GitHub 仓库同步…") { store.panel = .sync() }.keyboardShortcut(",").disabled(
+        Button(L("添加卡片")) { store.focusID = UUID() }.keyboardShortcut("n").disabled(!store.editable)
+        Button(L("GitHub 仓库同步…")) { store.panel = .sync() }.keyboardShortcut(",").disabled(
           !store.editable)
-        Button("在访达中显示数据文件夹") { NSWorkspace.shared.open(store.root) }
+        Button(L("在访达中显示数据文件夹")) { NSWorkspace.shared.open(store.root) }
       }
       CommandGroup(after: .toolbar) {
         ForEach(Array(Page.allCases.enumerated()), id: \.offset) { n, p in
-          Button(p.rawValue) { store.page = p }.keyboardShortcut(
+          Button(L(p.rawValue)) { store.page = p }.keyboardShortcut(
             KeyEquivalent(Character(String(n + 1)))
           ).disabled(!store.editable)
         }

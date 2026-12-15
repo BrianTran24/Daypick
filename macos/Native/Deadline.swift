@@ -34,14 +34,14 @@ struct DeadlinePanel: View {
   var body: some View {
     VStack(spacing: 14) {
       HStack {
-        Text(mode == .edit ? "截止日期" : "截止时间（必填）").font(DaypickStyle.heading)
+        Text(mode == .edit ? L("截止日期") : L("截止时间（必填）")).font(DaypickStyle.heading)
         Spacer()
         Text(selection, format: .dateTime.month().day().weekday(.wide))
           .foregroundStyle(.secondary).font(DaypickStyle.detail)
       }
       let today = Clock.calendar.startOfDay(for: Date())
       Switcher(
-        title: "快捷日期", options: [0, 1, 2],
+        title: L("快捷日期"), options: [0, 1, 2],
         selection: Binding(
           get: {
             Clock.calendar.dateComponents(
@@ -51,16 +51,16 @@ struct DeadlinePanel: View {
           set: { choose(Clock.add(today, $0)) }
         ),
         expand: true
-      ) { ["今天", "明天", "后天"][$0] }
+      ) { [L("今天"), L("明天"), L("后天")][$0] }
       VStack(spacing: 7) {
         DateSwitcher(
           unit: .month,
-          label: month.formatted(.dateTime.locale(Locale(identifier: "zh_CN")).year().month(.wide))
+          label: month.formatted(.dateTime.locale(Localization.shared.locale).year().month(.wide))
         ) { month = Clock.add(month, $0, .month) }
         let first = Clock.first(month, .weekOfYear)
         LazyVGrid(columns: columns, spacing: 3) {
-          ForEach(Array("一二三四五六日"), id: \.self) { weekday in
-            Text(String(weekday)).font(.caption).foregroundStyle(.secondary).frame(height: 22)
+          ForEach(0..<7, id: \.self) { index in
+            Text(Clock.add(first, index), format: .dateTime.weekday(.narrow)).font(.caption).foregroundStyle(.secondary).frame(height: 22)
           }
           ForEach(0..<42, id: \.self) { offset in
             dayButton(Clock.add(first, offset))
@@ -82,26 +82,25 @@ struct DeadlinePanel: View {
       }
       HStack(spacing: 7) {
         Image(systemName: "clock").foregroundStyle(.secondary)
-        Text("时间")
+        Text(L("时间"))
         Spacer()
-        Button("当天结束") {
+        Button(L("当天结束")) {
           selection = Clock.date(Clock.key(selection), 1439)
         }
         .font(.caption).buttonStyle(.plain).foregroundStyle(.secondary)
-        DatePicker("截止时间", selection: $selection, displayedComponents: .hourAndMinute)
+        DatePicker(L("截止时间"), selection: $selection, displayedComponents: .hourAndMinute)
           .datePickerStyle(.field).labelsHidden().fixedSize()
-          .environment(\.locale, Locale(identifier: "en_GB"))
       }.padding(.horizontal, 10).frame(height: 38)
         .background(.primary.opacity(0.045), in: .rect(cornerRadius: 10))
       HStack(spacing: 10) {
         if canClear {
-          Button("清除") { commit(nil) }.buttonStyle(.plain).foregroundStyle(.secondary)
+          Button(L("清除")) { commit(nil) }.buttonStyle(.plain).foregroundStyle(.secondary)
         }
         Spacer()
-        Button("取消") {
+        Button(L("取消")) {
           if let cancel { cancel() } else { dismiss() }
         }.keyboardShortcut(.cancelAction)
-        Button(mode == .quickAdd ? "确定并添加" : "确定") { commit(selection) }
+        Button(mode == .quickAdd ? L("确定并添加") : L("确定")) { commit(selection) }
           .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
       }.controlSize(.regular)
     }

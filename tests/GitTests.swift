@@ -12,6 +12,13 @@ import Foundation
     }
     print("Git launcher, missing developer tools, Command Line Tools and Xcode detection passed")
     let root = URL(fileURLWithPath: CommandLine.arguments[1])
+    let pass = "test-only-daypick"
+    for label in ["A", "B", "C"] {
+      var lines = SampleWorkspace.make(today: "2026-12-14")
+      lines[0].name = "private-demo-" + label
+      let encrypted = try Vault.seal(OrderedJSON(encoding: lines).json, password: pass)
+      try encrypted.write(to: root.appendingPathComponent(label + ".enc"))
+    }
     func data(_ name: String) throws -> Data {
       try Data(contentsOf: root.appendingPathComponent(name + ".enc"))
     }
@@ -75,6 +82,10 @@ import Foundation
     rejected { _ = try a.push(data("C"), base: "") }
     let last = try a.fetch()
     precondition(last["head"] == second)
+    let content = try Vault.open(Data(base64Encoded: last["data"]!)!, password: pass)
+    let decoded = try WorkspaceValidation.validate(OrderedJSON(content))
+    precondition(decoded.first?["name"].text == "private-demo-B")
+    print("Encrypted remote snapshot and conflict protection passed")
     print("Repository validation, first connection, HTTPS fallback, reconnect and conflicts passed")
   }
 }

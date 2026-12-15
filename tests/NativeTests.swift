@@ -1,12 +1,12 @@
 import Foundation
 
 @main struct NativeTests {
-  @MainActor private static func checkBranchDetails(root: URL, script: URL, original: Space) throws {
+  @MainActor private static func checkBranchDetails(root: URL, original: Space) throws {
     let dir = root.appendingPathComponent("branch-detail")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     try FileManager.default.copyItem(at: root.appendingPathComponent("workspace.json"),
       to: dir.appendingPathComponent("workspace.json"))
-    let store = Store(root: dir, script: script)
+    let store = Store(root: dir)
     let raw = try store.query("repos")
     let main = original.branches[0], a = original.branches[1], b = original.branches[2]
     precondition(main.ownTasks == main.tasks && main.ownTasks.count == 8)
@@ -56,12 +56,12 @@ import Foundation
     print("Selected branch tasks, legacy copies, empty branches and independent additions passed")
   }
 
-  @MainActor private static func checkMainOverview(root: URL, script: URL) throws {
+  @MainActor private static func checkMainOverview(root: URL) throws {
     let dir = root.appendingPathComponent("main-overview")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     try FileManager.default.copyItem(at: root.appendingPathComponent("workspace.json"),
       to: dir.appendingPathComponent("workspace.json"))
-    let store = Store(root: dir, script: script)
+    let store = Store(root: dir)
     let w = store.workspace!
     let line = w.space
     let a = line.branches[1], b = line.branches[2]
@@ -101,8 +101,7 @@ import Foundation
 
   @MainActor static func main() async throws {
     let root = URL(fileURLWithPath: CommandLine.arguments[1])
-    let script = root.appendingPathComponent("Domain.js")
-    let store = Store(root: root, script: script)
+    let store = Store(root: root)
     guard let w = store.workspace else { throw Issue(store.error ?? "load failed") }
     let json = try store.query("repos")
     let pass = "备份测试密钥-e\u{301}-daypick"
@@ -116,9 +115,10 @@ import Foundation
     precondition((try? Vault.open(tampered, password: pass)) == nil)
     precondition((try? Vault.open(native, password: "wrong-password-test")) == nil)
     precondition(w.branch.tasks.count == 8)
-    try MigrationTests.run(root: root, script: script)
-    try checkBranchDetails(root: root, script: script, original: w.space)
-    try checkMainOverview(root: root, script: script)
+    try StorageTests.run(root: root)
+    try MigrationTests.run(root: root)
+    try checkBranchDetails(root: root, original: w.space)
+    try checkMainOverview(root: root)
     precondition(store.change("branch", ["name": "独立分支"]))
     store.draft = "准备评审 明天 11:30 P1 // 评审材料"
     store.add()
@@ -136,7 +136,7 @@ import Foundation
     store.undo()
     precondition(store.workspace!.branch.id == b.id)
     precondition(store.change("merge", ["choices": [String: String]()]))
-    let restored = Store(root: root, script: script)
+    let restored = Store(root: root)
     precondition(restored.workspace!.branch.tasks.count == 9)
     precondition(restored.workspace!.space.history.first?.id == b.id)
     let before = try Data(contentsOf: store.file)
@@ -164,7 +164,7 @@ import Foundation
     precondition(!link(legacy.id, foreign))
     precondition(link(legacy.id, first))
     precondition(restored.workspace!.branch.tasks == legacy.tasks)
-    let reload = Store(root: root, script: script)
+    let reload = Store(root: root)
     let children = reload.workspace!.space.branchGroups[first.id]!.map(\.id)
     precondition(children.contains(legacy.id) && children.contains(linked.id))
     reload.select(initial.id)
@@ -192,7 +192,7 @@ import Foundation
     let allStories = try reload.query("repos")
     let repo = try GitHubRepository("Example/Private")
     precondition(reload.setRepository((repo.ssh, true)))
-    let linkedStore = Store(root: root, script: script)
+    let linkedStore = Store(root: root)
     precondition(linkedStore.sync.repository == repo && linkedStore.sync.needsPull == true)
     let encrypted = try Vault.seal(linkedStore.query("repos"), password: pass)
     let opened = try Vault.open(encrypted, password: pass)
@@ -202,33 +202,33 @@ import Foundation
     precondition(linkedStore.change("sync", ["sync": synced.dictionary]))
     precondition(linkedStore.sync.needsPull == nil && linkedStore.sync.time == 1234)
     precondition(linkedStore.setRepository(nil))
-    let offline = Store(root: root, script: script)
+    let offline = Store(root: root)
     let stillLocal = try offline.query("repos")
     precondition(offline.sync.dictionary.isEmpty && stillLocal == allStories)
     precondition(offline.setRepository((repo.https, false)))
     precondition(offline.sync.address == repo.https && offline.sync.head == nil && offline.sync.hash == nil)
     precondition(offline.sync.time == nil && offline.sync.needsPull == false)
     print("Full workspace encryption, repository settings, disconnect and reconnect passed")
-    try testComposer(root: root, script: script)
-    testBoardCreation(root: root, script: script)
-    try testSidebarActions(root: root, script: script)
-    testBoardInspector(root: root, script: script)
-    testGraphInspector(root: root, script: script)
-    testDateInspectors(root: root, script: script)
+    try testComposer(root: root)
+    testBoardCreation(root: root)
+    try testSidebarActions(root: root)
+    testBoardInspector(root: root)
+    testGraphInspector(root: root)
+    testDateInspectors(root: root)
     testHeatmapGroups()
     testGraphSpacing()
     testGraphTimeAxis()
     testGraphDays()
-    try await testInspectorAutosave(root: root, script: script)
+    try await testInspectorAutosave(root: root)
     testBoardReflow()
     testBoardEdges()
-    testColumnDrag(root: root, script: script)
+    testColumnDrag(root: root)
     print("Story navigation, parallel branches and menu aim passed")
     print("Task branch grouping, linking, persistence and orphan recovery passed")
     print("Native workspace, branch, task, persistence and vault checks passed")
   }
 
-  @MainActor private static func testColumnDrag(root: URL, script: URL) {
+  @MainActor private static func testColumnDrag(root: URL) {
     let step = BoardMetrics.step
     let slide = ColumnDrag(source: 1, translation: 2 * step, count: 5)
     precondition(slide.target == 3)
@@ -251,7 +251,7 @@ import Foundation
     precondition(next(viewport.width / 2, step) == nil && next(-1, step) == nil)
 
     let folder = root.appendingPathComponent("list-order")
-    let store = Store(root: folder, script: script)
+    let store = Store(root: folder)
     let original = store.workspace!.taskScope.tasks
     precondition(store.change("moveColumn", ["id": 2, "target": 0]))
     precondition(store.workspace!.space.boardColumns.map(\.id) == [2, 0, 1])
@@ -259,7 +259,7 @@ import Foundation
     precondition(store.change("saveColumn", ["name": "空列表", "icon": "tray"]))
     let extra = store.workspace!.space.boardColumns.last!.id
     precondition(store.change("moveColumn", ["id": extra, "target": 0]))
-    let restored = Store(root: folder, script: script)
+    let restored = Store(root: folder)
     precondition(restored.workspace!.space.boardColumns.map(\.id) == [2, extra, 0, 1])
     precondition(restored.workspace!.taskScope.tasks == original)
     print("Board list positions, edge scrolling, independent task status and persisted order passed")
@@ -331,9 +331,9 @@ import Foundation
     print("Board drag spacing, variable heights, ordering, empty columns and cancellation passed")
   }
 
-  @MainActor private static func testBoardCreation(root: URL, script: URL) {
+  @MainActor private static func testBoardCreation(root: URL) {
     let folder = root.appendingPathComponent("board-creation")
-    let store = Store(root: folder, script: script)
+    let store = Store(root: folder)
     precondition(store.change("branch", ["name": "列内添加"]))
     let target = store.workspace!.selection
     for column in [1, 1, 2, 0] {
@@ -347,7 +347,7 @@ import Foundation
       precondition(previous.allSatisfy { $0.status != column || $0.rank > card.rank })
       precondition(!store.hasTaskDraft && store.error == nil)
     }
-    let restored = Store(root: folder, script: script)
+    let restored = Store(root: folder)
     precondition(restored.workspace!.branch.ownTasks.map(\.status) == [0, 2, 1, 1])
     precondition(priorityOrder.map { priorities[$0] } == ["低", "中", "高"])
     for (label, expected) in [("低", 2), ("中", 1), ("高", 0)] {
@@ -361,13 +361,13 @@ import Foundation
     restored.draft = "发布 明天 高"
     restored.draftPriority = 2
     restored.add()
-    let saved = Store(root: folder, script: script).workspace!.branch.ownTasks
+    let saved = Store(root: folder).workspace!.branch.ownTasks
     precondition(saved.prefix(4).map(\.priority) == [2, 0, 1, 2] && saved[0].title == "发布")
     print("Board column creation, repeated entry and persistence passed")
   }
 
-  @MainActor static func testBoardInspector(root: URL, script: URL) {
-    let store = Store(root: root.appendingPathComponent("inspector"), script: script)
+  @MainActor static func testBoardInspector(root: URL) {
+    let store = Store(root: root.appendingPathComponent("inspector"))
     let line = store.workspace!.space
     precondition(store.change("branch", ["name": "详情归属"]))
     let owner = store.workspace!.selection
@@ -527,8 +527,8 @@ import Foundation
     print("Branch curves, shared gaps, edge turns and empty archived tracks passed")
   }
 
-  @MainActor static func testGraphInspector(root: URL, script: URL) {
-    let store = Store(root: root.appendingPathComponent("graph-inspector"), script: script)
+  @MainActor static func testGraphInspector(root: URL) {
+    let store = Store(root: root.appendingPathComponent("graph-inspector"))
     let main = store.workspace!.selection
     precondition(store.change("branch", ["name": "详情支线"]))
     let owner = store.workspace!.selection
@@ -552,9 +552,9 @@ import Foundation
     print("Graph inspector ignores board filters and saves to the originating branch on navigation")
   }
 
-  @MainActor private static func testDateInspectors(root: URL, script: URL) {
+  @MainActor private static func testDateInspectors(root: URL) {
     let folder = root.appendingPathComponent("date-inspectors")
-    let store = Store(root: folder, script: script)
+    let store = Store(root: folder)
     let main = store.workspace!.selection
     precondition(store.change("branch", ["name": "排期支线"]))
     let owner = store.workspace!.selection
@@ -595,7 +595,7 @@ import Foundation
     store.editInspector(task.id, owner: owner, \.notes, to: "热力图修改")
     store.page = .calendar
     precondition(selected() == nil && store.workspace!.selection == main)
-    let restored = Store(root: folder, script: script)
+    let restored = Store(root: folder)
     restored.select(owner.repoId, owner.branchId)
     let saved = restored.workspace!.branch.ownTasks[0]
     precondition(saved.title == "日历修改" && saved.notes == "热力图修改" && saved.deadline == nil)
@@ -642,13 +642,13 @@ import Foundation
     print("Heatmap date selection, assignees, priorities, ordered custom statuses and counts passed")
   }
 
-  @MainActor static func testInspectorAutosave(root: URL, script: URL) async throws {
+  @MainActor static func testInspectorAutosave(root: URL) async throws {
     struct Event: Decodable {
       let task: Item?
       let author: ChangeAuthor?
     }
     let directory = root.appendingPathComponent("autosave")
-    let store = Store(root: directory, script: script)
+    let store = Store(root: directory)
     try store.setLocalName("编辑者")
     let line = store.workspace!.space
     let main = store.workspace!.selection
@@ -673,7 +673,7 @@ import Foundation
     let changes = try history()
     precondition(current().title == "新的 名称" && changes.count == before + 1)
     precondition(changes.first?.task == current() && changes.first?.author?.localName == "编辑者")
-    let saved = Store(root: directory, script: script)
+    let saved = Store(root: directory)
     precondition(saved.workspace?.taskScope.tasks.first { $0.id == task.id } == current())
     store.editInspector(task.id, owner: owner, \.title, to: "    ")
     store.editInspector(task.id, owner: owner, \.title, to: current().title)
@@ -714,13 +714,13 @@ import Foundation
     precondition(current().notes == "删除前" && store.error == nil)
     let final = try store.query("repos")
     try await Task.sleep(for: .milliseconds(500))
-    let restored = try Store(root: directory, script: script).query("repos")
+    let restored = try Store(root: directory).query("repos")
     precondition(final == restored)
     print("Inspector live preview, batched history, immediate fields, navigation and undo passed")
   }
 
-  @MainActor static func testSidebarActions(root: URL, script: URL) throws {
-    let store = Store(root: root.appendingPathComponent("sidebar"), script: script)
+  @MainActor static func testSidebarActions(root: URL) throws {
+    let store = Store(root: root.appendingPathComponent("sidebar"))
     let first = store.workspace!.space
     precondition(store.change("branch", ["name": "正在浏览"]))
     let selected = store.workspace!.selection
@@ -744,9 +744,9 @@ import Foundation
     precondition(store.taskTarget == Selection(repoId: first.id, branchId: target.branchId))
   }
 
-  @MainActor static func testComposer(root: URL, script: URL) throws {
+  @MainActor static func testComposer(root: URL) throws {
     let folder = root.appendingPathComponent("composer")
-    let store = Store(root: folder, script: script)
+    let store = Store(root: folder)
     let first = store.workspace!.space
     let foreign = store.workspace!.repos[1]
     precondition(store.change("newLine", ["space": first.storyID, "name": "主线二"]))
@@ -795,7 +795,7 @@ import Foundation
     precondition(store.workspace!.lines[0].tasks == first.tasks)
     precondition(store.tags.isEmpty && store.priority == 1 && store.deadline == nil)
     precondition(store.taskTarget == Selection(repoId: second.id, branchId: branch.id))
-    let saved = Store(root: folder, script: script)
+    let saved = Store(root: folder)
     precondition(saved.workspace!.branch.tasks[0] == added && saved.taskTarget == store.taskTarget)
     precondition(saved.workspace!.tagOptions == tags)
     precondition(
@@ -840,7 +840,7 @@ import Foundation
     let clear = try Vault.open(Vault.seal(json, password: pass), password: pass)
     let preview = try saved.query("preview", ["content": clear])
     precondition(json == preview)
-    let restored = Store(root: folder, script: script)
+    let restored = Store(root: folder)
     precondition(restored.taskTarget == nil)
     restored.select(foreign.id)
     precondition(restored.taskTarget == Selection(repoId: foreign.id, branchId: "main"))
@@ -878,7 +878,7 @@ import Foundation
     restored.add(in: review.id)
     precondition(restored.workspace!.branch.tasks.first?.status == review.id)
     precondition(restored.change("saveColumn", ["id": review.id, "name": "检查", "icon": "flag"]))
-    let reopened = Store(root: folder, script: script)
+    let reopened = Store(root: folder)
     let savedColumn = reopened.workspace!.space.boardColumns.last!
     precondition(savedColumn.id == review.id && savedColumn.name == "检查" && savedColumn.icon == "flag")
     precondition(reopened.workspace!.branch.tasks.first?.status == review.id)

@@ -27,7 +27,7 @@ struct SyncKeychain: SyncSecrets {
     if status == errSecItemNotFound { return nil }
     guard status == errSecSuccess, let bytes = result as? Data,
       let password = String(data: bytes, encoding: .utf8)
-    else { throw Issue("无法读取加密口令，请检查本机钥匙串。") }
+    else { throw Issue(L("无法读取加密口令，请检查本机钥匙串。")) }
     return password
   }
   func write(_ password: String, for address: String) throws {
@@ -39,12 +39,12 @@ struct SyncKeychain: SyncSecrets {
     if status == errSecDuplicateItem {
       status = SecItemUpdate(request as CFDictionary, values as CFDictionary)
     }
-    guard status == errSecSuccess else { throw Issue("无法在本机钥匙串保存加密口令。") }
+    guard status == errSecSuccess else { throw Issue(L("无法在本机钥匙串保存加密口令。")) }
   }
   func remove(_ address: String) throws {
     let status = SecItemDelete(try query(address) as CFDictionary)
     guard status == errSecSuccess || status == errSecItemNotFound else {
-      throw Issue("无法清除钥匙串中的同步口令。")
+      throw Issue(L("无法清除钥匙串中的同步口令。"))
     }
   }
 }
@@ -70,7 +70,7 @@ struct SyncService: Sendable {
   var open: @Sendable (URL, String) throws -> GitStore = { try GitStore(root: $0, address: $1) }
 
   struct NeedsPassword: LocalizedError {
-    var errorDescription: String? { "请重新输入工作区加密口令。" }
+    var errorDescription: String? { L("请重新输入工作区加密口令。") }
   }
 
   func password(_ address: String, typed: String = "") throws -> String {
@@ -82,13 +82,13 @@ struct SyncService: Sendable {
   private func read(_ git: GitStore, password: String) throws -> RemoteVersion {
     let remote = try git.readSnapshot()
     guard let head = remote["head"], let blob = remote["data"], let data = Data(base64Encoded: blob)
-    else { throw Issue("仓库数据不完整。") }
+    else { throw Issue(L("仓库数据不完整。")) }
     return RemoteVersion(head: head, content: try Vault.open(data, password: password))
   }
 
   func load(root: URL, address: String, password: String) throws -> RemoteVersion {
     guard let version = try update(root: root, address: address, after: nil, password: password)
-    else { throw Issue("仓库里没有可载入的数据。") }
+    else { throw Issue(L("仓库里没有可载入的数据。")) }
     return version
   }
 
@@ -98,7 +98,7 @@ struct SyncService: Sendable {
     let git = try open(root, address)
     let head = try git.remoteHead()
     guard head != known else { return nil }
-    guard head != nil else { throw Issue("仓库中的同步分支已移除，请检查仓库。") }
+    guard head != nil else { throw Issue(L("仓库中的同步分支已移除，请检查仓库。")) }
     let pass = try password(address, typed: typed)
     do { return try read(git, password: pass) } catch is Vault.AuthenticationFailure
       where typed.isEmpty
@@ -109,12 +109,14 @@ struct SyncService: Sendable {
 
   func commonBase(root: URL, info: SyncInfo, password typed: String) throws -> String {
     guard let address = info.address, let head = info.head, let hash = info.hash else {
-      throw Issue("没有共同的同步版本，请先导出本机备份。两份数据均已保留。")
+      throw Issue(L("没有共同的同步版本，请先导出本机备份。两份数据均已保留。"))
     }
     let bytes = try open(root, address).baseSnapshot(head)
-    let base = try Vault.open(bytes, password: password(address, typed: typed))
+    let base: String
+    do { base = try Vault.open(bytes, password: password(address, typed: typed)) }
+    catch is Vault.AuthenticationFailure where typed.isEmpty { throw NeedsPassword() }
     guard Vault.hash(base) == hash else {
-      throw Issue("无法确认上次同步的内容，已停止合并。")
+      throw Issue(L("无法确认上次同步的内容，已停止合并。"))
     }
     return base
   }
@@ -124,8 +126,35 @@ struct SyncService: Sendable {
     case advanced(String)
   }
 
+  // Old clients and edits pending across an account switch can bypass the menu.
+  // Check the actual decrypted parent, even if the local allowlist has changed.
+  static func requireUnchangedStories(from parent: String, in proposed: String) throws {
+    struct Line: Decodable {
+      let id: String
+      let spaceId: String?
+      let name: String
+      let nameChangedAt: Int64?
+      var story: String { spaceId ?? id }
+    }
+    func lines(_ content: String) throws -> [Line] {
+      try JSONDecoder().decode([Line].self, from: Data(content.utf8))
+    }
+    let original = Dictionary(grouping: try lines(parent), by: \.story)
+    let updates = try lines(proposed)
+    guard Set(original.keys).isSubset(of: Set(updates.map(\.story))) else {
+      throw Issue(L("本机缺少仓库中的共享故事。只有仓库所有者能删除共享故事，已停止同步。"))
+    }
+    for line in updates {
+      guard let previous = original[line.story]?.first, line.name == previous.name,
+        line.nameChangedAt == previous.nameChangedAt else {
+        throw Issue(L("只有仓库所有者能修改共享故事的名称。"))
+      }
+    }
+  }
+
   // Only a manual submission can write. A reviewed conflict must still match its preview.
-  func submit(root: URL, address: String, content: String, base: String?) throws -> Submission {
+  func submit(root: URL, address: String, content: String, base: String?,
+    canManageStories: Bool = false) throws -> Submission {
     let pass = try password(address)
     let git = try open(root, address)
     if let head = try git.remoteHead() {
@@ -136,8 +165,9 @@ struct SyncService: Sendable {
       }
       guard remote.head == base else { return .advanced(remote.head) }
       if remote.content == content { return .saved(remote.head) }
+      if !canManageStories { try Self.requireUnchangedStories(from: remote.content, in: content) }
     } else if base != nil {
-      throw Issue("仓库中的同步分支已移除，未提交本机数据。")
+      throw Issue(L("仓库中的同步分支已移除，未提交本机数据。"))
     }
     let data = try Vault.seal(content, password: pass)
     return .saved(try git.push(data, base: base ?? ""))

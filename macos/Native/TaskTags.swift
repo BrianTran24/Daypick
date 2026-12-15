@@ -16,7 +16,7 @@ struct TagDots: View {
 
   var body: some View {
     if !tags.isEmpty {
-      let names = tags.map(\.name).joined(separator: "、")
+      let names = tags.map(\.name).joined(separator: L("、"))
       HStack(spacing: 4) {
         ForEach(tags.prefix(limit)) { tag in
           Circle().fill(tag.tint).frame(width: 8, height: 8)
@@ -25,7 +25,7 @@ struct TagDots: View {
           Text("+\(tags.count - limit)").font(.caption2).foregroundStyle(.secondary)
         }
       }.fixedSize().help(names).accessibilityElement(children: .ignore)
-        .accessibilityLabel("标签，" + names)
+        .accessibilityLabel(L("标签，") + names)
     }
   }
 }
@@ -45,8 +45,8 @@ struct TagPanel: View {
 
   private var options: [TaskTag] {
     let defaults = [
-      TaskTag(name: "工作", color: "blue"), TaskTag(name: "生活", color: "green"),
-      TaskTag(name: "学习", color: "purple"), TaskTag(name: "跟进", color: "orange"),
+      TaskTag(name: L("工作"), color: "blue"), TaskTag(name: L("生活"), color: "green"),
+      TaskTag(name: L("学习"), color: "purple"), TaskTag(name: L("跟进"), color: "orange"),
     ]
     var seen = Set<String>()
     return (saved + created + defaults + tags).filter { seen.insert($0.id).inserted }
@@ -81,11 +81,11 @@ struct TagPanel: View {
     let existing = choices.first { $0.id == name.clean.lowercased() }
     VStack(alignment: .leading, spacing: 12) {
       HStack {
-        Text("标签").font(DaypickStyle.heading)
+        Text(L("标签")).font(DaypickStyle.heading)
         Spacer()
-        Button("清空") { tags = [] }.disabled(tags.isEmpty)
+        Button(L("清空")) { tags = [] }.disabled(tags.isEmpty)
           .buttonStyle(.plain).foregroundStyle(.secondary)
-        Button(finish == nil ? "完成" : "添加卡片") {
+        Button(finish == nil ? L("完成") : L("添加卡片")) {
           if !name.clean.isEmpty { add() }
           done()
         }.buttonStyle(.borderedProminent)
@@ -93,16 +93,16 @@ struct TagPanel: View {
       tagList(choices)
       VStack(spacing: 9) {
         HStack {
-          TextField("新标签名称", text: $name).textFieldStyle(.plain).focused($editing).onSubmit(add)
+          TextField(L("新标签名称"), text: $name).textFieldStyle(.plain).focused($editing).onSubmit(add)
           Button(action: add) {
             Image(systemName: existing == nil ? "plus.circle.fill" : "checkmark.circle.fill")
               .font(.title2).foregroundStyle(.tint)
           }.buttonStyle(.plain).disabled(name.clean.isEmpty)
-            .accessibilityLabel(existing == nil ? "添加标签" : "选用已有标签")
+            .accessibilityLabel(existing == nil ? L("添加标签") : L("选用已有标签"))
         }.padding(.horizontal, 10).frame(height: 32)
           .background(.primary.opacity(0.055), in: .rect(cornerRadius: 9))
         if let existing {
-          Label("使用已有的「\(existing.name)」", systemImage: "tag.fill")
+          Label(L("使用已有的「%1$@」", existing.name), systemImage: "tag.fill")
             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
         } else {
           HStack(spacing: 0) {
@@ -114,7 +114,7 @@ struct TagPanel: View {
                   .padding(3).overlay {
                     if color == entry.key { Circle().strokeBorder(entry.color, lineWidth: 1.5) }
                   }.frame(maxWidth: .infinity, minHeight: 25).contentShape(Rectangle())
-              }.buttonStyle(.plain).help(entry.title).accessibilityLabel(entry.title)
+              }.buttonStyle(.plain).help(L(entry.title)).accessibilityLabel(L(entry.title))
                 .accessibilityAddTraits(color == entry.key ? .isSelected : [])
             }
           }
@@ -141,7 +141,7 @@ struct TagPanel: View {
                 }
               }.padding(.horizontal, 10).frame(height: DaypickStyle.menuRow)
             }.buttonStyle(MenuRow(selected: listFocused && cursor == tag.id))
-              .accessibilityValue(selected ? "已选" : "未选")
+              .accessibilityValue(selected ? L("已选") : L("未选"))
           }
         }
       }
@@ -165,7 +165,7 @@ struct TagPanel: View {
         }
         return .handled
       }
-      .help("上下键选择，空格勾选，Tab 新建，回车完成")
+      .help(L("上下键选择，空格勾选，Tab 新建，回车完成"))
     }
   }
 }

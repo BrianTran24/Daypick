@@ -24,7 +24,7 @@ enum UpdateIssue: LocalizedError {
   case message(String)
   var errorDescription: String? {
     switch self {
-    case .access: return "无法公开读取 Daypick 发布仓库。请确认有访问权限，或使用该仓库的只读令牌。"
+    case .access: return L("无法公开读取 Daypick 发布仓库。请确认有访问权限，或使用该仓库的只读令牌。")
     case .message(let text): return text
     }
   }

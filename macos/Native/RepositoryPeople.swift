@@ -51,7 +51,7 @@ struct RepositoryInvitation: Decodable, Identifiable, Sendable {
   let id: Int64
   let invitee: GitHubMember?
   let permissions: String?
-  var label: String { invitee?.label ?? "邀请 #\(id)" }
+  var label: String { invitee?.label ?? L("邀请 #%1$@", id) }
 }
 
 enum InvitationAction: Identifiable {
@@ -88,9 +88,9 @@ struct MemberService: Sendable {
   ) async throws -> (data: Data, status: Int, more: Bool) {
     guard token.hasPrefix("github_pat_") || token.hasPrefix("ghp_"),
       !token.contains(where: \.isWhitespace)
-    else { throw Issue("请输入 GitHub 个人访问令牌。工作区加密口令不能用于此处。") }
+    else { throw Issue(L("请输入 GitHub 个人访问令牌。工作区加密口令不能用于此处。")) }
     try Task.checkCancellation()
-    guard let url = URL(string: "https://api.github.com/" + path) else { throw Issue("GitHub 地址无效。") }
+    guard let url = URL(string: "https://api.github.com/" + path) else { throw Issue(L("GitHub 地址无效。")) }
     var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 18)
     request.httpMethod = method
     request.setValue("Daypick", forHTTPHeaderField: "User-Agent")
@@ -101,25 +101,25 @@ struct MemberService: Sendable {
       request.setValue("0", forHTTPHeaderField: "Content-Length")
     }
     let (data, response) = try await fetch(request)
-    guard let http = response as? HTTPURLResponse else { throw Issue("GitHub 响应异常。") }
+    guard let http = response as? HTTPURLResponse else { throw Issue(L("GitHub 响应异常。")) }
     let status = http.statusCode
     if accepting.contains(status) {
       return (data, status, http.value(forHTTPHeaderField: "Link")?.contains("rel=\"next\"") == true)
     }
     if status == 429 || http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0" {
-      throw Issue("GitHub 请求次数已达上限，请稍后重试。")
+      throw Issue(L("GitHub 请求次数已达上限，请稍后重试。"))
     }
     switch status {
-    case 401: throw Issue("GitHub 令牌无效或已过期，请重新验证。")
-    case 404 where path.hasPrefix("users/"): throw Issue("找不到该 GitHub 用户，请检查用户名。")
-    case 404 where method == "DELETE": throw Issue("邀请可能已失效或被接受，请刷新列表。")
+    case 401: throw Issue(L("GitHub 令牌无效或已过期，请重新验证。"))
+    case 404 where path.hasPrefix("users/"): throw Issue(L("找不到该 GitHub 用户，请检查用户名。"))
+    case 404 where method == "DELETE": throw Issue(L("邀请可能已失效或被接受，请刷新列表。"))
     case 403, 404:
       if method != "GET" || path.contains("/invitations?") {
-        throw Issue("请确认账号有仓库管理权限，令牌已授权此仓库的「Administration」读写，并检查组织的邀请限制。")
+        throw Issue(L("请确认账号有仓库管理权限，令牌已授权此仓库的「Administration」读写，并检查组织的邀请限制。"))
       }
-      throw Issue("无法读取 GitHub 数据，请检查仓库和令牌权限。")
-    case 422: throw Issue("GitHub 未接受邀请，请刷新列表并检查用户名、邀请限额及组织限制。")
-    default: throw Issue("GitHub 无法完成操作，请刷新后再试。")
+      throw Issue(L("无法读取 GitHub 数据，请检查仓库和令牌权限。"))
+    case 422: throw Issue(L("GitHub 未接受邀请，请刷新列表并检查用户名、邀请限额及组织限制。"))
+    default: throw Issue(L("GitHub 无法完成操作，请刷新后再试。"))
     }
   }
 
@@ -132,13 +132,13 @@ struct MemberService: Sendable {
       if !response.more { return result }
       if rows.isEmpty { break }
     }
-    throw Issue("GitHub 列表未能完整加载。")
+    throw Issue(L("GitHub 列表未能完整加载。"))
   }
 
   func load(_ repo: GitHubRepository, token: String) async throws -> MemberDirectory {
     let account = try await request("user", token: token)
     let viewer = try JSONDecoder().decode(GitHubMember.self, from: account.data)
-    guard viewer.valid else { throw Issue("无法确认 GitHub 用户。") }
+    guard viewer.valid else { throw Issue(L("无法确认 GitHub 用户。")) }
     let rows = try await pages("repos/\(repo.path)/collaborators", token: token, as: CollaboratorRow.self)
     var roles = [String: String]()
     var members = [GitHubMember]()
@@ -162,11 +162,11 @@ struct MemberService: Sendable {
     let login = text.clean.hasPrefix("@") ? String(text.clean.dropFirst()) : text.clean
     guard !login.hasPrefix("github_pat_"), !login.hasPrefix("ghp_"),
       login.range(of: #"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$"#, options: .regularExpression) != nil
-    else { throw Issue("请输入完整的 GitHub 用户名。") }
+    else { throw Issue(L("请输入完整的 GitHub 用户名。")) }
     let response = try await request("users/\(login)", token: token)
     let account = try JSONDecoder().decode(GitHubMember.self, from: response.data)
     guard account.valid, account.login.caseInsensitiveCompare(login) == .orderedSame else {
-      throw Issue("GitHub 账号已变更，请重新查找。")
+      throw Issue(L("GitHub 账号已变更，请重新查找。"))
     }
     return account
   }
@@ -175,15 +175,15 @@ struct MemberService: Sendable {
     let path = "repos/\(repo.path)"
     switch action {
     case .send(let user):
-      guard user.valid else { throw Issue("GitHub 账号无效。") }
+      guard user.valid else { throw Issue(L("GitHub 账号无效。")) }
       let response = try await request("\(path)/collaborators/\(user.login)", token: token,
         method: "PUT", accepting: [201, 204])
-      return response.status == 201 ? "已邀请 \(user.label)，等待对方接受。" : "GitHub 已确认 \(user.label) 有仓库访问权限。"
+      return response.status == 201 ? L("已邀请 %1$@，等待对方接受。", user.label) : L("GitHub 已确认 %1$@ 有仓库访问权限。", user.label)
     case .cancel(let invitation):
-      guard invitation.id > 0 else { throw Issue("邀请编号无效。") }
+      guard invitation.id > 0 else { throw Issue(L("邀请编号无效。")) }
       _ = try await request("\(path)/invitations/\(invitation.id)", token: token,
         method: "DELETE", accepting: [204])
-      return "已撤销给 \(invitation.label) 的邀请。"
+      return L("已撤销给 %1$@ 的邀请。", invitation.label)
     }
   }
 }
@@ -193,7 +193,7 @@ extension Store {
     let name = value.clean
     guard !name.isEmpty, name.utf16.count <= 40,
       name.rangeOfCharacter(from: .controlCharacters) == nil
-    else { throw Issue("请输入 1 至 40 个字符的署名。") }
+    else { throw Issue(L("请输入 1 至 40 个字符的署名。")) }
     var next = profile
     next.localName = name
     try next.save(to: root)
@@ -204,45 +204,45 @@ extension Store {
     let secrets = memberService.secrets
     let saved: String?
     do { saved = try await Task.detached { try secrets.read(repo.path) }.value }
-    catch { throw Issue("无法从本机钥匙串读取 GitHub 令牌。") }
-    guard let saved else { throw Issue("请先验证 GitHub 身份。") }
+    catch { throw Issue(L("无法从本机钥匙串读取 GitHub 令牌。")) }
+    guard let saved else { throw Issue(L("请先验证 GitHub 身份。")) }
     guard sync.repository == repo, profile.directory?.path.lowercased() == repo.path.lowercased()
-    else { throw Issue("仓库已切换，请重新打开协作者管理。") }
+    else { throw Issue(L("仓库已切换，请重新打开协作者管理。")) }
     return saved
   }
 
   func manageInvitation(_ action: InvitationAction, for repo: GitHubRepository) async throws -> String {
     let token = try await memberToken(for: repo)
-    guard let viewer = profile.directory?.viewer else { throw Issue("请先验证 GitHub 身份。") }
+    guard let viewer = profile.directory?.viewer else { throw Issue(L("请先验证 GitHub 身份。")) }
     // GitHub's add endpoint can also change an existing collaborator's role.
     // Recheck the confirmed identity and both lists immediately before a write.
     let current = try await memberService.pending(repo, token: token)
     switch action {
     case .send(let user):
       guard !current.contains(where: { $0.invitee?.id == user.id }) else {
-        throw Issue("该用户已有待接受的邀请，请刷新列表。")
+        throw Issue(L("该用户已有待接受的邀请，请刷新列表。"))
       }
       let found = try await memberService.lookup(user.login, token: token)
-      guard found == user else { throw Issue("GitHub 账号已变更，请重新查找。") }
+      guard found == user else { throw Issue(L("GitHub 账号已变更，请重新查找。")) }
       let directory = try await memberService.load(repo, token: token)
-      guard directory.viewer.id == viewer.id else { throw Issue("GitHub 身份已更换，请重新验证。") }
+      guard directory.viewer.id == viewer.id else { throw Issue(L("GitHub 身份已更换，请重新验证。")) }
       guard viewer.id != user.id, !directory.members.contains(where: {
         $0.id == user.id || $0.login.caseInsensitiveCompare(user.login) == .orderedSame
-      }) else { throw Issue("该用户已经是仓库协作者，无需邀请。") }
+      }) else { throw Issue(L("该用户已经是仓库协作者，无需邀请。")) }
     case .cancel(let invitation):
       guard current.contains(where: {
         $0.id == invitation.id && $0.invitee?.id == invitation.invitee?.id
-      }) else { throw Issue("邀请可能已失效或被接受，请刷新列表。") }
+      }) else { throw Issue(L("邀请可能已失效或被接受，请刷新列表。")) }
     }
     try Task.checkCancellation()
     guard sync.repository == repo, profile.directory?.viewer.id == viewer.id else {
-      throw Issue("仓库或账号已切换，请重新打开协作者管理。")
+      throw Issue(L("仓库或账号已切换，请重新打开协作者管理。"))
     }
     return try await memberService.apply(action, repo: repo, token: token)
   }
 
   func refreshMembers(token: String = "") async throws {
-    guard let repo = sync.repository else { throw Issue("请先连接 GitHub 仓库。") }
+    guard let repo = sync.repository else { throw Issue(L("请先连接 GitHub 仓库。")) }
     guard !loadingMembers else { return }
     loadingMembers = true
     defer { loadingMembers = false }
@@ -250,12 +250,12 @@ extension Store {
     let credential = entered.isEmpty ? try await memberToken(for: repo) : entered
     let directory = try await memberService.load(repo, token: credential)
     try Task.checkCancellation()
-    guard sync.repository == repo else { throw Issue("仓库已切换，请重新选择。") }
+    guard sync.repository == repo else { throw Issue(L("仓库已切换，请重新选择。")) }
     var next = profile
     next.directory = directory
     if !entered.isEmpty {
       do { try memberService.secrets.write(entered, for: repo.path) }
-      catch { throw Issue("无法在本机钥匙串保存 GitHub 令牌。") }
+      catch { throw Issue(L("无法在本机钥匙串保存 GitHub 令牌。")) }
     }
     try next.save(to: root)
     profile = next
@@ -269,7 +269,7 @@ extension Store {
     var next = profile
     next.directory = nil
     do { try memberService.secrets.remove(directory.path) }
-    catch { throw Issue("无法移除本机钥匙串中的 GitHub 令牌。") }
+    catch { throw Issue(L("无法移除本机钥匙串中的 GitHub 令牌。")) }
     profile = next
     draftAssignee = nil
     try next.save(to: root)

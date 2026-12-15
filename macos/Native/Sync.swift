@@ -14,6 +14,7 @@ struct SyncPanel: View {
   @State private var notice = ""
   @State private var preview: PreviewData?
   @State private var candidate: SyncInfo?
+  @State private var selectedStory: String?
   @State private var unlock = false
   @Environment(\.scenePhase) private var scenePhase
   @State private var gitAvailable: Bool?
@@ -21,8 +22,10 @@ struct SyncPanel: View {
   @State private var requestingInstall = false
   @State private var started = false
   private var connection: SyncInfo { candidate ?? store.sync }
-  private var setup: Bool { candidate != nil || unlock || connection.needsPull == true }
-  private var creating: Bool { connection.head == nil && connection.needsPull != true }
+  private var setup: Bool {
+    candidate != nil || unlock || connection.needsPull == true || creating
+  }
+  private var creating: Bool { connection.head == nil && connection.needsScope }
   let local: Bool
   let action: SyncAction?
 
@@ -34,72 +37,93 @@ struct SyncPanel: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack {
-        Text(local ? "本地备份" : "GitHub 仓库同步").font(DaypickStyle.panelTitle)
+        Text(local ? L("本地备份") : L("GitHub 仓库同步")).font(DaypickStyle.panelTitle)
         Spacer()
         Button {
           store.panel = nil
         } label: {
           Image(systemName: "xmark.circle.fill")
-        }.buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("关闭")
+        }.buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel(L("关闭"))
       }
       if let preview {
         Text(preview.summary)
         if let merge = preview.merge, let head = preview.head {
-          Text("不同字段的修改都会保留。同一字段以设备记录的最后修改时间为准，合并前会备份本机数据。")
+          Text(L("不同字段的修改都会保留。同一字段以设备记录的最后修改时间为准，合并前会备份本机数据。"))
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
           if merge.localWins + merge.remoteWins > 0 {
-            Text("同时修改的内容中，本机较新 \(merge.localWins) 处，仓库较新 \(merge.remoteWins) 处。")
+            Text(L("同时修改的内容中，本机较新 %1$@ 处，仓库较新 %2$@ 处。", merge.localWins, merge.remoteWins))
           } else if merge.ties == 0 {
-            Text("没有需要取舍的修改。")
+            Text(L("没有需要取舍的修改。"))
           }
           if merge.ties > 0 {
-            Text("另有 \(merge.ties) 处修改时间相同，保留仓库值。").foregroundStyle(.secondary)
+            Text(L("另有 %1$@ 处修改时间相同，保留仓库值。", merge.ties)).foregroundStyle(.secondary)
           }
           HStack {
-            Button("返回") { store.cancelReview(); self.preview = nil }
+            Button(L("返回")) { store.cancelReview(); self.preview = nil }
             Spacer()
-            Button("合并到本机") { apply(preview) }
+            Button(L("合并到本机")) { apply(preview) }
             if merge.content != preview.content {
-              Button("合并并提交") { submit(replacing: head) }.buttonStyle(.borderedProminent)
+              Button(L("合并并提交")) { submit(replacing: head) }.buttonStyle(.borderedProminent)
             }
           }
         } else {
-          Text(local ? "导入前会备份本机工作区。导入后仅修改本机数据。" : "更新前会备份本机工作区，确认后使用仓库版本。")
-            .foregroundStyle(.secondary)
+          Text(local ? (store.sync.address == nil ? L("导入前会备份本机工作区。") :
+            L("导入会先备份本机工作区并断开仓库连接。恢复的故事只保存在本机，仓库数据不变。")) :
+            L("只更新仓库中的共享故事，本机个人故事会保留。更新前会自动备份。"))
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
           HStack {
-            Button("返回") { self.preview = nil }
+            Button(L("返回")) { self.preview = nil }
             Spacer()
-            Button(local ? "确认替换" : "使用仓库版本", role: .destructive) { apply(preview) }
+            Button(local ? L("确认替换") : L("载入共享故事"), role: local ? .destructive : nil) { apply(preview) }
           }
         }
       } else if local {
         passwordFields
         HStack {
           Spacer()
-          Button("导入加密备份…") { importBackup() }
-          Button("导出加密备份…") { exportBackup() }.buttonStyle(.borderedProminent)
+          Button(L("导入加密备份…")) { importBackup() }
+          Button(L("导出加密备份…")) { exportBackup() }.buttonStyle(.borderedProminent)
         }
       } else if gitAvailable == nil {
-        ProgressView("正在检查系统 Git…").controlSize(.small)
+        ProgressView(L("正在检查系统 Git…")).controlSize(.small)
       } else if gitAvailable == false {
         gitSetup
       } else if let repo = connection.repository {
         repositoryDetails(repo)
         if setup {
+          if creating, let w = store.workspace {
+            Picker(L("共享故事"), selection: Binding(
+              get: { selectedStory ?? w.space.storyID }, set: { selectedStory = $0 })
+            ) {
+              ForEach(w.stories) { story in Text(story.name).tag(story.id) }
+            }
+            Text(L("首次提交只上传所选故事的全部主线、支线、任务和历史。其他故事及以后新建的故事仅保存在本机。"))
+              .font(DaypickStyle.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          }
           passwordFields
           HStack {
             if candidate != nil {
-              Button("返回") {
+              Button(L("返回")) {
                 candidate = nil
                 done("")
               }
             }
             Spacer()
-            Button(connection.needsPull == true ? "解锁并预览" : (unlock ? "解锁" : "连接仓库")) {
+            Button(connection.needsPull == true ? L("解锁并预览") : (unlock ? L("解锁") : L("连接仓库"))) {
               if connection.needsPull == true { pull() } else { enable() }
             }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
               .disabled(password.isEmpty || (creating && repeatPass.isEmpty))
           }
+        } else if connection.paused {
+          Text(L("已退出全部共享故事")).font(DaypickStyle.heading)
+          Text(L("已暂停同步。如需重新加入，请断开后重新连接仓库。"))
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else if connection.needsScope {
+          Text(L("旧版连接需要从上次同步的加密快照识别共享故事。确认前不会上传任何内容。"))
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          Button(L("确认共享范围")) {
+            run { try await store.restoreScope() }
+          }.buttonStyle(.borderedProminent)
         } else {
           syncStatus
         }
@@ -109,7 +133,7 @@ struct SyncPanel: View {
       if store.busy {
         HStack(spacing: 8) {
           ProgressView().controlSize(.small)
-          Text(!local && store.sync.repository == nil ? "正在检查仓库…" : "正在处理…")
+          Text(!local && store.sync.repository == nil ? L("正在检查仓库…") : L("正在处理…"))
             .font(DaypickStyle.detail).foregroundStyle(.secondary)
         }
       }
@@ -140,20 +164,20 @@ struct SyncPanel: View {
 
   private var gitSetup: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Label("同步需要系统 Git", systemImage: "arrow.down.circle").font(DaypickStyle.heading)
-      Text("macOS 会提示安装 Apple 命令行工具。安装需要联网，离线使用和本地备份不受影响。")
+      Label(L("同步需要系统 Git"), systemImage: "arrow.down.circle").font(DaypickStyle.heading)
+      Text(L("macOS 会提示安装 Apple 命令行工具。安装需要联网，离线使用和本地备份不受影响。"))
         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack {
-        Link("Apple 下载页", destination: URL(string: "https://developer.apple.com/download/all/?q=Command%20Line%20Tools")!)
+        Link(L("Apple 下载页"), destination: URL(string: "https://developer.apple.com/download/all/?q=Command%20Line%20Tools")!)
         Spacer()
-        Button("重新检测") { checkID += 1 }
-        Button("安装命令行工具…") {
+        Button(L("重新检测")) { checkID += 1 }
+        Button(L("安装命令行工具…")) {
           requestingInstall = true
           Task {
             defer { requestingInstall = false }
             do {
               try await Task.detached { try GitTools.requestInstallation() }.value
-              notice = "请在系统窗口中确认安装。完成后回到这里，或点「重新检测」。"
+              notice = L("请在系统窗口中确认安装。完成后回到这里，或点「重新检测」。")
             } catch { notice = error.localizedDescription }
           }
         }.buttonStyle(.borderedProminent)
@@ -168,36 +192,41 @@ struct SyncPanel: View {
   }
 
   @ViewBuilder private var syncStatus: some View {
+    if let stories = store.workspace?.sharedStories {
+      let names = stories.map(\.name).joined(separator: L("、"))
+      Label(L("共享故事 · ") + names, systemImage: "person.2")
+        .font(DaypickStyle.heading).lineLimit(3).help(names)
+    }
     Label(store.syncTitle, systemImage: statusIcon)
       .font(DaypickStyle.heading)
     if let error = store.checkError {
       Text(error).foregroundStyle(.secondary)
     } else if store.hasSyncUpdate && store.hasLocalChanges {
-      Text("请先预览合并结果，同一字段以最后修改时间为准。").foregroundStyle(.secondary)
+      Text(L("请先预览合并结果，同一字段以最后修改时间为准。")).foregroundStyle(.secondary)
     } else {
-      Text("手动提交整个工作区。更新时可先预览仓库中的数据。").foregroundStyle(.secondary)
+      Text(L("只提交共享故事的修改。本机个人故事不会上传。")).foregroundStyle(.secondary)
     }
     HStack {
       Spacer()
-      Button("提交本机修改") { submit() }
+      Button(L("提交共享故事")) { submit() }
         .disabled(!store.hasLocalChanges || store.hasSyncUpdate)
-      Button("从仓库更新…") { pull() }.buttonStyle(.borderedProminent)
+      Button(L("从仓库更新…")) { pull() }.buttonStyle(.borderedProminent)
     }
   }
 
   private var connectionForm: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text("用自己的 GitHub 仓库存储整个工作区，包括所有故事、主线、支线、任务和历史记录。")
+      Text(L("连接新仓库可以选择一个故事共享。加入已有仓库只同步其中的故事，个人故事保留在本机。"))
         .fixedSize(horizontal: false, vertical: true)
-      TextField("所有者/仓库名，或粘贴 GitHub 仓库地址", text: $input)
-        .accessibilityLabel("GitHub 仓库地址").textFieldStyle(.roundedBorder).controlSize(.regular)
-      Text("建议使用本机 Git 可读写的私有仓库。连接后可手动提交或更新工作区。")
+      TextField(L("所有者/仓库名，或粘贴 GitHub 仓库地址"), text: $input)
+        .accessibilityLabel(L("GitHub 仓库地址")).textFieldStyle(.roundedBorder).controlSize(.regular)
+      Text(L("建议使用本机 Git 可读写的私有仓库。连接后可手动提交或更新工作区。"))
         .font(DaypickStyle.detail).foregroundStyle(.secondary).fixedSize(
           horizontal: false, vertical: true)
       HStack {
-        Link("新建仓库", destination: URL(string: "https://github.com/new")!)
+        Link(L("新建仓库"), destination: URL(string: "https://github.com/new")!)
         Spacer()
-        Button("继续") { connect() }
+        Button(L("继续")) { connect() }
           .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(
             input.clean.isEmpty)
       }
@@ -213,15 +242,14 @@ struct SyncPanel: View {
         }.help(repo.path)
         if let time = connection.time {
           Text(
-            "上次同步 "
-              + Date(timeIntervalSince1970: time / 1000).formatted(
-                date: .abbreviated, time: .shortened)
+            L("上次同步 ")
+              + Date(timeIntervalSince1970: time / 1000).formatted(.dateTime.locale(Localization.shared.locale).year().month().day().hour().minute())
           )
           .font(DaypickStyle.detail).foregroundStyle(.secondary)
         } else if connection.needsPull == true {
-          Text("仓库中已有数据，请用原口令载入并预览。").font(DaypickStyle.detail).foregroundStyle(.secondary)
+          Text(L("仓库中已有数据，请用原口令载入并预览。")).font(DaypickStyle.detail).foregroundStyle(.secondary)
         } else {
-          Text(setup ? "首次连接，请设置工作区加密口令。" : "尚未提交本机数据。")
+          Text(setup ? L("首次连接，请设置工作区加密口令。") : L("尚未提交本机数据。"))
             .font(DaypickStyle.detail).foregroundStyle(.secondary)
         }
       }
@@ -230,18 +258,18 @@ struct SyncPanel: View {
 
   private var passwordFields: some View {
     VStack(alignment: .leading, spacing: 10) {
-      if let w = store.workspace {
+      if local, let w = store.workspace {
         let count = w.repos.reduce(0) { total, line in
           total + line.branches.reduce(0) { $0 + $1.tasks.count }
         }
-        Text("全部 \(w.stories.count) 个故事 · \(w.repos.count) 条主线 · \(count) 项任务及历史")
+        Text(L("全部 %1$@ 个故事 · %2$@ 条主线 · %3$@ 项任务及历史", w.stories.count, w.repos.count, count))
           .font(DaypickStyle.detail).foregroundStyle(.secondary)
       }
-      SecureField("工作区加密口令，至少 12 个字符", text: $password)
+      SecureField(L("工作区加密口令，至少 12 个字符"), text: $password)
       if local || creating {
-        SecureField(local ? "导出时确认口令" : "再次输入加密口令", text: $repeatPass)
+        SecureField(local ? L("导出时确认口令") : L("再次输入加密口令"), text: $repeatPass)
       }
-      Text(local ? "请单独保管备份口令，遗失后无法恢复数据。" : "同步口令将保存在本机钥匙串。换设备时还需输入，请另行妥善保管。")
+      Text(local ? L("请单独保管备份口令，遗失后无法恢复数据。") : L("同步口令将保存在本机钥匙串。换设备时还需输入，请另行妥善保管。"))
         .font(DaypickStyle.detail).foregroundStyle(.secondary).fixedSize(
           horizontal: false, vertical: true)
     }.textFieldStyle(.roundedBorder).controlSize(.regular)
@@ -255,6 +283,7 @@ struct SyncPanel: View {
         try GitStore.connect(root: root, input: value)
       }.value
       candidate = SyncInfo(address: connection.address, needsPull: connection.needsPull)
+      selectedStory = store.workspace?.space.storyID
     }
   }
 
@@ -267,7 +296,7 @@ struct SyncPanel: View {
       do { try await work() } catch is SyncService.NeedsPassword {
         preview = nil
         unlock = true
-        notice = "请先输入工作区加密口令，解锁后再提交或更新。"
+        notice = L("请先输入工作区加密口令，解锁后再提交或更新。")
       } catch {
         if preview?.merge != nil && store.mergeReview == nil { preview = nil }
         store.error = error.localizedDescription
@@ -282,8 +311,12 @@ struct SyncPanel: View {
   }
   private func enable() {
     run {
-      if creating && password != repeatPass { throw Issue("两次口令不一致") }
-      try await store.enableSync(connection, password: password)
+      if creating && password != repeatPass { throw Issue(L("两次口令不一致")) }
+      var info = connection
+      if creating, let id = selectedStory ?? store.workspace?.space.storyID {
+        info.storyIDs = [id]
+      }
+      try await store.enableSync(info, password: password)
       candidate = nil
       unlock = false
       done("")
@@ -307,7 +340,7 @@ struct SyncPanel: View {
         backup = data.1
       } else {
         guard let remote = try await store.previewUpdate(connection, password: password) else {
-          done("仓库没有新版本，本机数据未改变。")
+          done(L("仓库没有新版本，本机数据未改变。"))
           return
         }
         value = remote.content
@@ -315,12 +348,17 @@ struct SyncPanel: View {
         backup = nil
       }
       let merge = local ? nil : store.mergeReview?.result
+      let excluded = Set(local ? [] : connection.leftStoryIDs ?? [])
       let spaces = try JSONDecoder().decode([Space].self, from: Data((merge?.content ?? value).utf8))
+        .filter { !excluded.contains($0.storyID) }
+      var seen = Set<String>()
+      let names = spaces.filter { seen.insert($0.storyID).inserted }.map(\.name)
       let summary =
-        "\(Set(spaces.map(\.storyID)).count) 个故事、\(spaces.count) 条主线、\(spaces.flatMap(\.branches).flatMap(\.tasks).count) 项任务。"
+        L("%1$@ 个故事、%2$@ 条主线、%3$@ 项任务。", names.count, spaces.count, spaces.flatMap(\.branches).flatMap(\.tasks).count)
+        + (local ? "" : L("\n共享故事 · ") + names.prefix(5).joined(separator: L("、")) + (names.count > 5 ? "…" : ""))
       preview = PreviewData(
         content: value, head: head,
-        summary: (merge != nil ? "合并后有 " : local ? "备份中有 " : "仓库中有 ") + summary,
+        summary: (merge != nil ? L("合并后有 ") : local ? L("备份中有 ") : L("仓库中有 ")) + summary,
         backup: backup, merge: merge)
     }
   }
@@ -328,7 +366,7 @@ struct SyncPanel: View {
   private func submit(replacing head: String? = nil) {
     run {
       let sent = try await store.submitChanges(replacing: head)
-      done(sent ? "已提交本机修改。" : "没有需要提交的修改。")
+      done(sent ? L("已提交共享故事的修改。") : L("共享故事没有需要提交的修改。"))
     }
   }
 
@@ -346,20 +384,19 @@ struct SyncPanel: View {
           to: folder.appendingPathComponent("Daypick-" + UUID().uuidString + ".enc"),
           options: .atomic
         )
-        guard store.change("replace", ["content": next.content, "sync": store.sync.dictionary])
-        else { return }
+        guard await store.restoreBackup(next.content) else { return }
       }
       store.page = .board
       if next.merge != nil {
-        done(store.hasLocalChanges ? "已合并并备份。请提交本机修改以更新仓库。" : "已合并并备份，当前与仓库一致。")
+        done(store.hasLocalChanges ? L("已合并并备份。请提交共享故事以更新仓库。") : L("已合并并备份，当前与仓库一致。"))
       } else {
-        done("已载入并备份原工作区。")
+        done(L("已载入并备份原工作区。"))
       }
     }
   }
   func exportBackup() {
     guard password == repeatPass else {
-      store.error = "两次口令不一致"
+      store.error = L("两次口令不一致")
       return
     }
     let panel = NSSavePanel()
@@ -370,7 +407,7 @@ struct SyncPanel: View {
       let pass = password
       let data = try await Task.detached { try Vault.seal(content, password: pass) }.value
       try data.write(to: file, options: .atomic)
-      done("已导出加密备份。")
+      done(L("已导出加密备份。"))
     }
   }
   func importBackup() {

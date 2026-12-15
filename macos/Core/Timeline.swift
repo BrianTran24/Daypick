@@ -9,6 +9,27 @@ struct LogEntry: Codable, Equatable, Identifiable {
   var author: ChangeAuthor?
   var count: Int?
 
+  func displayKind(_ columns: [BoardColumn]) -> String {
+    guard kind.hasPrefix("移至") else { return L(kind) }
+    let destination = String(kind.dropFirst(2))
+    let column = columns.first { $0.id == task?.status && $0.name == destination }
+    return L("移至%1$@", column?.displayName ?? destination)
+  }
+
+  var displayTitle: String {
+    guard task == nil, let start = title.firstIndex(of: "「"),
+      let end = title.lastIndex(of: "」"), start < end else { return title }
+    let name = String(title[title.index(after: start)..<end])
+    switch kind {
+    case "root": return title.hasPrefix("创建主线") ? L("创建主线「%1$@」", name) : L("创建故事「%1$@」", name)
+    case "fork": return L("创建支线「%1$@」", name)
+    case "merge": return L("合并「%1$@」到主线", name)
+    case "completed": return L("完成支线「%1$@」", name)
+    case "deleted": return L("删除支线「%1$@」", name)
+    default: return title
+    }
+  }
+
   // Translate generated labels only. A task title belongs to the user.
   var displayed: Self {
     guard task == nil else { return self }
@@ -97,7 +118,7 @@ extension Space {
       snapshots[entry.branch, default: [:]][task.id] = entry.kind == "删除" ? nil : task
     }
     var tracks = active.map { b in
-      Track(id: b.id, name: b.id == "main" ? lineTitle : b.name, tasks: b.tasks,
+      Track(id: b.id, name: b.id == "main" ? displayLineTitle : b.name, tasks: b.tasks,
         fallback: b.id == "main" ? nil : b.ownTasks.first?.id, merged: false, completed: false)
     }
     tracks += archived.filter { $0.state != "deleted" }.map { b in

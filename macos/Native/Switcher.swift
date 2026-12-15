@@ -62,7 +62,7 @@ struct Switcher<Option: Hashable, Leading: View>: View {
                 leading(option)
                 Text(name).font(DaypickStyle.body.weight(.medium))
                   .foregroundStyle(Color.primary.opacity(selected ? 1 : 0.68))
-                  .lineLimit(1)
+                  .lineLimit(1).minimumScaleFactor(0.85)
               }
                 .padding(.horizontal, Leading.self == EmptyView.self ? 12 : 4)
                 .frame(minWidth: 40, maxWidth: .infinity, minHeight: 26)
@@ -83,10 +83,10 @@ struct Switcher<Option: Hashable, Leading: View>: View {
             symbol == nil
             ? (proxy.size.width + spacing) / CGFloat(options.count) : iconWidth + spacing
           let destination = CGFloat(index) * stride
+          let base = Color.white.opacity(scheme == .dark ? 0.11 : 0.94)
           Capsule()
-            .fill(.white.opacity(scheme == .dark ? 0.11 : 0.94))
+            .fill(base.shadow(.drop(color: .black.opacity(0.09), radius: 1.5, y: 1)))
             .overlay { Capsule().fill(.tint.opacity(focused ? 0.12 : 0.025)) }
-            .shadow(color: .black.opacity(0.09), radius: 1.5, y: 1)
             .frame(width: symbol == nil ? max(0, stride - spacing) : pageWidth)
             .offset(x: destination)
             .animation(motion, value: selection)
@@ -145,14 +145,13 @@ struct DateSwitcher: View {
   }
 
   private func arrow(_ delta: Int) -> some View {
-    let period =
+    let name =
       switch unit {
-      case .year: "一年"
-      case .month: "个月"
-      case .weekOfYear: "一周"
-      default: "一天"
+      case .year: delta < 0 ? L("上一年") : L("下一年")
+      case .month: delta < 0 ? L("上个月") : L("下个月")
+      case .weekOfYear: delta < 0 ? L("上一周") : L("下一周")
+      default: delta < 0 ? L("上一天") : L("下一天")
       }
-    let name = (delta < 0 ? "上" : "下") + period
     return Button {
       focused = true
       step(delta)

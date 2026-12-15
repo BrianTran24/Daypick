@@ -1,6 +1,7 @@
 import Foundation
 
 struct TaskTag: Codable, Hashable, Identifiable {
+  static let colors = ["red","orange","yellow","green","teal","blue","purple","pink"]
   let name, color: String
   var id: String { name.lowercased() }
   var fields: [String: String] { ["name": name, "color": color] }
@@ -38,7 +39,7 @@ struct Item: Codable, Identifiable, Equatable {
   var stamp: String {
     day.isEmpty
       ? ""
-      : (day == Clock.today ? "今天" : String(day.suffix(5)).replacingOccurrences(of: "-", with: "/"))
+      : (day == Clock.today ? L("今天") : String(day.suffix(5)).replacingOccurrences(of: "-", with: "/"))
         + " " + time
   }
 }
@@ -68,7 +69,7 @@ struct Branch: Codable, Identifiable {
   var parentTaskId: String?
   var parallel: Bool?
   var colorSlot: Int?
-  var label: String { id == "main" ? "主线" : name }
+  var label: String { id == "main" ? L("主线") : name }
 }
 // Keep task ownership out of the serialized workspace. A main-line selection
 // includes its active branches, while a branch selection only includes itself.
@@ -126,6 +127,7 @@ struct Space: Codable, Identifiable {
   }
   var spaceId, lineName: String?
   var storyID: String { spaceId ?? id }
+  var displayLineTitle: String { lineName ?? L("默认主线") }
   var lineTitle: String { lineName ?? "默认主线" }
   let id: String
   var name: String
@@ -151,8 +153,8 @@ struct Space: Codable, Identifiable {
     return 0
   }
   func name(_ id: String) -> String {
-    if id == "main" { return lineTitle }
-    return branches.first { $0.id == id }?.label ?? history.first { $0.id == id }?.name ?? "任务"
+    if id == "main" { return displayLineTitle }
+    return branches.first { $0.id == id }?.label ?? history.first { $0.id == id }?.name ?? L("任务")
   }
 }
 struct Story: Identifiable {
@@ -167,7 +169,36 @@ struct SyncInfo: Codable {
   // A new device must load the existing snapshot before it can publish its own.
   var needsPull: Bool?
   var incomingHead: String?
+  // Local-only allowlist. A legacy connection without a verified scope cannot upload.
+  var storyIDs: [String]?
+  // Presentation only. Starting a repository on this Mac never grants delete permission.
+  var publishedHere: [String]?
+  // This Mac's exclusions. The full snapshot hash still authenticates the merge base.
+  var leftStoryIDs: [String]?
+  var visibleHash: String?
+  var paused: Bool { storyIDs?.isEmpty == true && leftStoryIDs?.isEmpty == false }
+  var needsScope: Bool { address != nil && storyIDs == nil && needsPull != true }
+  func shares(_ id: String) -> Bool { address != nil && storyIDs?.contains(id) == true }
   var repository: GitHubRepository? { address.flatMap { try? GitHubRepository($0) } }
+  func isOwner(_ viewer: GitHubMember?) -> Bool {
+    guard let viewer, viewer.valid, let repository else { return false }
+    return repository.owner.caseInsensitiveCompare(viewer.login) == .orderedSame
+  }
+  func otherOwner(of story: String, viewer: GitHubMember?) -> GitHubRepository? {
+    guard shares(story), !isOwner(viewer) else { return nil }
+    if viewer == nil, publishedHere?.contains(story) == true { return nil }
+    return repository
+  }
+  func deletionBlock(for story: String, viewer: GitHubMember?) -> String? {
+    if needsScope && head != nil { return L("请先在头像菜单确认共享范围，再删除故事。") }
+    guard shares(story), !isOwner(viewer) else { return nil }
+    if viewer == nil { return L("只有仓库所有者能删除共享故事。请先在「协作与署名」验证 GitHub 身份。") }
+    return L("只有仓库所有者能删除共享故事。")
+  }
+  func canRename(_ story: String, viewer: GitHubMember?) -> Bool {
+    if needsScope && head != nil { return false }
+    return !shares(story) || isOwner(viewer)
+  }
   var dictionary: [String: Any] {
     var result: [String: Any] = [:]
     result["address"] = address
@@ -176,6 +207,10 @@ struct SyncInfo: Codable {
     result["time"] = time
     result["needsPull"] = needsPull
     result["incomingHead"] = incomingHead
+    result["storyIDs"] = storyIDs
+    result["publishedHere"] = publishedHere
+    result["leftStoryIDs"] = leftStoryIDs
+    result["visibleHash"] = visibleHash
     return result
   }
 }
@@ -183,6 +218,8 @@ struct Workspace: Decodable {
   var repos: [Space], selection: Selection
   var theme: String?
   let sync: SyncInfo?
+  var sharedStories: [Story] { stories.filter { sync?.shares($0.id) == true } }
+  var sharingCurrentStory: Bool { sync?.shares(space.storyID) == true }
   var tagOptions: [TaskTag] {
     var seen = Set<String>()
     return lines.flatMap(\.branches).flatMap(\.tasks).flatMap { $0.tags ?? [] }
@@ -208,6 +245,15 @@ struct BoardColumn: Codable, Identifiable, Equatable {
   let id: Int
   var name, icon: String
   var nameChangedAt, iconChangedAt: Int64?
+
+  var displayName: String {
+    guard nameChangedAt == nil, Self.defaults.contains(where: { $0.id == id && $0.name == name })
+    else { return name }
+    return L(name)
+  }
+
+  /// Editing only an icon must not turn a translated label into a persisted rename.
+  func savedName(_ input: String) -> String { input == displayName ? name : input }
 
   static let icons = [
     ("clock", "时钟"), ("chevron.forward.2", "前进"), ("checkmark", "对勾"), ("list.bullet", "列表"),
@@ -246,7 +292,7 @@ struct GitHubMember: Codable, Equatable, Identifiable, Sendable {
 struct ChangeAuthor: Codable, Equatable {
   let github: GitHubMember?
   let localName: String?
-  var label: String { github?.label ?? localName.map { $0 + " · 本地" } ?? "未记录" }
+  var label: String { github?.label ?? localName.map { $0 + L(" · 本地") } ?? L("未记录") }
 }
 
 extension String { var clean: String { trimmingCharacters(in: .whitespacesAndNewlines) } }

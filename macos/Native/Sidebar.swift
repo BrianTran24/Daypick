@@ -10,13 +10,13 @@ struct Sidebar: View {
     let lines = workspace.lines
     VStack(spacing: 4) {
       HStack {
-        Text("主线").font(DaypickStyle.heading).foregroundStyle(.primary.opacity(0.66))
+        Text(L("主线")).font(DaypickStyle.heading).foregroundStyle(.primary.opacity(0.66))
         Spacer()
         Button {
           store.panel = .create(.line(workspace.space.storyID))
         } label: {
           Image(systemName: "plus").frame(width: 26, height: 26)
-        }.buttonStyle(MenuRow()).accessibilityLabel("新建主线").help("新建主线")
+        }.buttonStyle(MenuRow()).accessibilityLabel(L("新建主线")).help(L("新建主线"))
       }.padding(.leading, 13).padding(.trailing, 4).padding(.top, 3)
       ScrollView {
         VStack(spacing: 2) {
@@ -80,14 +80,14 @@ private struct LineTree: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      SidebarRow(count: line.taskCount, menuLabel: line.lineTitle + "的主线操作") {
+      SidebarRow(count: line.taskCount, menuLabel: L("%1$@的主线操作", line.displayLineTitle)) {
         Button {
           withAnimation(disclosureMotion) { open.toggle() }
         } label: {
           Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
             .foregroundStyle(.secondary).rotationEffect(.degrees(open ? 90 : 0))
             .frame(width: 26, height: lineHeight)
-        }.buttonStyle(MenuRow()).accessibilityLabel((open ? "收起" : "展开") + line.lineTitle)
+        }.buttonStyle(MenuRow()).accessibilityLabel(open ? L("收起%1$@", line.displayLineTitle) : L("展开%1$@", line.displayLineTitle))
         Button {
           if selected == "main" {
             withAnimation(disclosureMotion) { open.toggle() }
@@ -98,11 +98,11 @@ private struct LineTree: View {
           HStack(spacing: 8) {
             Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
               .foregroundStyle(selected == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
-            Text(line.lineTitle).fontWeight(.semibold).lineLimit(1)
+            Text(line.displayLineTitle).fontWeight(.semibold).lineLimit(1)
             Spacer(minLength: 0)
           }.frame(height: lineHeight)
         }
-        .buttonStyle(MenuRow()).help(line.lineTitle)
+        .buttonStyle(MenuRow()).help(line.displayLineTitle)
         .accessibilityAddTraits(selected == "main" ? .isSelected : [])
         .contextMenu { mainActions() }
       } actions: { dismiss in
@@ -111,7 +111,7 @@ private struct LineTree: View {
       .background { selectionAnchor(selected == "main" || (!open && selected != nil)) }
       disclosure(open) {
         ForEach(line.branches.dropFirst()) { branch in
-          SidebarRow(count: branch.ownTasks.count, menuLabel: branch.name + "的支线操作") {
+          SidebarRow(count: branch.ownTasks.count, menuLabel: L("%1$@的支线操作", branch.name)) {
             Button {
               if selected != branch.id { store.select(line.id, branch.id) }
             } label: {
@@ -138,7 +138,7 @@ private struct LineTree: View {
           } label: {
             HStack {
               Image(systemName: "archivebox")
-              Text("归档")
+              Text(L("归档"))
               Spacer()
               count(archives.count)
             }.foregroundStyle(.secondary).padding(.horizontal, 10).frame(
@@ -165,11 +165,11 @@ private struct LineTree: View {
   }
 
   @ViewBuilder private func mainActions(_ dismiss: @escaping () -> Void = {}) -> some View {
-    Button("新建支线…", systemImage: "plus") {
+    Button(L("新建支线…"), systemImage: "plus") {
       dismiss()
       store.panel = .create(.branch(line))
     }
-    Button("编辑主线…", systemImage: "pencil") {
+    Button(L("编辑主线…"), systemImage: "pencil") {
       dismiss()
       store.panel = .create(.editLine(line))
     }
@@ -218,7 +218,7 @@ private struct SidebarRow<Content: View, Actions: View>: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: visible)
       }
       .buttonStyle(MenuRow())
-      .accessibilityLabel(menuLabel).accessibilityValue("\(count) 项任务").help(menuLabel)
+      .accessibilityLabel(menuLabel).accessibilityValue(L("%1$@ 项任务", count)).help(menuLabel)
       .popover(isPresented: $showing, arrowEdge: .trailing) {
         VStack(alignment: .leading, spacing: 0) {
           actions { showing = false }
@@ -246,15 +246,15 @@ private struct BranchMenu: View {
     if !destinations.isEmpty {
       Menu {
         ForEach(destinations) { target in
-          Button(target.lineTitle) {
+          Button(target.displayLineTitle) {
             dismiss()
             store.change(
-              "moveBranch", ["repo": repo, "id": branch.id, "target": target.id], undo: "支线已移动")
+              "moveBranch", ["repo": repo, "id": branch.id, "target": target.id], undo: L("支线已移动"))
           }
         }
       } label: {
         HStack(spacing: 0) {
-          Label("移至主线", systemImage: "arrow.right")
+          Label(L("移至主线"), systemImage: "arrow.right")
           Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
             .padding(.trailing, 9).accessibilityHidden(true)
         }.contentShape(Rectangle())

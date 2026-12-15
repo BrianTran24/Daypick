@@ -1,10 +1,9 @@
 import Foundation
-import JavaScriptCore
 
 /// Immutable log entries, fork bases and closed snapshots stay in their original
 /// representation. Moving a branch is the only operation that reorders old events.
-private struct WorkspaceWrite: Encodable {
-  struct Update: Encodable {
+private struct WorkspaceWrite {
+  struct Update {
     var line: Space
     var eventOrder: [String]?
     var reuseTasks = [String]()
@@ -53,34 +52,242 @@ private struct WorkspaceWrite: Encodable {
   }
 }
 
-final class WorkspaceStorage {
-  private let context = JSContext()!
-  init(_ source: URL) throws {
-    let uuid: @convention(block) () -> String = { UUID().uuidString.lowercased() }
-    context.setObject(uuid, forKeyedSubscript: "uuid" as NSString)
-    context.evaluateScript("const crypto = {randomUUID: uuid};")
-    context.evaluateScript(try String(contentsOf: source, encoding: .utf8))
-    if let e = context.exception { throw Issue(e.toString()) }
+struct WorkspaceStorage {
+  private typealias Value = OrderedJSON
+
+  // Overlay edits on the original record, preserving fields we do not own.
+  private func task(_ value: Value, old: Value?) -> Value {
+    guard let old else { return value }
+    var next = old.overlay(value)
+    // Preserve existing decimal spelling so a title edit cannot stamp a position change.
+    if case .number(let before) = old["rank"], case .number(let after) = value["rank"],
+      Double(before) == Double(after) { next["rank"] = old["rank"] }
+    for key in ["assignee", "additionalAssignees", "tags"] where value[key] == .missing {
+      next[key] = .missing
+    }
+    if value["assignee"] != .missing {
+      next["assignee"] = old["assignee"].overlay(value["assignee"])
+    }
+    if value["additionalAssignees"].isArray {
+      let members = old["additionalAssignees"].rows
+      next["additionalAssignees"] = .array(value["additionalAssignees"].rows.enumerated().map { i, member in
+        i < members.count ? members[i].overlay(member) : member
+      })
+    }
+    if value["tags"].isArray {
+      let tags = old["tags"].rows
+      next["tags"] = .array(value["tags"].rows.map { tag in
+        tags.first(where: { $0["name"] == tag["name"] })?.overlay(tag) ?? tag
+      })
+    }
+    return next
   }
-  func run(_ json: String, _ action: String, _ fields: [String: Any] = [:]) throws -> String {
-    var args = fields
-    args["action"] = action
-    args["today"] = Clock.today
-    let request = String(decoding: try JSONSerialization.data(withJSONObject: args), as: UTF8.self)
-    return try invoke("run", json, request)
+
+  private func restore(_ update: WorkspaceWrite.Update, old: Value, patch: WorkspaceWrite,
+    moved: Value?, events: [String: Value]) throws -> Value {
+    let line = try Value(encoding: update.line)
+    let branches = old["branches"].rows.byID, history = old["history"].rows.byID
+    let reused = Set(update.reuseTasks)
+    let previous = branches.filter { !reused.contains($0.key) }.mapValues { $0["tasks"].rows.byID }
+    var next = old.overlay(line)
+    if line["columns"].isArray {
+      let columns = old["columns"].rows.byID
+      next["columns"] = .array(line["columns"].rows.map { columns[$0.id]?.overlay($0) ?? $0 })
+    }
+    next["branches"] = .array(line["branches"].rows.map { value in
+      let prior = branches[value.id] ?? (moved?.id == value.id ? moved : nil)
+      var branch = prior?.overlay(value) ?? value
+      branch["parentTaskId"] = value["parentTaskId"]
+      if reused.contains(value.id), let prior {
+        branch["tasks"] = prior["tasks"]
+        return branch
+      }
+      let originals = previous[value.id] ?? prior?["tasks"].rows.byID ?? branches["main"]?["tasks"].rows.byID ?? [:]
+      if value["base"].isArray {
+        branch["base"] = prior?["base"] ?? .array(value["base"].rows.map { task($0, old: originals[$0.id]) })
+      }
+      branch["tasks"] = .array(value["tasks"].rows.map { item in
+        let source = value.id == "main" ? patch.integratedFrom[item.id] : nil
+        return task(item, old: source.map { previous[$0]?[item.id] } ?? originals[item.id])
+      })
+      if let before = branches[value.id] { WorkspaceMerge.stamp(&branch, previous: before, now: patch.now) }
+      return branch
+    })
+    next["history"] = .array(line["history"].rows.map { item in
+      var archive = history[item.id]?.overlay(item) ?? item
+      if item["tasks"].isArray {
+        archive["tasks"] = .array(item["tasks"].rows.map { task($0, old: previous[item.id]?[$0.id]) })
+      }
+      return archive
+    })
+    if let ids = update.eventOrder {
+      let own = old["events"].rows.byID
+      next["events"] = .array(try ids.map { id in
+        guard let entry = own[id] ?? events[id] else { throw Value.invalid }
+        return entry
+      })
+    } else {
+      let appended = line["events"].rows.map { event in
+        var entry = event
+        if let branch = event["branch"].text, event["task"] != .missing {
+          entry["task"] = task(event["task"], old: previous[branch]?[event["task"].id])
+        }
+        return entry
+      }
+      next["events"] = .array(old["events"].rows + appended)
+    }
+    return next
   }
 
   func commit(_ json: String, previous: Workspace, commands: LocalCommands) throws -> String {
     let patch = WorkspaceWrite(previous: previous, commands: commands)
-    return try invoke("commit", json, String(decoding: JSONEncoder().encode(patch), as: UTF8.self))
+    var workspace = try Value(json)
+    var repos = workspace["repos"].rows.byID
+    var moved: Value?
+    var events = [String: Value]()
+    if let source = patch.movedBranch, let line = repos[source.repoId] {
+      moved = line["branches"].rows.byID[source.branchId]
+      events = line["events"].rows.filter { $0["branch"].text == source.branchId }.byID
+    }
+    for update in patch.updates {
+      let id = update.line.id
+      repos[id] = try restore(update, old: repos[id] ?? [:], patch: patch, moved: moved, events: events)
+    }
+    workspace["repos"] = .array(try patch.order.map { id in
+      guard let line = repos[id] else { throw Value.invalid }
+      return line
+    })
+    if !patch.updates.isEmpty { try WorkspaceValidation.validate(workspace["repos"]) }
+    workspace["selection"] = try Value(encoding: patch.selection)
+    if let theme = patch.theme { workspace["theme"] = .string(theme) }
+    return workspace.json
   }
 
-  private func invoke(_ method: String, _ json: String, _ request: String) throws -> String {
-    context.exception = nil
-    let result = context.objectForKeyedSubscript("Domain").invokeMethod(
-      method, withArguments: [json, request])
-    if let e = context.exception { throw Issue(e.toString()) }
-    guard let value = result?.toString(), value != "undefined" else { throw Issue("工作区操作失败") }
-    return value
+  // A missing sharing scope must never default to uploading all stories.
+  private func shared(_ workspace: Value) throws -> Value {
+    let sync = workspace["sync"]
+    if sync["storyIDs"] == .array([]), !sync["leftStoryIDs"].rows.isEmpty { return .array([]) }
+    let ids = Set(sync["storyIDs"].rows.compactMap(\.text))
+    guard sync["address"].text?.isEmpty == false, !ids.isEmpty else {
+      throw Issue(L("请先确认仓库的共享故事。"))
+    }
+    let result = Value.array(workspace["repos"].rows.filter { ids.contains($0.storyID) })
+    try WorkspaceValidation.validate(result)
+    return result
+  }
+
+  // Excluded stories come only from the verified parent. Preserve interleaved lines.
+  private func withParent(_ base: Value, active: Value, left: Set<String>) throws -> Value {
+    if left.isEmpty { return active }
+    let lines = active.rows.filter { !left.contains($0.storyID) }
+    var remaining = lines.byID
+    var result = [Value]()
+    for line in base.rows {
+      let current = remaining.removeValue(forKey: line.id)
+      if left.contains(line.storyID) { result.append(line) }
+      else if let current { result.append(current) }
+    }
+    result += lines.filter { remaining[$0.id] != nil }
+    try WorkspaceValidation.validate(.array(result))
+    return .array(result)
+  }
+
+  private func accept(_ incoming: Value, sync: Value, workspace: inout Value,
+    dropSamples: Bool, drafts: [[String]]) throws {
+    let left = Set(sync["leftStoryIDs"].rows.compactMap(\.text))
+    let remote = try WorkspaceValidation.validate(incoming).filter { !left.contains($0.storyID) }
+    let original = workspace["sync"]
+    let linked = original["address"] == sync["address"] ? Set(original["storyIDs"].rows.compactMap(\.text)) : []
+    let personal = dropSamples ? [] : workspace["repos"].rows.filter { !linked.contains($0.storyID) }
+    var seen = Set<String>()
+    let ids = remote.map(\.storyID).filter { seen.insert($0).inserted }
+    let occupied = seen.union(remote.map(\.id))
+    let collisions = Set(personal.filter { occupied.contains($0.storyID) || occupied.contains($0.id) }.map(\.storyID))
+    var duplicates = Set<String>(), copies = [String: String]()
+    for id in collisions {
+      let draft = drafts.first { $0.count == 2 && $0[0] == id }?.last
+      if draft == nil && personal.filter({ $0.storyID == id }) == remote.filter({ $0.storyID == id }) {
+        duplicates.insert(id)
+      } else {
+        copies[id] = draft ?? UUID().uuidString.lowercased()
+      }
+    }
+    var result = remote
+    for var line in personal where !duplicates.contains(line.storyID) {
+      if let newID = copies[line.storyID] {
+        let next = Value.string(line.id == line.storyID ? newID : UUID().uuidString.lowercased())
+        if workspace["selection"]["repoId"] == line["id"] { workspace["selection"]["repoId"] = next }
+        if line["spaceId"] != .missing { line["spaceId"] = .string(newID) }
+        line["id"] = next
+      }
+      result.append(line)
+    }
+    if result.isEmpty { result.append(try Value(encoding: SampleWorkspace.blank(L("我的故事")))) }
+    workspace["repos"] = .array(result)
+    workspace["sync"] = sync
+    workspace["sync"]["storyIDs"] = .array(ids.map(Value.string))
+  }
+
+  func run(_ json: String, _ action: String, _ fields: [String: Any] = [:]) throws -> String {
+    func input(_ key: String) throws -> Value {
+      try Value(fields.required(key, as: String.self))
+    }
+    func syncInfo() throws -> Value {
+      let info = try fields.required("sync", as: [String: Any].self)
+      let data = try JSONSerialization.data(withJSONObject: info, options: [.sortedKeys, .withoutEscapingSlashes])
+      return try Value(String(decoding: data, as: UTF8.self))
+    }
+    if action == "preview" {
+      let repos = try input("content")
+      try WorkspaceValidation.validate(repos)
+      return repos.json
+    }
+    if action == "visible" {
+      let left = Set(fields["leftStoryIDs"] as? [String] ?? [])
+      let content = try input("content")
+      guard content.isArray else { throw Value.invalid }
+      return Value.array(content.rows.filter { !left.contains($0.storyID) }).json
+    }
+    var workspace: Value
+    if json.isEmpty && action == "load" {
+      workspace = ["repos": try Value(encoding: SampleWorkspace.make()), "theme": .string("system"), "sync": [:]]
+    } else {
+      workspace = try Value(json)
+    }
+    let left = Set(workspace["sync"]["leftStoryIDs"].rows.compactMap(\.text))
+    switch action {
+    case "repos":
+      guard workspace["repos"].isArray else { throw Value.invalid }
+      return workspace["repos"].json
+    case "shared": return try shared(workspace).json
+    case "withParent":
+      return try withParent(input("base"), active: shared(workspace), left: left).json
+    case "reconcile":
+      let base = try input("base"), remote = try input("remote")
+      let local = try withParent(base, active: shared(workspace), left: left)
+      var result = try WorkspaceMerge().merge(base: base, local: local, remote: remote)
+      if !left.isEmpty, let content = result["content"].text {
+        result["content"] = .string(try withParent(remote, active: Value(content), left: left).json)
+      }
+      return result.json
+    case "sync":
+      workspace["sync"] = try syncInfo()
+      return workspace.json
+    case "acceptShared":
+      try accept(input("content"), sync: syncInfo(), workspace: &workspace,
+        dropSamples: fields["dropSamples"] as? Bool == true, drafts: fields["draftCopies"] as? [[String]] ?? [])
+    case "replace":
+      workspace["repos"] = try input("content")
+      workspace["sync"] = try syncInfo()
+      if fields["keepSelection"] as? Bool != true { workspace["selection"] = .missing }
+    case "load": break
+    default: throw Issue(L("未知工作区操作"))
+    }
+    let lines = try WorkspaceValidation.validate(workspace["repos"])
+    let selection = workspace["selection"]
+    let selected = lines.first { $0["id"] == selection["repoId"] }
+    let branch = selected?["branches"].rows.first { $0["id"] == selection["branchId"] }
+    workspace["selection"] = ["repoId": (selected ?? lines[0])["id"], "branchId": branch?["id"] ?? .string("main")]
+    return workspace.json
   }
 }

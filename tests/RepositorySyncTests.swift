@@ -72,11 +72,11 @@ private actor InvitationServer {
 }
 
 @main @MainActor struct RepositorySyncTests {
-  static func checkInvitations(_ root: URL, script: URL, address: String) async throws {
+  static func checkInvitations(_ root: URL, address: String) async throws {
     let keys = TestSecrets()
     let server = InvitationServer()
     let service = MemberService(secrets: keys) { await server.serve($0) }
-    let store = Store(root: root.appendingPathComponent("invites"), script: script, memberService: service)
+    let store = Store(root: root.appendingPathComponent("invites"), memberService: service)
     precondition(store.setRepository((address, false)))
     let repo = try GitHubRepository(address)
     let token = "github_pat_admin"
@@ -131,7 +131,7 @@ private actor InvitationServer {
     print("Invitation lookup, role mapping, paging, stale actions, cancellation and accepted assignees passed")
   }
 
-  static func checkPeople(_ root: URL, script: URL, address: String) async throws {
+  static func checkPeople(_ root: URL, address: String) async throws {
     struct Event: Decodable {
       let author: ChangeAuthor?
       let task: Item?
@@ -176,7 +176,7 @@ private actor InvitationServer {
         url: url, statusCode: status, httpVersion: nil, headerFields: headers)!)
     }
     func device() -> Store {
-      Store(root: folder, script: script, syncService: SyncService(secrets: passwords), memberService: service)
+      Store(root: folder, syncService: SyncService(secrets: passwords), memberService: service)
     }
     let store = device()
     precondition(store.setRepository((address, false)))
@@ -262,7 +262,7 @@ private actor InvitationServer {
     precondition(reopened.setRepository(("git@github.com:Example/Other.git", false)))
     precondition(reopened.profile.directory == nil && keys.read(address) == nil)
     precondition(device().profile.directory == nil && passwords.readCount == 0)
-    let group = Store(root: folder.appendingPathComponent("team"), script: script,
+    let group = Store(root: folder.appendingPathComponent("team"),
       memberService: service)
     precondition(group.setRepository((address, false)))
     try await group.refreshMembers(token: token)
@@ -279,7 +279,7 @@ private actor InvitationServer {
     precondition(!group.hasTaskDraft && group.draftAssignees.isEmpty)
     let assigned = group.workspace!.branch.tasks[0]
     precondition(assigned.status == 2 && assigned.assignees == [viewer, recipient])
-    let loaded = Store(root: group.root, script: script, memberService: service)
+    let loaded = Store(root: group.root, memberService: service)
     var copied = loaded.workspace!.branch.tasks[0]
     precondition(copied.assignees == [viewer, recipient])
     try await loaded.refreshMembers(token: "github_pat_changed")
@@ -296,6 +296,17 @@ private actor InvitationServer {
     precondition(history[2].task?.assignees == [viewer, recipient])
     precondition(history[3].task?.assignees == [viewer, recipient])
     precondition(history[3].author?.github == viewer)
+    precondition(loaded.change("project", ["name": "仅本人可见"]))
+    loaded.draft = "本机任务 明天"
+    loaded.draftAssignees = [viewer]
+    loaded.add()
+    precondition(loaded.error != nil && loaded.workspace!.branch.tasks.isEmpty)
+    loaded.error = nil
+    loaded.draftAssignees = []
+    loaded.add()
+    let personalHistory = try loaded.read("history", as: [Event].self)
+    precondition(loaded.error == nil && personalHistory.first?.author?.localName == loaded.profile.localName)
+    precondition(personalHistory.first?.author?.github == nil)
     print("Multiple assignees, membership checks, history, clearing and reopening passed")
     print("Participant paging, identity, key isolation, offline assignment and attribution passed")
   }
@@ -308,13 +319,323 @@ private actor InvitationServer {
     }
   }
 
+  static func checkStoryIsolation(_ root: URL) async throws {
+    let address = "git@github.com:Example/Team.git"
+    let pass = UUID().uuidString
+    let remote = root.appendingPathComponent("team.git")
+    let keys = TestSecrets()
+    func device(_ name: String) -> Store {
+      let service = SyncService(secrets: name == "guest" ? keys : TestSecrets()) { folder, input in
+        precondition(input == address)
+        return try GitStore(folder: folder.appendingPathComponent("cache"), remote: remote.path)
+      }
+      return Store(root: root.appendingPathComponent(name), syncService: service)
+    }
+    func create(_ store: Store, _ title: String) -> String {
+      precondition(store.change("project", ["name": title]))
+      return store.workspace!.space.storyID
+    }
+    func task(_ store: Store, _ title: String) {
+      precondition(store.change("new", ["name": title, "day": "2026-12-16", "due": 900]))
+    }
+    let owner = device("owner")
+    let teamID = create(owner, "团队项目")
+    task(owner, "已发布的任务")
+    _ = create(owner, "owner-private")
+    task(owner, "owner-private-note")
+    try await owner.enableSync(SyncInfo(address: address, needsPull: false, storyIDs: [teamID]),
+      password: pass)
+    try await owner.submitChanges()
+    func snapshot() throws -> RemoteVersion {
+      let saved = try owner.syncService.load(root: owner.root, address: address, password: pass)
+      let lines = try JSONDecoder().decode([Space].self, from: Data(saved.content.utf8))
+      precondition(Set(lines.map(\.storyID)) == [teamID])
+      precondition(!saved.content.contains("private") && !saved.content.contains("storyIDs"))
+      return saved
+    }
+    let initial = try snapshot()
+    precondition(owner.sync.otherOwner(of: teamID, viewer: nil) == nil)
+    precondition(!initial.content.contains("publishedHere"))
+    let guest = device("guest")
+    // Same display name as the remote, different identity.
+    let preexisting = create(guest, "团队项目")
+    task(guest, "private-before-joining")
+    let joining = SyncInfo(address: address, needsPull: true)
+    try await guest.enableSync(joining, password: pass, accepting: initial)
+    precondition(guest.workspace!.space.id == preexisting && !guest.workspace!.sharingCurrentStory)
+    precondition(guest.workspace!.branch.tasks.first?.title == "private-before-joining")
+    precondition(guest.workspace!.sharedStories.map(\.id) == [teamID])
+    precondition(guest.sync.otherOwner(of: teamID, viewer: guest.verifiedViewer)?.owner == "Example")
+    precondition(guest.sync.otherOwner(of: preexisting, viewer: guest.verifiedViewer) == nil)
+    let personal = create(guest, "private-after-joining")
+    precondition(guest.change("newLine", ["space": personal, "name": "private-line"]))
+    precondition(guest.change("branch", ["name": "private-branch"]))
+    task(guest, "private-deleted")
+    precondition(guest.change("remove", ["id": guest.workspace!.branch.tasks.first!.id]))
+    task(guest, "private-remaining")
+    let selection = guest.workspace!.selection
+    precondition(!guest.hasLocalChanges && !guest.hasSyncUpdate)
+    let sent = try await guest.submitChanges()
+    let unchanged = try snapshot()
+    precondition(!sent && unchanged.head == initial.head)
+    owner.select(teamID)
+    task(owner, "远端变动")
+    try await owner.submitChanges()
+    let incoming = try await guest.previewUpdate(guest.sync)!
+    precondition(guest.mergeReview == nil)
+    try await guest.enableSync(guest.sync, password: "", accepting: incoming)
+    precondition(guest.workspace!.selection == selection && !guest.hasLocalChanges)
+    precondition(guest.workspace!.branch.tasks.first?.title == "private-remaining")
+    guest.draft = "private-draft"
+    guest.draftPriority = 0
+    guest.select(teamID)
+    precondition(!guest.hasTaskDraft && guest.workspace!.sharingCurrentStory)
+    precondition(guest.change("newLine", ["space": teamID, "name": "第二条共享主线"]))
+    precondition(guest.change("branch", ["name": "共享支线"]))
+    task(guest, "来自协作者")
+    task(owner, "并发变更")
+    try await owner.submitChanges()
+    let update = try await guest.previewUpdate(guest.sync)!
+    let review = guest.mergeReview!.result.content
+    precondition(review.contains("来自协作者") && review.contains("并发变更") && !review.contains("private"))
+    guest.select(personal)
+    precondition(guest.draft == "private-draft" && guest.draftPriority == 0)
+    task(guest, "private-after-preview")
+    try await guest.submitChanges(replacing: update.head)
+    let merged = try snapshot()
+    precondition(merged.content.contains("来自协作者") && merged.content.contains("并发变更"))
+    precondition(!guest.hasLocalChanges && guest.workspace!.space.id == personal)
+    let fullBackup = try guest.query("repos")
+    for marker in ["private-before-joining", "private-after-preview", "private-deleted", "private-remaining"] {
+      precondition(fullBackup.contains(marker))
+    }
+    let reopened = device("guest")
+    precondition(!reopened.hasLocalChanges && reopened.sync.storyIDs == [teamID])
+    // Simulate an old connection with unsubmitted personal work and a saved base.
+    var legacy = reopened.sync
+    legacy.storyIDs = nil
+    precondition(reopened.change("sync", ["sync": legacy.dictionary]))
+    task(reopened, "private-before-migration")
+    do {
+      try await reopened.submitChanges()
+      fatalError("Uploaded before verifying the legacy scope")
+    } catch { precondition(error.localizedDescription.contains("共享范围")) }
+    try await reopened.restoreScope()
+    precondition(!reopened.hasLocalChanges && reopened.sync.storyIDs == [teamID])
+    reopened.select(teamID)
+    task(reopened, "恢复后共享修改")
+    try await reopened.submitChanges()
+    let migrated = try snapshot()
+    precondition(migrated.content.contains("恢复后共享修改"))
+    precondition(!reopened.change("deleteSpace", ["space": teamID]))
+    let restored = await reopened.restoreBackup(fullBackup)
+    precondition(restored && reopened.sync.address == nil && keys.read(address) == nil)
+    reopened.select(teamID)
+    task(reopened, "private-offline-copy")
+    reopened.draft = "private-on-rejoin"
+    try await reopened.enableSync(joining, password: pass, accepting: migrated)
+    let protected = try reopened.query("repos")
+    precondition(protected.contains("private-offline-copy") && !reopened.hasLocalChanges)
+    precondition(!reopened.workspace!.sharingCurrentStory)
+    precondition(reopened.draft == "private-on-rejoin")
+    reopened.select(teamID)
+    precondition(!reopened.hasTaskDraft)
+    task(reopened, "重新加入")
+    try await reopened.submitChanges()
+    let rejoined = try snapshot()
+    precondition(rejoined.content.contains("重新加入"))
+    print("Verified story isolation in decrypted Git snapshots, pull, merge, drafts, migration and rejoin")
+  }
+
+  static func checkStoryOwnership(_ client: Store, version: RemoteVersion) async throws {
+    let shared = client.workspace!.sharedStories
+    precondition(shared.count >= 2)
+    let target = shared[1].id
+    let owner = GitHubMember(id: 10, login: "example")
+    let guest = GitHubMember(id: 20, login: "another")
+    func signIn(_ viewer: GitHubMember, repo: String = "Example/Work") {
+      client.profile.directory = MemberDirectory(path: repo, viewer: viewer, members: [owner, guest],
+        fetched: Date(), roles: [String(viewer.id): "admin"])
+    }
+    func remove() -> Bool { client.change("deleteSpace", ["space": target], undo: "删除故事") }
+    let repo = client.sync.repository!
+    precondition(ownerAvatar(client, target) == repo)
+    precondition(!remove())
+    signIn(owner, repo: "Example/Other")
+    precondition(client.verifiedViewer == nil && !remove())
+    signIn(guest)
+    precondition(client.change("project", ["name": "私人故事"]))
+    let personal = client.workspace!.space.storyID
+    precondition(ownerAvatar(client, personal) == nil)
+    precondition(ownerAvatar(client, target) == repo)
+    let before = try Data(contentsOf: client.file)
+    precondition(!remove() && client.error?.contains("仓库所有者") == true)
+    let after = try Data(contentsOf: client.file)
+    precondition(before == after && !client.hasLocalChanges)
+    precondition(client.change("deleteSpace", ["space": personal]))
+    client.error = nil
+    signIn(owner)
+    precondition(ownerAvatar(client, target) == nil)
+    precondition(remove() && client.hasLocalChanges)
+    // Losing ownership must invalidate a deletion queued by the previous account.
+    signIn(guest)
+    do {
+      try await client.submitChanges()
+      fatalError("Guest published an earlier owner's deletion")
+    } catch { precondition(error.localizedDescription.contains("仓库所有者")) }
+    let git = try client.syncService.open(client.root, client.sync.address!)
+    let head = try git.remoteHead()
+    precondition(head == version.head)
+    client.undo()
+    precondition(!client.hasLocalChanges && client.workspace!.sharedStories.count == shared.count)
+    signIn(owner)
+    precondition(client.change("renameSpace", ["space": target, "name": "queued-owner-rename"]))
+    signIn(guest)
+    do {
+      try await client.submitChanges()
+      fatalError("Guest published an earlier owner's rename")
+    } catch { precondition(error.localizedDescription.contains("修改共享故事的名称")) }
+    let afterRename = try git.remoteHead()
+    precondition(afterRename == version.head)
+    print("Owner avatar, local deletion, guest denial, account switch and remote deletion protection passed")
+  }
+
+  static func ownerAvatar(_ store: Store, _ id: String) -> GitHubRepository? {
+    store.sync.otherOwner(of: id, viewer: store.verifiedViewer)
+  }
+
+  static func checkLeaving(_ root: URL) async throws {
+    let pass = UUID().uuidString, address = "git@github.com:Example/Leave.git"
+    let remote = root.appendingPathComponent("leave.git"), keys = TestSecrets()
+    func device(_ name: String) -> Store {
+      let service = SyncService(secrets: name == "leaving" ? keys : TestSecrets()) { folder, input in
+        precondition(input == address)
+        return try GitStore(folder: folder.appendingPathComponent("cache"), remote: remote.path)
+      }
+      return Store(root: root.appendingPathComponent(name), syncService: service)
+    }
+    func task(_ store: Store, _ title: String) {
+      precondition(store.change("new", ["name": title, "day": "2026-12-16", "due": 950]))
+    }
+    let host = device("hosting")
+    let initial = host.workspace!.stories.map(\.id)
+    let left = initial[0], kept = initial[1]
+    precondition(host.change("newLine", ["space": left, "name": "第二主线"]))
+    task(host, "owner-only-history")
+    try await host.enableSync(SyncInfo(address: address, needsPull: false, storyIDs: [left, kept]),
+      password: pass)
+    let owner = GitHubMember(id: 105, login: "example")
+    host.profile.directory = MemberDirectory(path: "Example/Leave", viewer: owner, members: [owner],
+      fetched: Date())
+    precondition(host.verifiedViewer?.id == owner.id)
+    try await host.submitChanges()
+    func snapshot() throws -> RemoteVersion {
+      try host.syncService.load(root: host.root, address: address, password: pass)
+    }
+    func rows(_ version: RemoteVersion) throws -> NSArray {
+      let all = try JSONSerialization.jsonObject(with: Data(version.content.utf8)) as! [[String: Any]]
+      return all.filter { (($0["spaceId"] ?? $0["id"]) as? String) == left } as NSArray
+    }
+    let first = try snapshot(), guest = device("leaving")
+    let joining = SyncInfo(address: address, needsPull: true)
+    try await guest.enableSync(joining, password: pass, accepting: first)
+    guest.select(kept)
+    let prior = try Data(contentsOf: guest.file)
+    precondition(!guest.change("renameSpace", ["space": left, "name": "guest-rename"]))
+    let same = try Data(contentsOf: guest.file)
+    precondition(same == prior && !guest.hasLocalChanges)
+    guest.error = nil
+    guest.select(left)
+    task(guest, "never-publish-this")
+    try await guest.leaveStory(left)
+    let after = try snapshot()
+    precondition(after.head == first.head && after.content == first.content)
+    precondition(guest.workspace!.space.storyID == kept && !guest.hasLocalChanges)
+    precondition(!guest.workspace!.repos.contains { $0.storyID == left })
+    let backups = try FileManager.default.contentsOfDirectory(
+      at: guest.root.appendingPathComponent("Backups"), includingPropertiesForKeys: nil)
+    let protected = try backups.map { try Vault.open(Data(contentsOf: $0), password: pass) }
+    precondition(protected.contains { $0.contains("never-publish-this") })
+
+    let restarted = device("leaving")
+    precondition(restarted.workspace!.stories.map(\.id) == [kept] && !restarted.hasLocalChanges)
+    let noop = try await restarted.submitChanges()
+    precondition(!noop)
+    task(restarted, "visible-edit")
+    try await restarted.submitChanges()
+    let published = try snapshot(), original = try rows(first)
+    let sent = try rows(published)
+    precondition(original.count == 2 && original == sent && published.content.contains("visible-edit"))
+    precondition(!published.content.contains("never-publish-this") && !published.content.contains("leftStoryIDs"))
+
+    // Simultaneous changes on the two devices must keep the owner's latest version intact.
+    let pull = try await host.previewUpdate(host.sync)!
+    try await host.enableSync(host.sync, password: "", accepting: pull)
+    precondition(host.change("renameSpace", ["space": left, "name": "owner-new-name"]))
+    host.select(left)
+    task(host, "owner-after-exit")
+    try await host.submitChanges()
+    let beforeMerge = try snapshot()
+    task(restarted, "concurrent-visible-edit")
+    let merging = try await restarted.previewUpdate(restarted.sync)!
+    try await restarted.submitChanges(replacing: merging.head)
+    let merged = try snapshot(), old = try rows(beforeMerge)
+    let updated = try rows(merged)
+    precondition(old == updated && merged.content.contains("owner-after-exit"))
+    precondition(merged.content.contains("concurrent-visible-edit") && !restarted.hasLocalChanges)
+    precondition(restarted.workspace!.stories.map(\.id) == [kept])
+
+    try await restarted.leaveStory(kept)
+    precondition(restarted.sync.paused && !restarted.hasLocalChanges && !restarted.hasSyncUpdate)
+    precondition(restarted.workspace!.stories.count == 1 && !restarted.workspace!.sharingCurrentStory)
+    let localID = restarted.workspace!.space.storyID
+    precondition(restarted.change("renameSpace", ["space": localID, "name": "个人计划"]))
+    task(restarted, "personal-only")
+    let final = try snapshot()
+    precondition(final.head == merged.head && !restarted.hasLocalChanges)
+    let paused = device("leaving")
+    precondition(paused.sync.paused && paused.workspace!.space.name == "个人计划")
+    do {
+      try await paused.leaveStory(localID)
+      fatalError("Left a personal story")
+    } catch { precondition(error.localizedDescription.contains("只能退出")) }
+    let other = device("other-guest")
+    try await other.enableSync(joining, password: pass, accepting: final)
+    precondition(other.workspace!.sharedStories.count == 2)
+    precondition(other.workspace!.stories.contains { $0.id == left && $0.name == "owner-new-name" })
+    // Leaving an unselected story must keep the personal selection and pending work elsewhere.
+    other.select(kept)
+    task(other, "pending-kept")
+    precondition(other.change("project", ["name": "personal-stays-local"]))
+    let selection = other.workspace!.selection
+    try await other.leaveStory(left)
+    precondition(other.workspace!.selection == selection && other.hasLocalChanges)
+    try await other.submitChanges()
+    let pending = try snapshot()
+    let unchanged = try rows(pending)
+    precondition(unchanged == updated && pending.content.contains("pending-kept"))
+    precondition(!pending.content.contains("personal-stays-local") && !other.hasLocalChanges)
+
+    // A plain pull that removes the last visible story must not restore an excluded story.
+    let latest = try await host.previewUpdate(host.sync)!
+    try await host.enableSync(host.sync, password: "", accepting: latest)
+    precondition(host.change("deleteSpace", ["space": kept]))
+    try await host.submitChanges()
+    let removal = try await other.previewUpdate(other.sync)!
+    try await other.enableSync(other.sync, password: "", accepting: removal)
+    precondition(other.workspace!.selection == selection && other.sync.paused)
+    precondition(other.workspace!.stories.count == 1 && !other.hasLocalChanges)
+    print("Local leave, encrypted backup, restart, concurrent edits, other collaborators and last exit passed")
+  }
+
   static func main() async throws {
     let root = URL(fileURLWithPath: CommandLine.arguments[1])
-    let script = root.appendingPathComponent("Domain.js")
     let remote = root.appendingPathComponent("sync.git")
     let address = "git@github.com:Example/Work.git"
-    try await checkPeople(root, script: script, address: address)
-    try await checkInvitations(root, script: script, address: address)
+    try await checkPeople(root, address: address)
+    try await checkInvitations(root, address: address)
+    try await checkStoryIsolation(root)
+    try await checkLeaving(root)
     let password = "test-only-\(UUID().uuidString)"
     let keysA = TestSecrets()
     let keysB = TestSecrets()
@@ -324,7 +645,7 @@ private actor InvitationServer {
         return try GitStore(folder: folder.appendingPathComponent("cache"), remote: remote.path)
       }
       let store = Store(
-        root: root.appendingPathComponent(name), script: script,
+        root: root.appendingPathComponent(name),
         syncService: service, poll: poll)
       precondition(store.workspace != nil)
       store.monitorRepository()
@@ -384,6 +705,9 @@ private actor InvitationServer {
 
     let b = device("two", keys: keysB)
     let joining = SyncInfo(address: address, needsPull: true)
+    let collaborator = device("ownership", keys: TestSecrets())
+    try await collaborator.enableSync(joining, password: password, accepting: version)
+    try await checkStoryOwnership(collaborator, version: version)
     do {
       try await b.enableSync(joining, password: "wrong-password-test", accepting: version)
       fatalError("Accepted wrong password")
@@ -477,7 +801,7 @@ private actor InvitationServer {
       "Offline manual retry, conflict protection, stale preview, accepting remote and disconnect passed"
     )
 
-    let cold = Store(root: b.root, script: script)
+    let cold = Store(root: b.root)
     precondition(cold.change("new", ["name": "pending at exit", "day": "2026-12-15", "due": 1439]))
     let restarted = device("two", keys: keysB)
     await restarted.checkForUpdates()
@@ -506,7 +830,7 @@ private actor InvitationServer {
     try await wait("periodic notification without user input") { listener.hasSyncUpdate }
     let latest = try listener.query("repos")
     precondition(!latest.contains("background only") && listener.sync.head == final.head)
-    let persistedBadge = Store(root: listener.root, script: script)
+    let persistedBadge = Store(root: listener.root)
     precondition(persistedBadge.hasSyncUpdate)
     let pending = try await listener.previewUpdate(listener.sync)!
     precondition(pending.content.contains("background only") && listener.hasSyncUpdate)
@@ -523,7 +847,7 @@ private actor InvitationServer {
     precondition(
       chosen.content.contains("manual conflict choice") && chosen.head == listener.sync.head)
     precondition(!listener.hasSyncUpdate && !listener.hasLocalChanges)
-    let reopened = Store(root: listener.root, script: script)
+    let reopened = Store(root: listener.root)
     precondition(!reopened.hasSyncUpdate && !reopened.hasLocalChanges)
     var legacy = reopened.sync.dictionary
     legacy["unread"] = true
@@ -599,7 +923,7 @@ private actor InvitationServer {
     let savedBeforeSubmit = try saved(early)
     precondition(current(early).status == 0 && early.hasLocalChanges && !early.hasSyncUpdate)
     precondition(savedBeforeSubmit.content == localReview.content)
-    let resumed = Store(root: early.root, script: script, syncService: early.syncService)
+    let resumed = Store(root: early.root, syncService: early.syncService)
     precondition(resumed.hasLocalChanges && current(resumed).status == 0)
     try await resumed.submitChanges()
     let sentAgain = try saved(resumed)

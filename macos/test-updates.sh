@@ -16,5 +16,5 @@ git init -q "$temp/source"
 git -C "$temp/source" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m fixture
 git -C "$temp/source" tag v0.10.0
 git -C "$temp/source" tag v1.0.0-beta
-xcrun swiftc -swift-version 5 -D DAYPICK_TEST macos/Git.swift macos/Updates/*.swift tests/UpdateTests.swift -o "$temp/updates"
+xcrun swiftc -swift-version 5 -D DAYPICK_TEST macos/Core/Localization.swift macos/Git.swift macos/Updates/*.swift tests/UpdateTests.swift -o "$temp/updates"
 "$temp/updates" "$temp"

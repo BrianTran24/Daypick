@@ -35,6 +35,7 @@ struct Root: View {
             case .create(let naming): CreatePanel(naming: naming)
             case .column(let column): ColumnEditor(original: column)
             case .deleteStory(let story): DeleteStoryPanel(story: story, last: w.stories.count == 1)
+            case .leaveStory(let story): LeaveStoryPanel(story: story)
             case .close(let repo, let branch, let deleting):
               ClosePanel(repo: repo, branch: branch, deleting: deleting)
             case .merge: MergePanel()
@@ -46,8 +47,8 @@ struct Root: View {
             case .appUpdate: AppUpdatePanel()
             }
           }.font(DaypickStyle.body).padding(24).frame(width: 480).interactiveDismissDisabled()
-            .alert("未能完成", isPresented: problem) {
-              Button("好") { store.error = nil }
+            .alert(L("未能完成"), isPresented: problem) {
+              Button(L("好")) { store.error = nil }
             } message: {
               Text(store.error ?? "")
             }
@@ -55,39 +56,39 @@ struct Root: View {
         .environment(\.boardColumns, w.space.boardColumns)
       } else {
         ContentUnavailableView(
-          "无法打开工作区", systemImage: "exclamationmark.triangle",
-          description: Text(store.error ?? "原数据已保留"))
+          L("无法打开工作区"), systemImage: "exclamationmark.triangle",
+          description: Text(store.error ?? L("原数据已保留")))
       }
     }
     .confirmationDialog(
-      "断开与 \(store.sync.repository?.path ?? "GitHub") 的连接？",
+      L("断开与 %1$@ 的连接？", store.sync.repository?.path ?? "GitHub"),
       isPresented: $disconnecting, titleVisibility: .visible
     ) {
-      Button("断开连接", role: .destructive) { Task { await store.disconnectRepository() } }
-      Button("取消", role: .cancel) {}
+      Button(L("断开连接"), role: .destructive) { Task { await store.disconnectRepository() } }
+      Button(L("取消"), role: .cancel) {}
     } message: {
-      Text("断开后会移除本机的同步口令、GitHub 协作令牌和参与者列表。任务、变更记录和仓库里的加密快照都会保留。")
+      Text(L("断开后会移除本机的同步口令、GitHub 协作令牌和参与者列表。任务、变更记录和仓库里的加密快照都会保留。"))
     }
     .background(WindowStyle())
     .font(DaypickStyle.body)
     .fontDesign(.rounded)
     .tint(scheme == .dark ? Color(red: 0.93, green: 0.75, blue: 0.39) : Color.orange)
     .alert(
-      "未能完成",
+      L("未能完成"),
       isPresented: Binding(
         get: { store.panel == nil && store.workspace != nil && store.error != nil },
         set: { if !$0 { store.error = nil } })
     ) {
-      Button("好") { store.error = nil }
+      Button(L("好")) { store.error = nil }
     } message: {
       Text(store.error ?? "")
     }
   }
   private var repositoryLabel: String {
-    let account = store.sync.repository.map { "GitHub 仓库 \($0.path)" } ?? "连接 GitHub 仓库"
+    let account = store.sync.repository.map { L("GitHub 仓库 %1$@", $0.path) } ?? L("连接 GitHub 仓库")
     let filtered = store.filter >= 0 && (store.page == .board || store.page == .heat)
-    return account + "与更多操作" + (store.sync.repository == nil ? "" : "，" + store.syncTitle)
-      + (filtered ? "，已筛选优先级" : "")
+    return account + L("与更多操作") + (store.sync.repository == nil ? "" : L("，") + store.syncTitle)
+      + (filtered ? L("，已筛选优先级") : "")
   }
   private func workspace(_ w: Workspace, width: CGFloat) -> some View {
     let scope = w.taskScope
@@ -141,7 +142,7 @@ struct Root: View {
       switch store.page {
       case .board:
         Board(scope: scope, selection: Binding(get: { item?.id }, set: { inspectedID = $0 }),
-          showDetails: $showDetails, line: w.space.lineTitle, branch: w.branch.id == "main" ? nil : w.branch.name)
+          showDetails: $showDetails, line: w.space.displayLineTitle, branch: w.branch.id == "main" ? nil : w.branch.name)
           .id(w.space.id)
       case .calendar:
         Schedule(scope: scope, selectedID: selectedID, inspect: inspect)
@@ -176,15 +177,15 @@ struct Root: View {
               .modifier(ToolbarTarget())
           }
           .buttonStyle(.plain)
-          .accessibilityLabel(left ? "隐藏边栏" : "显示边栏")
-          .help(left ? "隐藏边栏" : "显示边栏")
+          .accessibilityLabel(left ? L("隐藏边栏") : L("显示边栏"))
+          .help(left ? L("隐藏边栏") : L("显示边栏"))
           .id(left)
           StoryMenu(workspace: w)
         }
       }
       FlatToolbarItem(placement: .principal) {
-        Switcher(title: "视图", options: Page.allCases, selection: $store.page, symbol: \.symbol) {
-          $0.rawValue
+        Switcher(title: L("视图"), options: Page.allCases, selection: $store.page, symbol: \.symbol) {
+          L($0.rawValue)
         }
       }
       if store.page.supportsInspector {
@@ -194,8 +195,8 @@ struct Root: View {
               .modifier(ToolbarTarget())
           }
           .buttonStyle(.plain)
-          .accessibilityLabel(showDetails ? "隐藏卡片详情" : "显示卡片详情")
-          .help(showDetails ? "隐藏卡片详情" : "显示卡片详情")
+          .accessibilityLabel(showDetails ? L("隐藏卡片详情") : L("显示卡片详情"))
+          .help(showDetails ? L("隐藏卡片详情") : L("显示卡片详情"))
           .id(showDetails)
         }
       }
@@ -203,20 +204,25 @@ struct Root: View {
         Menu {
           if let repo = store.sync.repository {
             Section(repo.path) {
-              Button("提交本机修改", systemImage: "arrow.up.circle") { store.panel = .sync(.submit) }
-                .disabled(!store.hasLocalChanges || store.hasSyncUpdate || store.sync.needsPull == true || store.busy)
-              Button(store.hasSyncUpdate ? "从仓库更新（有新版本）…" : "从仓库更新…",
+              if store.sync.needsScope {
+                Button(L("确认共享范围…"), systemImage: "person.2") { store.panel = .sync() }
+                  .disabled(store.busy)
+              } else {
+                Button(L("提交共享故事"), systemImage: "arrow.up.circle") { store.panel = .sync(.submit) }
+                  .disabled(!store.hasLocalChanges || store.hasSyncUpdate || store.sync.needsPull == true || store.busy)
+              }
+              Button(store.hasSyncUpdate ? L("从仓库更新（有新版本）…") : L("从仓库更新…"),
                 systemImage: "arrow.down.circle") { store.panel = .sync(.update) }
-                .disabled(store.busy)
-              Button("断开仓库连接…", systemImage: "minus.circle") { disconnecting = true }
+                .disabled(store.busy || store.sync.paused)
+              Button(L("断开仓库连接…"), systemImage: "minus.circle") { disconnecting = true }
                 .disabled(store.busy)
             }
           } else {
-            Button("连接 GitHub 仓库…", systemImage: "link") { store.panel = .sync() }
+            Button(L("连接 GitHub 仓库…"), systemImage: "link") { store.panel = .sync() }
           }
-          Button("协作者管理…", systemImage: "person.2") { store.panel = .collaborators }
-          Button("协作与署名…", systemImage: "person.text.rectangle") { store.panel = .collaboration }
-          Button("本地备份…", systemImage: "externaldrive") { store.panel = .backup }
+          Button(L("协作者管理…"), systemImage: "person.2") { store.panel = .collaborators }
+          Button(L("协作与署名…"), systemImage: "person.text.rectangle") { store.panel = .collaboration }
+          Button(L("本地备份…"), systemImage: "externaldrive") { store.panel = .backup }
           if Bundle.main.bundleIdentifier == "app.daypick.desktop" {
             Button(store.appUpdateTitle, systemImage: "arrow.down.app") { store.panel = .appUpdate }
               .disabled(store.busy)
@@ -226,29 +232,30 @@ struct Root: View {
             Section(w.branch.name) {
               BranchActions(repo: w.space.id, branch: w.branch)
               if w.branch.parallel != true {
-                Button("合并变更…", systemImage: "arrow.triangle.merge") { store.panel = .merge }
+                Button(L("合并变更…"), systemImage: "arrow.triangle.merge") { store.panel = .merge }
               }
             }
           }
           if store.page == .board || store.page == .heat {
-            Menu("优先级", systemImage: "line.3.horizontal.decrease.circle") {
-              Picker("优先级", selection: $store.filter) {
-                Text("全部优先级").tag(-1)
+            Menu(L("优先级"), systemImage: "line.3.horizontal.decrease.circle") {
+              Picker(L("优先级"), selection: $store.filter) {
+                Text(L("全部优先级")).tag(-1)
                 ForEach(priorityOrder, id: \.self) { i in
-                  Text(priorities[i]).tag(i)
+                  Text(L(priorities[i])).tag(i)
                 }
               }.pickerStyle(.inline)
             }
           }
-          Menu("外观", systemImage: "circle.lefthalf.filled") {
+          LanguageMenu()
+          Menu(L("外观"), systemImage: "circle.lefthalf.filled") {
             Picker(
-              "外观",
+              L("外观"),
               selection: Binding(
                 get: { store.theme }, set: { store.change("theme", ["name": $0]) })
             ) {
-              Text("跟随系统").tag("system")
-              Text("浅色").tag("light")
-              Text("深色").tag("dark")
+              Text(L("跟随系统")).tag("system")
+              Text(L("浅色")).tag("light")
+              Text(L("深色")).tag("dark")
             }.pickerStyle(.inline)
           }
         } label: {
@@ -266,7 +273,7 @@ struct Root: View {
       if let message = store.notice {
         HStack(spacing: 15) {
           Text(message)
-          Button("撤销") { store.undo() }.buttonStyle(.link)
+          Button(L("撤销")) { store.undo() }.buttonStyle(.link)
         }
         .padding(.horizontal, 18).padding(.vertical, 10).nativeGlass().padding(.bottom, 20)
       }
@@ -293,7 +300,7 @@ struct BranchActions: View {
   let branch: Branch
   var dismissMenu: () -> Void = {}
   var body: some View {
-    Button("完成支线", systemImage: "checkmark.circle") {
+    Button(L("完成支线"), systemImage: "checkmark.circle") {
       dismissMenu()
       if branch.tasks.allSatisfy({ $0.status == 2 }) {
         store.closeBranch(false, false, target: Selection(repoId: repo, branchId: branch.id))
@@ -301,7 +308,7 @@ struct BranchActions: View {
         store.panel = .close(repo: repo, branch: branch, deleting: false)
       }
     }
-    Button("删除支线…", systemImage: "trash", role: .destructive) {
+    Button(L("删除支线…"), systemImage: "trash", role: .destructive) {
       dismissMenu()
       store.panel = .close(repo: repo, branch: branch, deleting: true)
     }.foregroundStyle(.red)
@@ -345,16 +352,16 @@ struct ToolbarTarget: ViewModifier {
 // width on every frame, even when the inspector swaps in a new task view.
 private struct WorkspacePanel: ViewModifier {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  static let space: CGFloat = 256
+  static let width: CGFloat = 244
+  static let gap: CGFloat = 12
+  static let space = width + gap
   let shown: Bool
   let edge: HorizontalEdge
 
   func body(content: Content) -> some View {
     let motion = reduceMotion ? nil : Animation.smooth(duration: 0.32)
     content
-      .frame(width: Self.space - 12)
-      .modifier(WorkspaceSurface())
-      .padding(edge == .leading ? .leading : .trailing, 12)
+      .frame(width: Self.width)
       .animation(nil, value: shown)
       .modifier(Reveal(progress: shown ? 1 : 0, edge: edge))
       .animation(motion, value: shown)
@@ -370,10 +377,13 @@ private struct WorkspacePanel: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-      content.frame(width: WorkspacePanel.space * progress,
+      // Size the visible surface before drawing it so the reveal never crops its shadow.
+      let amount = min(1, max(0, progress))
+      content.frame(width: WorkspacePanel.width * amount,
         alignment: edge == .leading ? .leading : .trailing)
-        .clipped()
-        .opacity(progress)
+        .modifier(WorkspaceSurface())
+        .padding(edge == .leading ? .leading : .trailing, WorkspacePanel.gap * amount)
+        .opacity(amount)
     }
   }
 }
@@ -382,16 +392,24 @@ private struct WorkspaceSurface: ViewModifier {
   @Environment(\.colorScheme) private var scheme
   func body(content: Content) -> some View {
     let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-    if #available(macOS 26, *) {
-      content.clipShape(shape).glassEffect(.regular, in: shape)
-        .background {
-          shape.fill(
-            RadialGradient(
-              colors: [(scheme == .dark ? Color.yellow : Color.orange).opacity(0.10), .clear],
-              center: .topLeading, startRadius: 0, endRadius: 340))
-        }
-    } else {
-      content.clipShape(shape).background(.regularMaterial, in: shape)
+    Group {
+      if #available(macOS 26, *) {
+        content.glassEffect(.regular, in: shape)
+          .background {
+            shape.fill(
+              RadialGradient(
+                colors: [(scheme == .dark ? Color.yellow : Color.orange).opacity(0.10), .clear],
+                center: .topLeading, startRadius: 0, endRadius: 340))
+          }
+      } else {
+        content.background(.regularMaterial, in: shape)
+      }
+    }
+    .clipShape(shape)
+    .background {
+      // Cast from the rounded backing alone, outside the glass and content clip.
+      let canvas = scheme == .dark ? Color.black : Color.white
+      shape.fill(canvas.shadow(.drop(color: .black.opacity(0.10), radius: 4, y: 2)))
     }
   }
 }

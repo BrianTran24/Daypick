@@ -2,11 +2,11 @@ import CommonCrypto
 import CryptoKit
 import Foundation
 
-// Same DPK1 envelope as src/vault.js. Git receives only authenticated ciphertext.
+// Keep the original DPK1 envelope for existing backups. Git receives only authenticated ciphertext.
 enum Vault {
   static func key(_ password: String, salt: Data) throws -> SymmetricKey {
     guard password.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count >= 12 else {
-      throw Issue("请输入至少 12 个字符的独立口令。")
+      throw Issue(L("请输入至少 12 个字符的独立口令。"))
     }
     let pass = Array(password.precomposedStringWithCanonicalMapping.utf8)
     var out = [UInt8](repeating: 0, count: 32)
@@ -18,24 +18,24 @@ enum Vault {
           CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), 600000, &out, 32)
       }
     }
-    guard status == kCCSuccess else { throw Issue("无法派生密钥") }
+    guard status == kCCSuccess else { throw Issue(L("无法派生密钥")) }
     return SymmetricKey(data: out)
   }
   static func seal(_ repos: String, password: String) throws -> Data {
     var random = [UInt8](repeating: 0, count: 28)
     guard SecRandomCopyBytes(kSecRandomDefault, 28, &random) == errSecSuccess else {
-      throw Issue("无法生成随机数")
+      throw Issue(L("无法生成随机数"))
     }
     let header = Data("DPK1".utf8) + Data(random)
     let clear = Data(("{\"version\":1,\"repos\":" + repos + "}").utf8)
-    guard clear.count <= 32 * 1024 * 1024 - 48 else { throw Issue("工作区超过 32 MB") }
+    guard clear.count <= 32 * 1024 * 1024 - 48 else { throw Issue(L("工作区超过 32 MB")) }
     let box = try AES.GCM.seal(
       clear, using: key(password, salt: header.subdata(in: 4..<20)),
       nonce: AES.GCM.Nonce(data: header.suffix(12)), authenticating: header)
     return header + box.ciphertext + box.tag
   }
   struct AuthenticationFailure: LocalizedError {
-    var errorDescription: String? { "口令不正确或文件已损坏，未更改数据。" }
+    var errorDescription: String? { L("口令不正确或文件已损坏，未更改数据。") }
   }
   static func open(_ data: Data, password: String) throws -> String {
     try GitStore.envelope(data)
@@ -48,7 +48,7 @@ enum Vault {
     // Keep the original property order for the existing task comparison and sync hashes.
     let text = String(decoding: clear, as: UTF8.self)
     let prefix = "{\"version\":1,\"repos\":"
-    guard text.hasPrefix(prefix), text.hasSuffix("}") else { throw Issue("无法识别备份版本。") }
+    guard text.hasPrefix(prefix), text.hasSuffix("}") else { throw Issue(L("无法识别备份版本。")) }
     return String(text.dropFirst(prefix.count).dropLast())
   }
   static func hash(_ content: String) -> String {

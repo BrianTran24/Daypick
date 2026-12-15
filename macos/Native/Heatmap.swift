@@ -17,10 +17,10 @@ struct Heatmap: View {
   var body: some View {
     VStack(spacing: 12) {
       TaskActionBar {
-        DateButtons(unit: .year, label: data.year + " 年",
+        DateButtons(unit: .year, label: L("%1$@ 年", data.year),
           onNavigate: { dayOnly = false }, onToday: { dayOnly = true })
         Spacer(minLength: 0)
-        Text("全年 \(data.deadlineCount) 项到期")
+        Text(L("全年 %1$@ 项到期", data.deadlineCount))
           .font(DaypickStyle.detail).foregroundStyle(.secondary).lineLimit(1)
       }
       GeometryReader { geo in
@@ -32,7 +32,7 @@ struct Heatmap: View {
             }
             controls
             if data.items.isEmpty {
-              Text("没有任务").foregroundStyle(.secondary).padding(.top, 8)
+              Text(L("没有任务")).foregroundStyle(.secondary).padding(.top, 8)
             } else {
               LazyVStack(alignment: .leading, spacing: 16) {
                 ForEach(data.sections(by: dimension, columns: columns)) { group in
@@ -50,9 +50,9 @@ struct Heatmap: View {
 
   private var controls: some View {
     HStack(spacing: 10) {
-      Switcher(title: "分组维度", options: HeatmapDimension.allCases,
-        selection: $dimension, expand: true) { $0.rawValue }
-        .frame(width: 212)
+      Switcher(title: L("分组维度"), options: HeatmapDimension.allCases,
+        selection: $dimension, expand: true) { L($0.rawValue) }
+        .frame(width: Localization.shared.language == .simplified ? 212 : 248)
       if let day = data.selectedDay {
         HStack(spacing: 4) {
           Button {
@@ -60,22 +60,22 @@ struct Heatmap: View {
             store.page = .calendar
           } label: {
             Label(day, systemImage: "calendar").font(DaypickStyle.detail).monospacedDigit()
-          }.help("在日历查看")
+          }.help(L("在日历查看"))
           Button { dayOnly = false } label: {
             Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
               .frame(width: 20, height: 24)
-          }.accessibilityLabel("清除日期筛选").help("清除日期筛选")
+          }.accessibilityLabel(L("清除日期筛选")).help(L("清除日期筛选"))
         }
         .buttonStyle(.plain)
       }
       Spacer(minLength: 0)
       HStack(spacing: 5) {
-        Text("少")
+        Text(L("少"))
         ForEach(1...4, id: \.self) { i in
           RoundedRectangle(cornerRadius: 2).fill(.tint.opacity(heatIntensity(i)))
             .frame(width: 10, height: 10)
         }
-        Text("多")
+        Text(L("多"))
       }.font(DaypickStyle.detail).foregroundStyle(.secondary)
     }
   }
@@ -98,7 +98,10 @@ private struct HeatmapGrid: View {
     HStack(spacing: 0) {
       VStack(spacing: 0) {
         ForEach(0..<8, id: \.self) { i in
-          Text(["", "一", "", "三", "", "五", "", "日"][i]).font(.caption).frame(height: step)
+          Group {
+            if i.isMultiple(of: 2) { Text("") }
+            else { Text(Clock.add(first, i - 1), format: .dateTime.weekday(.narrow)) }
+          }.font(.caption).frame(height: step)
         }
       }.frame(width: 32).foregroundStyle(.secondary)
       ForEach(0..<cols, id: \.self) { col in
@@ -122,7 +125,7 @@ private struct HeatmapGrid: View {
     if key.hasPrefix(data.year) {
       let count = data.counts[key, default: 0]
       let selected = key == data.selectedDay
-      let label = "\(key) · \(count) 项任务"
+      let label = L("%1$@ · %2$@ 项任务", key, count)
       Button { select(day) } label: {
         RoundedRectangle(cornerRadius: 3)
           .fill(count == 0 ? AnyShapeStyle(.primary.opacity(0.06))
@@ -160,14 +163,14 @@ private struct HeatmapSection: View {
             Text(member.label)
           } else {
             Image(systemName: "person.crop.circle").font(.system(size: 17)).foregroundStyle(.secondary)
-            Text("未指派")
+            Text(L("未指派"))
           }
         case .priority(let level):
           PriorityFlag(priority: level)
-          Text(priorities[level] + "优先级")
+          Text(L("%1$@优先级", L(priorities[level])))
         case .status(let status):
           TaskStatusIcon(status: status, size: 18)
-          Text(columns.column(status).name)
+          Text(columns.column(status).displayName)
         }
         Text("\(group.tasks.count)").font(DaypickStyle.detail)
           .monospacedDigit().foregroundStyle(.secondary)

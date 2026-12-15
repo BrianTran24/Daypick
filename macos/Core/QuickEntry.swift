@@ -10,6 +10,10 @@ struct EntryHint: Codable, Equatable {
     return Clock.key(date) == day
   }
 
+  private static let relativeDays = [
+    "今天": 0, "明天": 1, "后天": 2, "後天": 2, "today": 0, "tomorrow": 1, "+2d": 2,
+  ]
+
   static func parse(_ raw: String, today: String) -> Self {
     var hint = Self()
     let split = raw.range(of: #"\s+//"#, options: .regularExpression)
@@ -25,10 +29,10 @@ struct EntryHint: Codable, Equatable {
       } else if hint.due == nil, token.range(of: #"^[0-9]{1,2}[:：][0-9]{1,2}$"#, options: .regularExpression) != nil {
         let time = token.split { $0 == ":" || $0 == "：" }.compactMap { Int($0) }
         guard time.count == 2, time[0] < 24, time[1] < 60 else {
-          return Self(error: "请输入有效时间，例如 18:30")
+          return Self(error: L("请输入有效时间，例如 18:30"))
         }
         hint.due = time[0] * 60 + time[1]
-      } else if hint.day == nil, let offset = ["今天", "明天", "后天"].firstIndex(of: token) {
+      } else if hint.day == nil, let offset = relativeDays[token.lowercased()] {
         hint.day = Clock.key(Clock.add(Clock.date(today, 720), offset))
       } else if hint.day == nil,
         token.range(of: #"^(?:[0-9]{4}[-/])?[0-9]{1,2}[-/][0-9]{1,2}$"#, options: .regularExpression) != nil {
@@ -37,7 +41,7 @@ struct EntryHint: Codable, Equatable {
         let month = ("0" + date[date.count - 2]).suffix(2)
         let number = ("0" + date[date.count - 1]).suffix(2)
         let day = "\(year)-\(month)-\(number)"
-        guard validDay(day) else { return Self(error: "日期无效，请检查年月日") }
+        guard validDay(day) else { return Self(error: L("日期无效，请检查年月日")) }
         hint.day = day
       } else { break }
       parts.removeLast()

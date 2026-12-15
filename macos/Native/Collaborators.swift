@@ -16,11 +16,11 @@ struct CollaboratorsPanel: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       HStack {
-        Text("协作者管理").font(DaypickStyle.panelTitle)
+        Text(L("协作者管理")).font(DaypickStyle.panelTitle)
         Spacer()
         if busy { ProgressView().controlSize(.small) }
         Button { store.panel = nil } label: { Image(systemName: "xmark.circle.fill") }
-          .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("关闭").disabled(writing)
+          .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel(L("关闭")).disabled(writing)
       }
       if let repo = store.sync.repository {
         HStack {
@@ -31,7 +31,7 @@ struct CollaboratorsPanel: View {
             Text(viewer.label).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             Button { Task { await refresh(repo) } } label: {
               Image(systemName: "arrow.clockwise").frame(width: 24, height: 24)
-            }.disabled(busy).buttonStyle(MenuRow()).help("刷新协作者和邀请").accessibilityLabel("刷新协作者和邀请")
+            }.disabled(busy).buttonStyle(MenuRow()).help(L("刷新协作者和邀请")).accessibilityLabel(L("刷新协作者和邀请"))
           }
         }
         if let directory = store.profile.directory {
@@ -40,13 +40,13 @@ struct CollaboratorsPanel: View {
             .task(id: repo.path) { await refresh(repo) }
             .alert(item: $confirmation) { action in alert(for: action, repo: repo) }
         } else {
-          Text("先验证 GitHub 身份，即可查看此仓库的协作者。管理邀请还需要仓库管理权限。")
+          Text(L("先验证 GitHub 身份，即可查看此仓库的协作者。管理邀请还需要仓库管理权限。"))
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-          Button("验证 GitHub 身份…") { store.panel = .collaboration }
+          Button(L("验证 GitHub 身份…")) { store.panel = .collaboration }
         }
       } else {
-        Text("连接 GitHub 仓库后，即可管理仓库协作者。").foregroundStyle(.secondary)
-        Button("连接 GitHub 仓库…") { store.panel = .sync() }
+        Text(L("连接 GitHub 仓库后，即可管理仓库协作者。")).foregroundStyle(.secondary)
+        Button(L("连接 GitHub 仓库…")) { store.panel = .sync() }
       }
     }
   }
@@ -55,10 +55,10 @@ struct CollaboratorsPanel: View {
     if pending != nil {
       HStack(spacing: 8) {
         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-        TextField("输入完整的 GitHub 用户名", text: $username)
+        TextField(L("输入完整的 GitHub 用户名"), text: $username)
           .textFieldStyle(.plain).onSubmit { search(repo) }
           .onChange(of: username) { candidate = nil; status = nil; error = nil }
-        Button("查找") { search(repo) }.disabled(username.clean.isEmpty)
+        Button(L("查找")) { search(repo) }.disabled(username.clean.isEmpty)
       }
       .padding(.horizontal, 10).frame(height: 36)
       .background(.primary.opacity(0.05), in: .rect(cornerRadius: 12))
@@ -67,41 +67,41 @@ struct CollaboratorsPanel: View {
           account(candidate)
           Spacer()
           if candidate.id == directory.viewer.id || directory.members.contains(where: { $0.id == candidate.id }) {
-            Text("已是协作者").foregroundStyle(.secondary)
+            Text(L("已是协作者")).foregroundStyle(.secondary)
           } else if pending?.contains(where: { $0.invitee?.id == candidate.id }) == true {
-            Text("待接受").foregroundStyle(.secondary)
+            Text(L("待接受")).foregroundStyle(.secondary)
           } else {
-            Button("邀请…") { confirmation = .send(candidate) }.buttonStyle(.borderedProminent)
+            Button(L("邀请…")) { confirmation = .send(candidate) }.buttonStyle(.borderedProminent)
           }
         }.padding(.horizontal, 6)
       }
     }
-    Switcher(title: "仓库成员", options: [false, true], selection: $showingPending, expand: true) { waiting in
-      if waiting { return pending.map { "待接受 · \($0.count)" } ?? "待接受" }
-      return "协作者 · \(directory.members.count)"
+    Switcher(title: L("仓库成员"), options: [false, true], selection: $showingPending, expand: true) { waiting in
+      if waiting { return pending.map { L("待接受 · %1$@", $0.count) } ?? L("待接受") }
+      return L("协作者 · %1$@", directory.members.count)
     }
     ScrollView {
       LazyVStack(spacing: 4) {
         if showingPending {
           if let pending {
-            if pending.isEmpty { empty("暂无待接受的邀请") }
+            if pending.isEmpty { empty(L("暂无待接受的邀请")) }
             ForEach(pending) { invite in
               HStack(spacing: 8) {
                 if let member = invite.invitee { account(member) }
                 else { Text(invite.label) }
                 Spacer()
                 role(invite.permissions)
-                Button("撤销…") { confirmation = .cancel(invite) }
-                  .accessibilityLabel("撤销给 \(invite.label) 的邀请")
+                Button(L("撤销…")) { confirmation = .cancel(invite) }
+                  .accessibilityLabel(L("撤销给 %1$@ 的邀请", invite.label))
               }.frame(height: 32)
             }
-          } else if !busy { empty("暂时无法查看邀请") }
+          } else if !busy { empty(L("暂时无法查看邀请")) }
         } else {
-          if directory.members.isEmpty { empty("暂无协作者") }
+          if directory.members.isEmpty { empty(L("暂无协作者")) }
           ForEach(directory.members) { member in
             HStack(spacing: 8) {
               account(member)
-              if member.id == directory.viewer.id { Text("我").foregroundStyle(.secondary) }
+              if member.id == directory.viewer.id { Text(L("我")).foregroundStyle(.secondary) }
               Spacer()
               role(directory.roles?[String(member.id)])
             }.frame(height: 32)
@@ -112,7 +112,7 @@ struct CollaboratorsPanel: View {
     if let status { Text(status).fixedSize(horizontal: false, vertical: true) }
     if let error {
       Text(error).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-      Button("协作与署名…") { store.panel = .collaboration }.buttonStyle(.link)
+      Button(L("协作与署名…")) { store.panel = .collaboration }.buttonStyle(.link)
     }
   }
 
@@ -125,12 +125,12 @@ struct CollaboratorsPanel: View {
 
   private func role(_ value: String?) -> some View {
     let name = switch value {
-    case "admin": "管理"
-    case "maintain": "维护"
-    case "write", "push": "写入"
-    case "triage": "分类"
-    case "read", "pull": "只读"
-    case nil, "": "权限未知"
+    case "admin": L("管理")
+    case "maintain": L("维护")
+    case "write", "push": L("写入")
+    case "triage": L("分类")
+    case "read", "pull": L("只读")
+    case nil, "": L("权限未知")
     default: value ?? ""
     }
     return Text(name).lineLimit(1).foregroundStyle(.secondary).help(name)
@@ -145,14 +145,14 @@ struct CollaboratorsPanel: View {
     switch action {
     case .send(let user):
       return Alert(
-        title: Text("邀请 \(user.label)？"),
-        message: Text("将授予 \(repo.path) 整个仓库的读写权限。GitHub 可能通知对方。工作区加密口令不会随邀请发送。"),
-        primaryButton: .default(Text("发送邀请")) { perform() }, secondaryButton: .cancel(Text("取消")))
+        title: Text(L("邀请 %1$@？", user.label)),
+        message: Text(L("将授予 %1$@ 整个仓库的读写权限。GitHub 可能通知对方。工作区加密口令不会随邀请发送。", repo.path)),
+        primaryButton: .default(Text(L("发送邀请"))) { perform() }, secondaryButton: .cancel(Text(L("取消"))))
     case .cancel(let invite):
       return Alert(
-        title: Text("撤销给 \(invite.label) 的邀请？"),
-        message: Text("对方将无法再通过这条邀请加入 \(repo.path)。"),
-        primaryButton: .destructive(Text("撤销邀请")) { perform() }, secondaryButton: .cancel(Text("取消")))
+        title: Text(L("撤销给 %1$@ 的邀请？", invite.label)),
+        message: Text(L("对方将无法再通过这条邀请加入 %1$@。", repo.path)),
+        primaryButton: .destructive(Text(L("撤销邀请"))) { perform() }, secondaryButton: .cancel(Text(L("取消"))))
     }
   }
 

@@ -1,0 +1,165 @@
+import CryptoKit
+import Foundation
+
+enum StorageTests {
+  static func run(root: URL) throws {
+    try CommandReplayTests.run(root)
+    try merges(root)
+    try validate()
+    try rankAndDates()
+    try backup(root)
+  }
+
+  static func merges(_ root: URL) throws {
+    let lines = try String(contentsOf: root.appendingPathComponent("merges.jsonl"), encoding: .utf8)
+      .split(separator: "\n")
+    precondition(lines.count == 35)
+    for (i, line) in lines.enumerated() {
+      let sample = try OrderedJSON(String(line))
+      do {
+        let actual = try WorkspaceMerge().merge(base: sample["base"], local: sample["local"], remote: sample["remote"])
+        precondition(sample["error"] == .missing, "Accepted merge conflict at \(i)")
+        for key in ["localWins","remoteWins","ties"] { precondition(actual[key] == sample[key], "Merge \(i) \(key)") }
+        let expected = try JSONSerialization.jsonObject(with: Data(sample["result"].json.utf8)) as! NSArray
+        let result = try JSONSerialization.jsonObject(with: Data(actual["content"].text!.utf8)) as! NSArray
+        precondition(result == expected, "Merged data mismatch at \(i)")
+      } catch {
+        precondition(sample["error"].text == error.localizedDescription, "Merge \(i): \(error)")
+      }
+    }
+    print("All 35 previous three-way merge results, conflicts and winner counts matched")
+  }
+
+  static func validate() throws {
+    typealias Value = OrderedJSON
+    let source = #"{"z":"👩🏽‍💻\n\u0000\\\"","unknown":[null,true,-0.1,1e-7],"a":"x/y"}"#
+    let result = try Value(source)
+    precondition(result.json.utf8.elementsEqual(source.utf8))
+    for raw in ["", "{", "[1,]", #"{"a":0,"a":1}"#, "1e", "01", "false true", "1e999", "\"\\",
+      String(repeating: "[", count: 200) + String(repeating: "]", count: 200)] {
+      precondition((try? Value(raw)) == nil)
+    }
+    let storage = WorkspaceStorage()
+    precondition((try? storage.run("{}", "repos")) == nil)
+    precondition((try? storage.run("", "visible", ["content": "null"])) == nil)
+    let state = try Value(storage.run("", "load"))
+    let repo = state["repos"].rows[0]
+    try WorkspaceValidation.validate(state["repos"])
+    let main = repo["branches"].rows[0]
+    func reject(_ line: Value) {
+      precondition((try? WorkspaceValidation.validate(.array([line]))) == nil)
+    }
+    for invalid in ["{}", "[]", "[1]", #"[{"id":"a"}]"#] {
+      precondition((try? WorkspaceValidation.validate(Value(invalid))) == nil)
+    }
+    for (key, value) in [("status","999"), ("rank","true"), ("due","1440"), ("priority","3"),
+      ("createdAt","-2"), ("id","42"), ("day",#""2025-02-29""#),
+      ("assignee",#"{"id":1,"login":"invalid/login"}"#),
+      ("assignee",#"{"id":1,"login":"valid","token":"bad"}"#), ("additionalAssignees","[]"),
+      ("tags",#"[{"name":"New","color":"red"},{"name":"new","color":"blue"}]"#),
+      ("tags",#"[{"name":"bad","color":"transparent"}]"#)] {
+      var tasks = main["tasks"].rows, branches = repo["branches"].rows, invalid = repo
+      tasks[0][key] = try Value(value)
+      branches[0]["tasks"] = .array(tasks)
+      invalid["branches"] = .array(branches)
+      reject(invalid)
+    }
+    for author in [#"{"localName":""}"#, #"{"github":{"id":0,"login":"bad"}}"#,
+      #"{"localName":"x","github":{"id":1,"login":"ok"}}"#] {
+      var events = repo["events"].rows, invalid = repo
+      events[0]["author"] = try Value(author)
+      invalid["events"] = .array(events)
+      reject(invalid)
+    }
+    for order in ["[2,1,1]", "[0,1]", "[0,1,2,14]", "null"] {
+      var invalid = repo
+      invalid["columnOrder"] = try Value(order)
+      invalid["columnOrderChangedAt"] = .number("12")
+      reject(invalid)
+    }
+    print("Ordered JSON, import validation, membership, tags, dates, events and column IDs passed")
+  }
+
+  static func rankAndDates() throws {
+    let storage = WorkspaceStorage()
+    var sample = try OrderedJSON(storage.run("", "load"))
+    var repos = sample["repos"].rows, branches = repos[0]["branches"].rows
+    var tasks = branches[0]["tasks"].rows
+    tasks[0]["rank"] = .number("0.000001")
+    branches[0]["tasks"] = .array(tasks)
+    repos[0]["branches"] = .array(branches)
+    sample["repos"] = .array(repos)
+    let state = try JSONDecoder().decode(Workspace.self, from: Data(sample.json.utf8))
+    var command = LocalCommands(state, author: ChangeAuthor(github: nil, localName: "版本对照"))
+    try command.run(.schedule, ["id": tasks[0].id, "day": "2028-02-29", "due": 123])
+    let next = try OrderedJSON(storage.commit(sample.json, previous: state, commands: command))
+    let main = next["repos"].rows[0]["branches"].rows[0]
+    precondition(main["tasks"].rows[0]["rank"] == .number("0.000001"))
+    precondition(main["taskEdits"][tasks[0].id]["position"] == .missing)
+    precondition(main["taskEdits"][tasks[0].id]["deadline"].positiveTime)
+    for value in [true, "1", 1.5] as [Any] {
+      precondition((try? command.run(.new, ["name": "无效列 今天", "column": value])) == nil)
+      precondition((try? command.run(.moveColumn, ["id": 1, "target": value])) == nil)
+    }
+
+    let today = "2026-12-31"
+    func parse(_ text: String) -> EntryHint { EntryHint.parse(text, today: today) }
+    precondition(Clock.key(Clock.first(Clock.date("2027-01-01"), .weekOfYear)) == "2026-12-28")
+    precondition(parse("评审首页 明天 15:00 P1 // 带上两版方案") ==
+      EntryHint(title: "评审首页", notes: "带上两版方案", day: "2027-01-01", due: 900, priority: 0))
+    precondition(parse("讨论 P1 方案 p3 2028-02-29 0：00") ==
+      EntryHint(title: "讨论 P1 方案", notes: "", day: "2028-02-29", due: 0, priority: 2))
+    precondition(parse("申请 2027-02-29").error?.contains("日期") == true)
+    precondition(parse("跑步 24:01").error?.contains("时间") == true)
+    precondition(parse("明天").title == "明天")
+    precondition(priorityOrder.map { priorities[$0] } == ["低", "中", "高"])
+    for (name, level) in [("低", 2), ("中", 1), ("高", 0)] {
+      precondition(parse("确认 高 分辨率 明天 15:00 " + name + " // 保留 中") ==
+        EntryHint(title: "确认 高 分辨率", notes: "保留 中", day: "2027-01-01", due: 900, priority: level))
+      precondition(parse("交付 " + name + " 今天").priority == level)
+      precondition(parse(name).title == name)
+    }
+    precondition(parse("评审中 明天").title == "评审中" && parse("评审中 明天").priority == nil)
+
+    var items = Array(state.branch.tasks.prefix(4))
+    for (index, day) in ["2024-02-29", "2024-02-29", "2025-01-01", ""].enumerated() {
+      items[index].day = day
+      items[index].priority = index == 1 ? 0 : 1
+    }
+    func heat(_ year: String, filter: Int = -1) -> HeatmapTasks {
+      HeatmapTasks(items, yearOf: Clock.date(year + "-01-01"), filter: filter, selectedDay: nil)
+    }
+    precondition(heat("2024").counts == ["2024-02-29": 2])
+    precondition(heat("2024").items.filter { $0.day.isEmpty }.count == 1)
+    precondition(heat("2024", filter: 0).deadlineCount == 1 && heat("2025").deadlineCount == 1)
+    print("Fractional ranks, invalid drops, priority shortcuts, leap days and year boundaries passed")
+  }
+
+  static func backup(_ root: URL) throws {
+    let bytes = try Data(contentsOf: root.appendingPathComponent("native.enc"))
+    let text = try String(contentsOf: root.appendingPathComponent("workspace.json"), encoding: .utf8)
+    let expected = try OrderedJSON(text)["repos"].json
+    let password = "备份测试密钥-é-daypick"
+    for word in [password, "设计工作室", "首页改版评审"] {
+      precondition(bytes.range(of: Data(word.utf8)) == nil)
+    }
+    let sealed = try Vault.seal(expected, password: password)
+    precondition(bytes.prefix(32) != sealed.prefix(32))
+    for index in [0, 4, 24, 32, bytes.count-1] {
+      var corrupt = bytes
+      corrupt[index] ^= 1
+      precondition((try? Vault.open(corrupt, password: password)) == nil)
+    }
+    precondition((try? Vault.seal(expected, password: "1234")) == nil)
+    let clear = try Vault.open(Data(base64Encoded: bytes.base64EncodedString())!, password: password)
+    precondition(clear == expected && Vault.hash(clear) != Vault.hash("[]"))
+    // Recreate the original binary vector byte for byte, using its recorded salt and nonce.
+    let reference = try Data(contentsOf: root.appendingPathComponent("reference.enc"))
+    let header = reference.prefix(32)
+    let box = try AES.GCM.seal(Data(("{\"version\":1,\"repos\":" + expected + "}").utf8),
+      using: Vault.key(password, salt: header.subdata(in: 4..<20)),
+      nonce: AES.GCM.Nonce(data: header.suffix(12)), authenticating: header)
+    precondition(header + box.ciphertext + box.tag == reference)
+    print("Legacy DPK1 test vector, plaintext isolation, fresh nonce and tamper checks passed")
+  }
+}

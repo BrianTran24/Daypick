@@ -19,37 +19,37 @@ struct AppUpdatePanel: View {
       HStack(spacing: 12) {
         Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 48, height: 48)
         VStack(alignment: .leading, spacing: 4) {
-          Text("Daypick 更新").font(DaypickStyle.panelTitle)
-          Text("当前版本 \(AppVersion.installed?.description ?? "未知")").foregroundStyle(.secondary)
+          Text(L("Daypick 更新")).font(DaypickStyle.panelTitle)
+          Text(L("当前版本 %1$@", AppVersion.installed?.description ?? L("未知"))).foregroundStyle(.secondary)
         }
         Spacer()
-        Link("发布记录 ↗", destination: GitHubUpdate.website)
+        Link(L("发布记录 ↗"), destination: GitHubUpdate.website)
       }
       Divider()
       Group {
         switch phase {
-        case .checking: ProgressView("正在检查 GitHub 版本标签…")
+        case .checking: ProgressView(L("正在检查 GitHub 版本标签…"))
         case .current(let text): Text(text)
         case .failed(let text): Text(text)
         case .available(let release):
-          Text("发现新版本 \(release.tag)").font(DaypickStyle.title)
-          Text("下载 \(ByteCountFormatter.string(fromByteCount: Int64(release.zip.size), countStyle: .file)) 后会先验证签名，再由你确认安装。")
+          Text(L("发现新版本 %1$@", release.tag)).font(DaypickStyle.title)
+          Text(L("下载 %1$@ 后会先验证签名，再由你确认安装。", ByteCountFormatter.string(fromByteCount: Int64(release.zip.size), countStyle: .file)))
             .foregroundStyle(.secondary)
-        case .downloading: ProgressView("正在下载并验证更新包…")
+        case .downloading: ProgressView(L("正在下载并验证更新包…"))
         case .ready(let update):
-          Text("版本 \(update.to.description) 已通过验证").font(DaypickStyle.title)
-          Text("Daypick 将退出、替换当前应用并重新打开。工作区和仓库设置会保留。")
+          Text(L("版本 %1$@ 已通过验证", update.to.description)).font(DaypickStyle.title)
+          Text(L("Daypick 将退出、替换当前应用并重新打开。工作区和仓库设置会保留。"))
             .foregroundStyle(.secondary)
           if store.hasTaskDraft {
-            Text("还有未提交的新任务。请先关闭此窗口并处理草稿。").foregroundStyle(.orange)
+            Text(L("还有未提交的新任务。请先关闭此窗口并处理草稿。")).foregroundStyle(.orange)
           }
-        case .installing: ProgressView("正在重启 Daypick…")
+        case .installing: ProgressView(L("正在重启 Daypick…"))
         }
       }.controlSize(.small).fixedSize(horizontal: false, vertical: true)
       if needsAccess {
-        SecureField("Daypick 发布仓库的 GitHub 只读令牌", text: $token)
+        SecureField(L("Daypick 发布仓库的 GitHub 只读令牌"), text: $token)
           .textFieldStyle(.roundedBorder).autocorrectionDisabled()
-        Text("私有发布需要 ChenShayZeak/Daypick 的 Contents 读取权限。令牌仅在本次窗口中使用。")
+        Text(L("私有发布需要 ChenShayZeak/Daypick 的 Contents 读取权限。令牌仅在本次窗口中使用。"))
           .foregroundStyle(.secondary).font(DaypickStyle.detail).fixedSize(horizontal: false, vertical: true)
       }
       HStack {
@@ -57,15 +57,15 @@ struct AppUpdatePanel: View {
         if case .installing = phase {
           EmptyView()
         } else {
-          Button("关闭") { store.panel = nil }.keyboardShortcut(.cancelAction)
+          Button(L("关闭")) { store.panel = nil }.keyboardShortcut(.cancelAction)
           switch phase {
           case .available(let release):
-            Button("下载更新") { download(release) }.buttonStyle(.borderedProminent)
+            Button(L("下载更新")) { download(release) }.buttonStyle(.borderedProminent)
           case .ready(let update):
-            Button("安装并重启") { install(update) }
+            Button(L("安装并重启")) { install(update) }
               .disabled(store.hasTaskDraft || store.busy).buttonStyle(.borderedProminent)
           case .failed, .current:
-            Button("重新检查") { checkID += 1 }.keyboardShortcut(.defaultAction)
+            Button(L("重新检查")) { checkID += 1 }.keyboardShortcut(.defaultAction)
           default: EmptyView()
           }
         }
@@ -84,19 +84,19 @@ struct AppUpdatePanel: View {
     needsAccess = false
     let source = GitHubUpdate(token: token)
     do {
-      guard let current = AppVersion.installed else { throw UpdateIssue.message("无法识别当前版本。") }
+      guard let current = AppVersion.installed else { throw UpdateIssue.message(L("无法识别当前版本。")) }
       let result = try await source.latest(allowSSH: true)
       try Task.checkCancellation()
       store.availableAppTag = nil
       guard let tag = result.tag, let version = AppVersion(tag) else {
-        phase = .current("仓库尚未发布正式版本标签。")
+        phase = .current(L("仓库尚未发布正式版本标签。"))
         return
       }
-      guard version > current else { phase = .current("你正在使用最新版本。"); return }
+      guard version > current else { phase = .current(L("你正在使用最新版本。")); return }
       store.availableAppTag = tag
       if result.viaSSH {
         needsAccess = true
-        phase = .failed("发现新版本 \(tag)。读取私有 Release 的安装包需要单独授权。")
+        phase = .failed(L("发现新版本 %1$@。读取私有 Release 的安装包需要单独授权。", tag))
         return
       }
       let release = try await source.release(tag)
@@ -117,7 +117,7 @@ struct AppUpdatePanel: View {
       do {
         guard let current = AppVersion.installed, let next = AppVersion(release.tag),
           let value = Bundle.main.object(forInfoDictionaryKey: "DaypickUpdatePublicKey") as? String,
-          let key = Data(base64Encoded: value) else { throw UpdateIssue.message("此客户端缺少更新配置。") }
+          let key = Data(base64Encoded: value) else { throw UpdateIssue.message(L("此客户端缺少更新配置。")) }
         let (zip, signature) = try await source.download(release)
         try Task.checkCancellation()
         let target = Bundle.main.bundleURL
@@ -140,7 +140,7 @@ struct AppUpdatePanel: View {
       NSApp.terminate(nil)
     } catch {
       update.discard()
-      phase = .failed("无法启动安装程序，当前应用已保留。")
+      phase = .failed(L("无法启动安装程序，当前应用已保留。"))
     }
   }
 }

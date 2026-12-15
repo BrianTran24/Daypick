@@ -48,10 +48,10 @@ struct GitHubUpdate {
     defer { session.finishTasksAndInvalidate() }
     let (url, response) = try await session.download(for: request)
     defer { try? FileManager.default.removeItem(at: url) }
-    guard let http = response as? HTTPURLResponse else { throw UpdateIssue.message("GitHub 没有返回有效响应。") }
+    guard let http = response as? HTTPURLResponse else { throw UpdateIssue.message(L("GitHub 没有返回有效响应。")) }
     guard http.statusCode == 200 else { return (Data(), http.statusCode) }
     let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? .max
-    guard size <= maximumBytes else { throw UpdateIssue.message("GitHub 返回的文件过大。") }
+    guard size <= maximumBytes else { throw UpdateIssue.message(L("GitHub 返回的文件过大。")) }
     return (try Data(contentsOf: url, options: .mappedIfSafe), http.statusCode)
   }
 
@@ -67,9 +67,9 @@ struct GitHubUpdate {
     case 200: return data
     case 401: throw UpdateIssue.access
     case 404 where path.hasPrefix("tags?"): throw UpdateIssue.access
-    case 404: throw UpdateIssue.message("该 Tag 暂无可下载的正式 Release，或当前账号无权读取附件。")
-    case 403, 429: throw UpdateIssue.message("GitHub 暂时限制了访问，请检查仓库读取权限或稍后重试。")
-    default: throw UpdateIssue.message("无法访问 GitHub（HTTP \(status)）。")
+    case 404: throw UpdateIssue.message(L("该 Tag 暂无可下载的正式 Release，或当前账号无权读取附件。"))
+    case 403, 429: throw UpdateIssue.message(L("GitHub 暂时限制了访问，请检查仓库读取权限或稍后重试。"))
+    default: throw UpdateIssue.message(L("无法访问 GitHub（HTTP %1$@）。", status))
     }
   }
 
@@ -83,7 +83,7 @@ struct GitHubUpdate {
         names.append(contentsOf: rows.map(\.name))
         if rows.count < 100 { return (AppVersion.latest(names), false) }
       }
-      throw UpdateIssue.message("发布标签过多，无法可靠判断最新版本。")
+      throw UpdateIssue.message(L("发布标签过多，无法可靠判断最新版本。"))
     } catch UpdateIssue.access where allowSSH && token.isEmpty {
       do { return (try AppVersion.latest(ssh()), true) }
       catch { throw UpdateIssue.access }
@@ -91,26 +91,26 @@ struct GitHubUpdate {
   }
 
   func release(_ tag: String) async throws -> Download {
-    guard AppVersion(tag) != nil else { throw UpdateIssue.message("版本标签无效。") }
+    guard AppVersion(tag) != nil else { throw UpdateIssue.message(L("版本标签无效。")) }
     let info = try await get("releases/tags/" + tag)
     let record = try JSONDecoder().decode(Release.self, from: info)
     guard record.tag_name == tag, !record.draft, !record.prerelease else {
-      throw UpdateIssue.message("该版本尚未正式发布。")
+      throw UpdateIssue.message(L("该版本尚未正式发布。"))
     }
     func asset(_ name: String) throws -> Asset {
       let matches = record.assets.filter { $0.name == name && $0.state == "uploaded" }
       guard matches.count == 1, let file = matches.first, file.id > 0, file.size > 0,
-        file.size <= Self.maximumBytes else { throw UpdateIssue.message("Release 缺少有效的 \(name)。") }
+        file.size <= Self.maximumBytes else { throw UpdateIssue.message(L("Release 缺少有效的 %1$@。", name)) }
       return file
     }
     return try Download(tag: tag, zip: asset(Self.archive), signature: asset(Self.archive + ".sig"))
   }
 
   func download(_ release: Download) async throws -> (Data, Data) {
-    guard release.signature.size == 64 else { throw UpdateIssue.message("更新签名的长度无效。") }
+    guard release.signature.size == 64 else { throw UpdateIssue.message(L("更新签名的长度无效。")) }
     func file(_ asset: Asset) async throws -> Data {
       let bytes = try await get("releases/assets/\(asset.id)", binary: true)
-      guard bytes.count == asset.size else { throw UpdateIssue.message("下载不完整，请重试。") }
+      guard bytes.count == asset.size else { throw UpdateIssue.message(L("下载不完整，请重试。")) }
       return bytes
     }
     let signature = try await file(release.signature)

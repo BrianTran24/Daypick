@@ -48,8 +48,8 @@ extension LocalCommands {
     let parent = fields["parentTaskId"] as? String
     if action == .linkBranch {
       guard var line = state.repos.first(where: { $0.id == repo }), id != "main",
-        let i = line.branches.firstIndex(where: { $0.id == id }) else { throw Issue("请选择有效支线") }
-      guard line.tasks.contains(where: { $0.id == parent }) else { throw Issue("请选择当前故事的任务") }
+        let i = line.branches.firstIndex(where: { $0.id == id }) else { throw Issue(L("请选择有效支线")) }
+      guard line.tasks.contains(where: { $0.id == parent }) else { throw Issue(L("请选择当前故事的任务")) }
       line.branches[i].parentTaskId = parent
       replace(line)
       select(repo, id)
@@ -59,8 +59,8 @@ extension LocalCommands {
     line.pinSlots()
     if action == .branch {
       let name: String = try fields.required("name")
-      guard !line.branches.dropFirst().contains(where: { $0.name == name }) else { throw Issue("支线名称已存在") }
-      if let parent, !line.tasks.contains(where: { $0.id == parent }) { throw Issue("请选择当前空间的任务") }
+      guard !line.branches.dropFirst().contains(where: { $0.name == name }) else { throw Issue(L("支线名称已存在")) }
+      if let parent, !line.tasks.contains(where: { $0.id == parent }) { throw Issue(L("请选择当前空间的任务")) }
       let base = parent == nil ? [] : line.tasks
       let branch = Branch(base: base, id: makeID(), name: name, tasks: base, parentTaskId: parent,
         parallel: parent == nil ? true : nil, colorSlot: nextBranchSlot)
@@ -72,15 +72,15 @@ extension LocalCommands {
       return
     }
     guard let index = line.branches.indices.dropFirst().first(where: { line.branches[$0].id == id }) else {
-      throw Issue(action == .moveBranch ? "请选择同一故事的另一条主线" : "请选择有效分支")
+      throw Issue(action == .moveBranch ? L("请选择同一故事的另一条主线") : L("请选择有效分支"))
     }
     let source = line.branches.remove(at: index)
     let selected = state.selection == Selection(repoId: repo, branchId: id)
     if action == .moveBranch {
       guard var target = state.lines.first(where: { $0.id == fields["target"] as? String }), target.id != repo
-      else { throw Issue("请选择同一故事的另一条主线") }
+      else { throw Issue(L("请选择同一故事的另一条主线")) }
       guard !target.branches.contains(where: { $0.name == source.name || $0.id == id }),
-        !target.history.contains(where: { $0.id == id }) else { throw Issue("目标主线已有同名支线") }
+        !target.history.contains(where: { $0.id == id }) else { throw Issue(L("目标主线已有同名支线")) }
       let events = line.events.filter { $0.branch == id }
       let tasks = source.tasks + (source.base ?? []) + events.compactMap(\.task)
       try includeColumns(line, in: &target, statuses: Set(tasks.map(\.status)))
@@ -113,7 +113,7 @@ extension LocalCommands {
     for change in changes {
       if change.conflict {
         if choices[change.id] == "main" { continue }
-        guard choices[change.id] == "branch" else { throw Issue("请选择冲突版本") }
+        guard choices[change.id] == "branch" else { throw Issue(L("请选择冲突版本")) }
       }
       if change.local != nil { integratedFrom[change.id] = source.id }
       if let i = tasks.firstIndex(where: { $0.id == change.id }) {
@@ -132,7 +132,7 @@ extension LocalCommands {
     var rank = tasks.lazy.filter { $0.status == 2 }.map(\.rank).max() ?? -1
     for i in tasks.indices where tasks[i].status != 2 {
       if !completed && all == false { break }
-      guard all == true else { throw Issue("请确认如何处理未完成任务") }
+      guard all == true else { throw Issue(L("请确认如何处理未完成任务")) }
       rank += 1
       tasks[i].status = 2
       tasks[i].rank = rank

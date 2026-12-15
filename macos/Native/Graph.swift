@@ -17,12 +17,12 @@ extension Color {
 
 extension Item {
   func taskLabel(_ columns: [BoardColumn], origin: String? = nil) -> String {
-    let tagNames = tags?.map(\.name).joined(separator: "、") ?? ""
+    let tagNames = tags?.map(\.name).joined(separator: L("、")) ?? ""
     return [
-      title, columns.column(status).name, origin ?? "", assignees.isEmpty ? "" : "负责人 " + assignees.labels,
-      priorities[priority] + "优先级", stamp, tagNames, notes,
+      title, columns.column(status).displayName, origin ?? "", assignees.isEmpty ? "" : L("负责人 ") + assignees.labels,
+      L("%1$@优先级", L(priorities[priority])), stamp, tagNames, notes,
     ]
-    .filter { !$0.isEmpty }.joined(separator: "，")
+    .filter { !$0.isEmpty }.joined(separator: L("，"))
   }
 }
 
@@ -84,8 +84,8 @@ struct BranchGraph: View {
   var body: some View {
     VStack(spacing: 16) {
       TaskActionBar {
-        Switcher(title: "主支线图", options: [false, true], selection: $log) {
-          $0 ? "变更记录" : "时间线"
+        Switcher(title: L("主支线图"), options: [false, true], selection: $log) {
+          $0 ? L("变更记录") : L("时间线")
         }
         Spacer(minLength: 0)
       }
@@ -101,6 +101,7 @@ struct BranchGraph: View {
       }.id(store.workspace?.selection)
     }
     .onChange(of: log) { snapshot = nil }
+    .onChange(of: Localization.shared.language) { if let workspace = store.workspace { load(workspace) } }
     .onReceive(store.$workspace) { workspace in
       if let workspace { load(workspace) }
     }
@@ -108,13 +109,13 @@ struct BranchGraph: View {
   private var legend: some View {
     Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
       GridRow {
-        Text("任务状态").fontWeight(.medium).foregroundStyle(.secondary)
+        Text(L("任务状态")).fontWeight(.medium).foregroundStyle(.secondary)
         ScrollView(.horizontal) {
           HStack(spacing: 18) {
             ForEach(columns) { list in
               HStack(spacing: 5) {
                 TaskStatusIcon(status: list.id, size: 14)
-                Text(list.name)
+                Text(list.displayName)
                 Text("\(layout.statusCounts[list.id, default: 0])").monospacedDigit()
                   .foregroundStyle(.secondary)
               }
@@ -124,7 +125,7 @@ struct BranchGraph: View {
         }.frame(height: 22)
       }
       GridRow {
-        Text("分支颜色").fontWeight(.medium).foregroundStyle(.secondary)
+        Text(L("分支颜色")).fontWeight(.medium).foregroundStyle(.secondary)
         ScrollView(.horizontal) {
           HStack(spacing: 4) {
             ForEach(layout.rows.sorted { $0.index < $1.index }) { row in
@@ -147,13 +148,13 @@ struct BranchGraph: View {
       Text(row.name)
       Text("\(layout.nodes[row.id]?.count ?? 0)").monospacedDigit().foregroundStyle(.secondary)
       if row.rejoinsMain {
-        Text(row.merged ? "已合并" : "已完成").foregroundStyle(.secondary)
+        Text(row.merged ? L("已合并") : L("已完成")).foregroundStyle(.secondary)
       }
     }
     .foregroundStyle(row.completed ? Color.secondary : Color.primary)
     .fixedSize().padding(.horizontal, 8).frame(height: 26)
     .accessibilityElement(children: .combine)
-    .help(!row.completed && row.index != 0 && row.forkKey == nil ? "\(row.name) · 等待首个任务" : row.name)
+    .help(!row.completed && row.index != 0 && row.forkKey == nil ? L("%1$@ · 等待首个任务", row.name) : row.name)
   }
 
   func load(_ workspace: Workspace) {
@@ -175,7 +176,7 @@ struct BranchGraph: View {
             Text(space.name(branch)).foregroundStyle(.secondary).lineLimit(1).frame(
               width: 120, alignment: .leading)
             if let t = e.task {
-              Text(e.kind).foregroundStyle(.secondary).fixedSize()
+              Text(e.displayKind(columns)).foregroundStyle(.secondary).fixedSize()
               VStack(alignment: .leading, spacing: 3) {
                 Button(t.title) {
                   guard store.flushInspector() else { return }
@@ -184,17 +185,17 @@ struct BranchGraph: View {
                 }
                 .buttonStyle(.plain).lineLimit(1)
                 .foregroundStyle(snapshot?.id == e.id && selectedID != nil ? Color.accentColor : .primary)
-                Text("更新人 " + (e.author?.label ?? "未记录"))
+                Text(L("更新人 ") + (e.author?.label ?? L("未记录")))
                   .font(DaypickStyle.detail).foregroundStyle(.secondary)
                   .lineLimit(1).truncationMode(.middle)
-                  .help(e.author?.label ?? "此历史记录没有署名")
+                  .help(e.author?.label ?? L("此历史记录没有署名"))
               }
               TagDots(tags: t.tags ?? [], limit: 2)
               Spacer()
-              Text(columns.column(t.status).name).lineLimit(1).foregroundStyle(statusTint(t.status))
+              Text(columns.column(t.status).displayName).lineLimit(1).foregroundStyle(statusTint(t.status))
               Text(t.stamp).frame(width: 120, alignment: .trailing)
             } else {
-              Text(e.title).fontWeight(.medium)
+              Text(e.displayTitle).fontWeight(.medium)
               if let author = e.author {
                 Text(author.label).font(DaypickStyle.detail).foregroundStyle(.secondary)
               }
@@ -274,7 +275,7 @@ struct BranchGraph: View {
       if let first = undated.first, let last = undated.last {
         let end = min(width, (ticks.first?.x ?? (width + 38)) - 38)
         if end >= 80 {
-          Text("未记录创建时间").font(DaypickStyle.detail)
+          Text(L("未记录创建时间")).font(DaypickStyle.detail)
             .foregroundStyle(Color.primary.opacity(0.58)).fixedSize()
             .position(x: min(max(40, (first + last) / 2), end - 40), y: 24)
         }
@@ -294,7 +295,7 @@ struct BranchGraph: View {
         RoundedRectangle(cornerRadius: 1).fill(tickColor.opacity(tick.day == nil ? 0.36 : 0.65))
           .frame(width: tick.day == nil ? 1 : 2, height: tick.day == nil ? 5 : 10)
           .frame(width: 36, height: 14).contentShape(Rectangle())
-          .help(tick.date.formatted(date: .complete, time: .omitted))
+          .help(tick.date.formatted(.dateTime.locale(Localization.shared.locale).weekday(.wide).year().month(.wide).day()))
           .position(x: tick.x, y: 7.5)
       }
     }
@@ -331,7 +332,7 @@ struct BranchGraph: View {
       .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: active)
     }
     .buttonStyle(.plain)
-    .accessibilityLabel(item.taskLabel(columns, origin: row.name) + (row.completed ? "，支线已完成，只读" : ""))
+    .accessibilityLabel(item.taskLabel(columns, origin: row.name) + (row.completed ? L("，支线已完成，只读") : ""))
     .accessibilityAddTraits(selected ? .isSelected : [])
     .onHover { inside in
       guard inside || hovered?.id == node.id else { return }
@@ -345,10 +346,9 @@ struct BranchGraph: View {
     -> some View
   {
     return Color.clear.overlay(alignment: .topLeading) {
-      Card(item: item, origin: origin)
+      Card(item: item, origin: origin, lift: .drop(color: .black.opacity(0.18), radius: 12, y: 5))
         .frame(width: max(0, min(260, size.width - 16)))
         .fixedSize(horizontal: false, vertical: true)
-        .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
         .alignmentGuide(.leading) { d in
           -max(8, min(x - d.width / 2, size.width - d.width - 8))
         }

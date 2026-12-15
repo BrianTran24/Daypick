@@ -19,13 +19,33 @@ pkgbuild --root "$work/root" --component-plist "$work/components.plist" \
   --identifier app.daypick.desktop.pkg --install-location /Applications \
   --version "$version" "$work/Daypick.pkg"
 
-cat > "$resources/Welcome.html" <<HTML
+mkdir -p "$resources"/{zh-Hans,zh-Hant,en}.lproj
+cat > "$resources/zh-Hans.lproj/Welcome.html" <<HTML
 <!DOCTYPE html><html lang="zh-CN"><meta charset="UTF-8">
 <style>body{font:14px -apple-system;line-height:1.6;color:CanvasText;color-scheme:light dark}h2{font-size:20px}</style>
 <h2>安装 Daypick $version</h2>
 <p>支持 macOS $minimum 及以上版本，适用于 Apple 芯片和 Intel Mac。</p>
 <p>Daypick 会安装到当前用户的「应用程序」文件夹。安装完成后，按 ⌘ 空格，输入 Daypick 打开。</p>
-<p>本地任务和备份可离线使用，无需安装 Node.js 或 Xcode。启用 GitHub 同步时，如果缺少系统 Git，应用会引导你安装 Apple 命令行工具。</p>
+<p>本地任务和备份可离线使用，无需安装开发工具。启用 GitHub 同步时，如果缺少系统 Git，应用会引导你安装 Apple 命令行工具。</p>
+</html>
+HTML
+
+cat > "$resources/zh-Hant.lproj/Welcome.html" <<HTML
+<!DOCTYPE html><html lang="zh-Hant"><meta charset="UTF-8">
+<style>body{font:14px -apple-system;line-height:1.6;color:CanvasText;color-scheme:light dark}h2{font-size:20px}</style>
+<h2>安裝 Daypick $version</h2>
+<p>支援搭載 Apple 晶片或 Intel 處理器的 Mac，需使用 macOS $minimum 或更新版本。</p>
+<p>Daypick 會安裝到個人「應用程式」資料夾。安裝完成後，按 ⌘ 空白鍵，輸入 Daypick 即可開啟。</p>
+<p>本機任務與備份可離線使用，不需要安裝開發工具。啟用 GitHub 同步時，若系統沒有 Git，Daypick 會引導你安裝 Apple 命令列工具。</p>
+</html>
+HTML
+cat > "$resources/en.lproj/Welcome.html" <<HTML
+<!DOCTYPE html><html lang="en"><meta charset="UTF-8">
+<style>body{font:14px -apple-system;line-height:1.6;color:CanvasText;color-scheme:light dark}h2{font-size:20px}</style>
+<h2>Install Daypick $version</h2>
+<p>Requires macOS $minimum or later on a Mac with Apple silicon or an Intel processor.</p>
+<p>Daypick will be installed in your personal Applications folder. Press Command-Space and type Daypick to open it.</p>
+<p>Local tasks and backups work offline without developer tools. If Git is missing when you set up GitHub sync, Daypick will guide you through installing Apple Command Line Tools.</p>
 </html>
 HTML
 
@@ -48,14 +68,17 @@ productbuild --distribution "$work/Distribution.xml" --package-path "$work" --re
 # Verify what will actually be installed, including the updater's second architecture.
 pkgutil --expand-full "$work/$name.pkg" "$work/expanded"
 payload="$work/expanded/Daypick.pkg/Payload/Daypick.app"
-codesign --verify --deep --strict "$payload"
+bash macos/verify-native.sh "$payload"
 for executable in MacOS/Daypick Helpers/DaypickInstaller; do
   for arch in arm64 x86_64; do
     xcrun lipo -verify_arch "$arch" "$payload/Contents/$executable"
   done
   cmp "$app/Contents/$executable" "$payload/Contents/$executable"
 done
-cmp "$app/Contents/Resources/Domain.js" "$payload/Contents/Resources/Domain.js"
+for lang in zh-Hans zh-Hant en; do
+  cmp "$resources/$lang.lproj/Welcome.html" "$work/expanded/Resources/$lang.lproj/Welcome.html"
+  cmp "macos/Resources/$lang.lproj/Localizable.strings" "$payload/Contents/Resources/$lang.lproj/Localizable.strings"
+done
 unzip -tq "$out/Daypick-macOS.zip"
 mv "$work/$name.pkg" "$out/"
 mv "$out/Daypick-macOS.zip" "$out/$name.zip"

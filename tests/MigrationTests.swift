@@ -1,11 +1,30 @@
 import Foundation
 
-/// Replay the same edits against the last JavaScript task engine and the
-/// native commands. The reference bundle exists in the temporary test app only.
+/// Replay fixed inputs against snapshots recorded from the previous release.
+/// No reference engine runs on the test machine.
 enum MigrationTests {
-  static func run(root: URL, script: URL) throws {
-    let legacy = try WorkspaceStorage(root.appendingPathComponent("Legacy.js"))
-    let storage = try WorkspaceStorage(script)
+  private final class Reference {
+    struct Step: Decodable {
+      let action: String
+      let result, error: String?
+    }
+    var steps: ArraySlice<Step>
+    init(_ url: URL) throws {
+      steps = try String(contentsOf: url, encoding: .utf8).split(separator: "\n").map {
+        try JSONDecoder().decode(Step.self, from: Data($0.utf8))
+      }[...]
+    }
+
+    func run(_ action: String) throws -> String {
+      let step = steps.removeFirst()
+      precondition(step.action == action, "Unexpected step: " + action)
+      if let error = step.error { throw Issue(error) }
+      return step.result!
+    }
+  }
+  static func run(root: URL) throws {
+    let legacy = try Reference(root.appendingPathComponent("migration.jsonl"))
+    let storage = WorkspaceStorage()
     let decoder = JSONDecoder()
     var raw = try String(contentsOf: root.appendingPathComponent("workspace.json"), encoding: .utf8)
     // Imported backups may include additional properties on tasks, events, and lines.
@@ -21,7 +40,7 @@ enum MigrationTests {
       try decoder.decode(type, from: Data(json.utf8))
     }
     func reference<T: Decodable>(_ type: T.Type, _ action: String) throws -> T {
-      try decode(type, legacy.run(raw, action))
+      try decode(type, legacy.run(action))
     }
     func object(_ value: String) throws -> NSDictionary {
       try JSONSerialization.jsonObject(with: Data(value.utf8)) as! NSDictionary
@@ -29,10 +48,8 @@ enum MigrationTests {
     let author = ChangeAuthor(github: nil, localName: "版本对照")
     var state = try decode(Workspace.self, raw)
     func apply(_ action: LocalAction, _ fields: [String: Any] = [:]) throws {
-      var request = fields
-      request["author"] = ["localName": "版本对照"]
-      let expected = try legacy.run(raw, action.rawValue, request)
-      var command = LocalCommands(state, author: author, now: 1_800_000_000_123, makeID: nextID)
+      let expected = try legacy.run(action.rawValue)
+      var command = LocalCommands(state, author: author, today: "2026-12-14", now: 1_800_000_000_123, makeID: nextID)
       try command.run(action, fields)
       let actual = try storage.commit(raw, previous: state, commands: command)
       let matches = try object(expected) == object(actual)
@@ -42,7 +59,7 @@ enum MigrationTests {
     }
     func reject(_ action: LocalAction, _ fields: [String: Any], _ message: String) {
       // Both implementations can consume an ID before validation rejects an edit.
-      var command = LocalCommands(state, author: author, now: 1_800_000_000_123, makeID: nextID)
+      var command = LocalCommands(state, author: author, today: "2026-12-14", now: 1_800_000_000_123, makeID: nextID)
       do {
         try command.run(action, fields)
         preconditionFailure("Accepted an invalid command: \(action)")
@@ -50,7 +67,7 @@ enum MigrationTests {
         precondition(error.localizedDescription == message)
       }
       do {
-        _ = try legacy.run(raw, action.rawValue, fields)
+        _ = try legacy.run(action.rawValue)
         preconditionFailure("Reference accepted \(action)")
       } catch {
         precondition(error.localizedDescription.hasSuffix(message))
@@ -75,8 +92,8 @@ enum MigrationTests {
     precondition((try? storage.run(raw, "branch", ["name": "支线"])) == nil)
     for text in ["高", "   ", "单行任务 后天 0：5 P3 // 第一行\n第二行", "低 2/29",
       "日期 2028/02/29 23:59 ！2", "明天 不是日期 中", "提醒 今天 24:00", "任务 3-9 9:08 明天"] {
-      let parsed = try decode(EntryHint.self, legacy.run(raw, "parse", ["name": text]))
-      precondition(EntryHint.parse(text, today: Clock.today) == parsed, "Entry mismatch: \(text)")
+      let parsed = try decode(EntryHint.self, legacy.run("parse"))
+      precondition(EntryHint.parse(text, today: "2026-12-14") == parsed, "Entry mismatch: \(text)")
     }
     reject(.new, ["name": "暂时没有日期"], "请设置截止时间")
     reject(.new, ["name": "非法日期 2026-02-29"], "日期无效，请检查年月日")
@@ -147,6 +164,7 @@ enum MigrationTests {
     try apply(.deleted, ["id": parallel, "all": false])
     try apply(.deleteSpace, ["space": extra])
     try graphs()
+    precondition(legacy.steps.isEmpty)
     print("Swift migration matched reference workspaces, edit clocks, history, legacy forks and graph layouts")
   }
 }

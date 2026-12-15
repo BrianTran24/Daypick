@@ -26,12 +26,12 @@ struct GitHubRepository: Equatable {
       let owner = Range(match.range(at: 1), in: input),
       let name = Range(match.range(at: 2), in: input)
     else {
-      throw Issue("请输入「所有者/仓库名」或 GitHub 仓库地址，不要包含密码或令牌。")
+      throw Issue(L("请输入「所有者/仓库名」或 GitHub 仓库地址，不要包含密码或令牌。"))
     }
     var repo = String(input[name])
     if repo.hasSuffix(".git") { repo.removeLast(4) }
-    guard !["", ".", ".."].contains(repo) else { throw Issue("仓库名称无效。") }
-    guard repo.count <= 100 else { throw Issue("仓库名称过长。") }
+    guard !["", ".", ".."].contains(repo) else { throw Issue(L("仓库名称无效。")) }
+    guard repo.count <= 100 else { throw Issue(L("仓库名称过长。")) }
     self.owner = String(input[owner])
     self.name = repo
   }
@@ -67,13 +67,14 @@ enum GitTools {
     let data = output.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
     guard process.terminationStatus == 0 else {
-      throw Issue("无法启动系统安装器。请检查「系统设置 → 通用 → 软件更新」，或从 Apple 下载命令行工具。")
+      throw Issue(L("无法启动系统安装器。请检查「系统设置 → 通用 → 软件更新」，或从 Apple 下载命令行工具。"))
     }
     return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
   }
 }
 
 struct GitStore {
+  private static let cacheInit = NSLock()
   static let branch = "refs/heads/daypick-sync"
   static let filename = "daypick.enc"
   let folder: URL
@@ -117,17 +118,20 @@ struct GitStore {
   init(folder: URL, remote: String) throws {
     #if !DAYPICK_TEST
       let repo = try GitHubRepository(remote)
-      guard remote == repo.ssh || remote == repo.https else { throw Issue("仓库地址无效。") }
+      guard remote == repo.ssh || remote == repo.https else { throw Issue(L("仓库地址无效。")) }
     #endif
     guard GitTools.available() else {
-      throw Issue("未检测到系统 Git。请打开「GitHub 仓库同步」安装命令行工具。")
+      throw Issue(L("未检测到系统 Git。请打开「GitHub 仓库同步」安装命令行工具。"))
     }
     self.folder = folder
     self.remote = remote
     try FileManager.default.createDirectory(
       at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    if !FileManager.default.fileExists(atPath: folder.appendingPathComponent("HEAD").path) {
-      _ = try run(["init", "--bare", "--quiet", "--template="])
+    // The first manual submit and the ref monitor can open this cache together.
+    try Self.cacheInit.withLock {
+      if !FileManager.default.fileExists(atPath: folder.appendingPathComponent("HEAD").path) {
+        _ = try run(["init", "--bare", "--quiet", "--template="])
+      }
     }
   }
   @discardableResult
@@ -169,7 +173,7 @@ struct GitStore {
     process.standardOutput = out
     process.standardError = err
     process.standardInput = input == nil ? FileHandle.nullDevice : stdin.fileHandleForReading
-    do { try process.run() } catch { throw Issue("请检查本机 Git 和命令行工具是否可用。") }
+    do { try process.run() } catch { throw Issue(L("请检查本机 Git 和命令行工具是否可用。")) }
     let errors = DispatchGroup()
     errors.enter()
     DispatchQueue.global().async {
@@ -184,8 +188,8 @@ struct GitStore {
     process.waitUntilExit()
     errors.wait()
     guard process.terminationStatus == 0 else {
-      if args.first == "push" { throw Issue("推送失败。请检查写入权限或先拉取其他设备的更新。") }
-      throw Issue("无法读取仓库。请检查地址、网络和本机 GitHub 的 SSH 或 HTTPS 访问权限。")
+      if args.first == "push" { throw Issue(L("推送失败。请检查写入权限或先拉取其他设备的更新。")) }
+      throw Issue(L("无法读取仓库。请检查地址、网络和本机 GitHub 的 SSH 或 HTTPS 访问权限。"))
     }
     return data
   }
@@ -195,7 +199,7 @@ struct GitStore {
   }
   static func envelope(_ bytes: Data) throws {
     guard bytes.count > 48, bytes.count <= 32 * 1024 * 1024, bytes.starts(with: Data("DPK1".utf8))
-    else { throw Issue("仅支持 32 MB 以内的 Daypick 加密文件。") }
+    else { throw Issue(L("仅支持 32 MB 以内的 Daypick 加密文件。")) }
   }
   func versionTags() throws -> [String] {
     let refs = try text(["ls-remote", "--tags", "--refs", remote])
@@ -212,7 +216,7 @@ struct GitStore {
     let parts = refs.split(separator: "\t")
     guard parts.count == 2, parts[1] == Self.branch,
       parts[0].range(of: "^[0-9a-f]{40}$", options: .regularExpression) != nil
-    else { throw Issue("无法确认仓库版本。") }
+    else { throw Issue(L("无法确认仓库版本。")) }
     return String(parts[0])
   }
   func hasSnapshot() throws -> Bool { try remoteHead() != nil }
@@ -231,7 +235,7 @@ struct GitStore {
   // cache. Recover just that commit if needed, without disturbing FETCH_HEAD.
   func baseSnapshot(_ head: String) throws -> Data {
     guard head.range(of: "^[0-9a-f]{40}$", options: .regularExpression) != nil
-    else { throw Issue("上次同步的版本号无效。") }
+    else { throw Issue(L("上次同步的版本号无效。")) }
     if (try? run(["cat-file", "-e", head + "^{commit}"])) == nil {
       try run(["fetch", "--quiet", "--no-tags", "--depth=1", "--no-write-fetch-head", remote, head])
     }
@@ -242,7 +246,7 @@ struct GitStore {
     let path = head + ":" + Self.filename
     guard try text(["ls-tree", "--name-only", head]) == Self.filename,
       let size = Int(try text(["cat-file", "-s", path])), size <= 32 * 1024 * 1024
-    else { throw Issue("远端分支包含其他文件或格式不匹配，已停止同步。") }
+    else { throw Issue(L("远端分支包含其他文件或格式不匹配，已停止同步。")) }
     let bytes = try run(["cat-file", "blob", path])
     try Self.envelope(bytes)
     return bytes
@@ -252,7 +256,7 @@ struct GitStore {
     if !base.isEmpty {
       guard base.range(of: "^[0-9a-f]{40}$", options: .regularExpression) != nil,
         try text(["rev-parse", "--verify", "FETCH_HEAD^{commit}"]) == base
-      else { throw Issue("远端已变化，请重新拉取。") }
+      else { throw Issue(L("远端已变化，请重新拉取。")) }
     }
     let blob = try text(["hash-object", "-w", "--stdin"], input: bytes)
     let tree = try text(["mktree"], input: Data("100644 blob \(blob)\t\(Self.filename)\n".utf8))

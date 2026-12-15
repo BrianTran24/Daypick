@@ -1,13 +1,19 @@
 import Foundation
 
 extension LocalCommands {
+  // JSON numbers bridge through NSNumber, including booleans.
+  private func boardInteger(_ value: Any?) -> Int? {
+    guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+    return n as? Int
+  }
+
   func checkedColumns(_ columns: [BoardColumn]) throws -> [BoardColumn] {
     var names = Set<String>()
     for c in columns {
       guard !c.name.isEmpty, c.name == c.name.clean, !c.name.contains("\n"), !c.name.contains("\r")
-      else { throw Issue("请填写列表名称") }
-      guard names.insert(c.name.lowercased()).inserted else { throw Issue("列表名称已存在") }
-      guard BoardColumn.icons.contains(where: { $0.0 == c.icon }) else { throw Issue("请选择列表图标") }
+      else { throw Issue(L("请填写列表名称")) }
+      guard names.insert(c.name.lowercased()).inserted else { throw Issue(L("列表名称已存在")) }
+      guard BoardColumn.icons.contains(where: { $0.0 == c.icon }) else { throw Issue(L("请选择列表图标")) }
     }
     return columns
   }
@@ -25,9 +31,9 @@ extension LocalCommands {
     var line = state.space
     if action == .moveColumn {
       var ids = line.boardColumns.map(\.id)
-      let id: Int = try fields.required("id"), target: Int = try fields.required("target")
-      guard let from = ids.firstIndex(of: id), let to = ids.firstIndex(of: target)
-      else { throw Issue("看板列表已变化，请重新拖动。") }
+      guard let id = boardInteger(fields["id"]), let target = boardInteger(fields["target"]),
+        let from = ids.firstIndex(of: id), let to = ids.firstIndex(of: target)
+      else { throw Issue(L("看板列表已变化，请重新拖动。")) }
       if from == to { return }
       ids.remove(at: from)
       ids.insert(id, at: to)
@@ -39,7 +45,7 @@ extension LocalCommands {
       let icon: String = try fields.required("icon")
       if fields["id"] != nil {
         let id: Int = try fields.required("id")
-        guard let i = lists.firstIndex(where: { $0.id == id }) else { throw Issue("请选择有效的看板列") }
+        guard let i = lists.firstIndex(where: { $0.id == id }) else { throw Issue(L("请选择有效的看板列")) }
         if lists[i].name == title && lists[i].icon == icon { return }
         if lists[i].name != title { lists[i].nameChangedAt = now }
         if lists[i].icon != icon { lists[i].iconChangedAt = now }
@@ -50,7 +56,7 @@ extension LocalCommands {
         var id: Int
         repeat {
           let prefix = makeID().replacingOccurrences(of: "-", with: "").prefix(12)
-          guard let random = Int(prefix, radix: 16) else { throw Issue("无法创建看板列") }
+          guard let random = Int(prefix, radix: 16) else { throw Issue(L("无法创建看板列")) }
           id = random * 5 + 3 + (lists.count - 3) % 5
         } while lists.contains { $0.id == id }
         lists.append(BoardColumn(id: id, name: title, icon: icon, nameChangedAt: now, iconChangedAt: now))
@@ -61,29 +67,29 @@ extension LocalCommands {
   }
 
   private func applyDetails(_ fields: [String: Any], to task: inout Item) throws {
-    guard (0...2).contains(task.priority), !task.title.clean.isEmpty else { throw Issue("请检查任务名称和优先级") }
+    guard (0...2).contains(task.priority), !task.title.clean.isEmpty else { throw Issue(L("请检查任务名称和优先级")) }
     guard (0..<1440).contains(task.due), task.day.isEmpty || EntryHint.validDay(task.day)
-    else { throw Issue("请输入有效的截止时间") }
+    else { throw Issue(L("请输入有效的截止时间")) }
     if let value = fields["tags"] {
-      guard let rows = value as? [[String: String]] else { throw Issue("请检查标签名称和颜色") }
+      guard let rows = value as? [[String: String]] else { throw Issue(L("请检查标签名称和颜色")) }
       var seen = Set<String>()
       task.selectedTags = try rows.map { row in
         guard let name = row["name"], !name.clean.isEmpty, seen.insert(name.clean.lowercased()).inserted,
-          let color = row["color"], ["red","orange","yellow","green","teal","blue","purple","pink"].contains(color)
-        else { throw Issue("请检查标签名称和颜色") }
+          let color = row["color"], TaskTag.colors.contains(color)
+        else { throw Issue(L("请检查标签名称和颜色")) }
         return TaskTag(name: name, color: color)
       }
     }
     guard fields["assignees"] != nil || fields["assignee"] != nil else { return }
     func members(_ value: Any) throws -> [GitHubMember] {
-      guard let rows = value as? [[String: Any]] else { throw Issue("负责人无效，请重新选择。") }
+      guard let rows = value as? [[String: Any]] else { throw Issue(L("负责人无效，请重新选择。")) }
       var seen = Set<Int64>()
       return try rows.map { row in
         let id = row["id"] as? Int64 ?? (row["id"] as? Int).map(Int64.init)
         guard row.count == 2, let id, let login = row["login"] as? String,
-          seen.insert(id).inserted else { throw Issue("负责人无效，请重新选择。") }
+          seen.insert(id).inserted else { throw Issue(L("负责人无效，请重新选择。")) }
         let member = GitHubMember(id: id, login: login)
-        guard member.valid else { throw Issue("负责人无效，请重新选择。") }
+        guard member.valid else { throw Issue(L("负责人无效，请重新选择。")) }
         return member
       }
     }
@@ -91,7 +97,7 @@ extension LocalCommands {
     let selected = try members(fields["assignees"] ?? single)
     let allowed = try members(fields["collaborators"] ?? []) + task.assignees
     guard selected.allSatisfy({ allowed.contains($0) }) else {
-      throw Issue("负责人不在当前仓库的协作者名单中，请重新选择。")
+      throw Issue(L("负责人不在当前仓库的协作者名单中，请重新选择。"))
     }
     task.assignees = selected
   }
@@ -100,25 +106,27 @@ extension LocalCommands {
     var target = state.selection
     if let raw = fields["destination"] {
       guard let pair = raw as? [String: String], let repo = pair["repoId"], let branch = pair["branchId"]
-      else { throw Issue("支线已变更，请重新选择。") }
+      else { throw Issue(L("支线已变更，请重新选择。")) }
       target = Selection(repoId: repo, branchId: branch)
     }
     var line = state.repos[try self.line(target.repoId)]
     guard let i = line.branches.firstIndex(where: { $0.id == target.branchId }) else {
-      throw Issue("支线已变更，请重新选择。")
+      throw Issue(L("支线已变更，请重新选择。"))
     }
     let entry = EntryHint.parse(try fields.required("name"), today: today)
-    guard let title = entry.title, !title.isEmpty else { throw Issue(entry.error ?? "请输入任务名称") }
+    guard let title = entry.title, !title.isEmpty else { throw Issue(entry.error ?? L("请输入任务名称")) }
     let fallback = fields["day"] as? String ?? ""
     let day = entry.day ?? (fallback.isEmpty && entry.due != nil ? today : fallback)
-    guard !day.isEmpty else { throw Issue("请设置截止时间") }
-    let column = fields["column"] as? Int ?? 0
+    guard !day.isEmpty else { throw Issue(L("请设置截止时间")) }
+    guard let due = entry.due ?? boardInteger(fields["due"] ?? 1439),
+      EntryHint.validDay(day), (0..<1440).contains(due) else { throw Issue(L("请输入有效的截止时间")) }
+    guard let column = boardInteger(fields["column"] ?? 0) else { throw Issue(L("请选择有效的看板列")) }
     if line.id != state.space.id { try includeColumns(state.space, in: &line, statuses: [column]) }
-    guard line.boardColumns.contains(where: { $0.id == column }) else { throw Issue("请选择有效的看板列") }
+    guard line.boardColumns.contains(where: { $0.id == column }) else { throw Issue(L("请选择有效的看板列")) }
     let scope = TaskScope(line, selected: line.branches[i])
     let top = scope.tasks.lazy.filter { $0.status == column }.map(\.rank).min() ?? 1
     var task = Item(id: makeID(), createdAt: now, title: title, notes: entry.notes ?? "", day: day,
-      due: entry.due ?? fields["due"] as? Int ?? 1439,
+      due: due,
       priority: entry.priority ?? fields["priority"] as? Int ?? 1, status: column, rank: top - 1)
     try applyDetails(fields, to: &task)
     line.branches[i].tasks.insert(task, at: 0)
@@ -134,7 +142,7 @@ extension LocalCommands {
     let owner = scope?.owners[id]?.branchId ?? state.branch.id
     guard let i = line.branches.firstIndex(where: { $0.id == owner }),
       let j = line.branches[i].tasks.firstIndex(where: { $0.id == id })
-    else { throw Issue("任务已变更，请重新选择。") }
+    else { throw Issue(L("任务已变更，请重新选择。")) }
     let old = line.branches[i].tasks[j]
     var task = old
     var kind = "编辑"
@@ -143,8 +151,8 @@ extension LocalCommands {
       kind = "删除"
       line.branches[i].tasks.remove(at: j)
     case .move:
-      let status: Int = try fields.required("status")
-      guard let list = line.boardColumns.first(where: { $0.id == status }) else { throw Issue("请选择有效的看板列") }
+      guard let status = boardInteger(fields["status"]), let list = line.boardColumns.first(where: { $0.id == status })
+      else { throw Issue(L("请选择有效的看板列")) }
       guard let rank = line.placement(of: old, in: i, scope: scope, status: status,
         before: fields["before"] as? String) else { return }
       kind = old.status == status ? "调整顺序" : "移至" + list.name
@@ -159,7 +167,7 @@ extension LocalCommands {
         task.priority = try fields.required("priority")
       }
       try applyDetails(fields, to: &task)
-    default: throw Issue("未知任务操作")
+    default: throw Issue(L("未知任务操作"))
     }
     if action != .remove {
       guard task != old else { return }
