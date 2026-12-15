@@ -1,8 +1,7 @@
 import SwiftUI
 
-private struct SwitcherSurface: ViewModifier {
+struct SwitcherTrack: View {
   @Environment(\.colorScheme) private var scheme
-  let focus: FocusState<Bool>.Binding
   var inTitleBar = false
 
   private var track: Color {
@@ -11,9 +10,16 @@ private struct SwitcherSurface: ViewModifier {
     return inTitleBar ? .white.opacity(0.06) : .black.opacity(0.16)
   }
 
+  var body: some View { Capsule().fill(track) }
+}
+
+private struct SwitcherSurface: ViewModifier {
+  let focus: FocusState<Bool>.Binding
+  var inTitleBar = false
+
   func body(content: Content) -> some View {
     content.padding(3)
-      .background(track, in: Capsule())
+      .background { SwitcherTrack(inTitleBar: inTitleBar) }
       .focusable().focused(focus).focusEffectDisabled()
   }
 }

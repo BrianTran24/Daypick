@@ -101,6 +101,7 @@ import Foundation
 
   @MainActor static func main() async throws {
     let root = URL(fileURLWithPath: CommandLine.arguments[1])
+    try await checkAvatarCache(root: root)
     let store = Store(root: root)
     guard let w = store.workspace else { throw Issue(store.error ?? "load failed") }
     let json = try store.query("repos")
@@ -211,6 +212,18 @@ import Foundation
     print("Full workspace encryption, repository settings, disconnect and reconnect passed")
     try testComposer(root: root)
     testBoardCreation(root: root)
+    let drafts = Store(root: root.appendingPathComponent("update-drafts"))
+    let stories = drafts.workspace!.stories
+    precondition(stories.count >= 2 && !drafts.hasAnyTaskDraft)
+    let initialLine = drafts.workspace!.space.id
+    let otherLine = drafts.workspace!.repos.first { $0.storyID != drafts.workspace!.space.storyID }!
+    drafts.draft = "重启前保留草稿"
+    drafts.select(otherLine.id)
+    precondition(!drafts.hasTaskDraft && drafts.hasAnyTaskDraft)
+    drafts.select(initialLine)
+    precondition(drafts.draft == "重启前保留草稿")
+    drafts.draft = ""
+    precondition(!drafts.hasAnyTaskDraft)
     try testSidebarActions(root: root)
     testBoardInspector(root: root)
     testGraphInspector(root: root)

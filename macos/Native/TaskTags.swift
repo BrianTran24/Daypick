@@ -125,7 +125,7 @@ struct TagPanel: View {
 
   private func tagList(_ choices: [TaskTag]) -> some View {
     ScrollViewReader { proxy in
-      ScrollView {
+      FadingScrollView {
         LazyVStack(spacing: 0) {
           ForEach(choices) { tag in
             let selected = tags.contains { $0.id == tag.id }

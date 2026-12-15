@@ -163,15 +163,48 @@ struct WorkspaceStorage {
     return workspace.json
   }
 
+  // Repository addresses and the ID map live only in workspace.json, never in a Git snapshot.
+  private func connections(_ workspace: Value) -> [Value] {
+    ([workspace["sync"]] + workspace["otherSyncs"].rows).filter { $0["address"].text != nil }
+  }
+
+  private func saveConnections(_ rows: [Value], in workspace: inout Value) {
+    workspace["sync"] = rows.first ?? [:]
+    workspace["otherSyncs"] = rows.count > 1 ? .array(Array(rows.dropFirst())) : .missing
+  }
+
+  private func put(_ info: Value, in workspace: inout Value) {
+    var rows = connections(workspace)
+    if let i = rows.firstIndex(where: { $0["address"] == info["address"] }) {
+      rows[i] = info
+    } else {
+      rows.append(info)
+    }
+    saveConnections(rows, in: &workspace)
+  }
+
+  private func translate(_ line: Value, using ids: [String: String]) -> Value {
+    var copy = line
+    for key in ["id", "spaceId"] {
+      if let id = line[key].text, let to = ids[id] { copy[key] = .string(to) }
+    }
+    return copy
+  }
+
   // A missing sharing scope must never default to uploading all stories.
-  private func shared(_ workspace: Value) throws -> Value {
-    let sync = workspace["sync"]
-    if sync["storyIDs"] == .array([]), !sync["leftStoryIDs"].rows.isEmpty { return .array([]) }
+  private func shared(_ workspace: Value, sync: Value) throws -> Value {
+    if sync["storyIDs"] == .array([]), sync["selectedOnly"] == .bool(true) || !sync["leftStoryIDs"].rows.isEmpty { return .array([]) }
     let ids = Set(sync["storyIDs"].rows.compactMap(\.text))
     guard sync["address"].text?.isEmpty == false, !ids.isEmpty else {
       throw Issue(L("请先确认仓库的共享故事。"))
     }
-    let result = Value.array(workspace["repos"].rows.filter { ids.contains($0.storyID) })
+    var reverse = [String: String]()
+    for field in sync["localIDs"].members {
+      guard let local = field.value.text, reverse.updateValue(field.key, forKey: local) == nil
+      else { throw Value.invalid }
+    }
+    let result = Value.array(workspace["repos"].rows.filter { ids.contains($0.storyID) }
+      .map { translate($0, using: reverse) })
     try WorkspaceValidation.validate(result)
     return result
   }
@@ -195,9 +228,26 @@ struct WorkspaceStorage {
   private func accept(_ incoming: Value, sync: Value, workspace: inout Value,
     dropSamples: Bool, drafts: [[String]]) throws {
     let left = Set(sync["leftStoryIDs"].rows.compactMap(\.text))
-    let remote = try WorkspaceValidation.validate(incoming).filter { !left.contains($0.storyID) }
-    let original = workspace["sync"]
-    let linked = original["address"] == sync["address"] ? Set(original["storyIDs"].rows.compactMap(\.text)) : []
+    let empty = incoming == .array([]) && sync["selectedOnly"] == .bool(true)
+    let raw = empty ? [] : try WorkspaceValidation.validate(incoming).filter { !left.contains($0.storyID) }
+    let stored = connections(workspace)
+    let original = stored.first { $0["address"] == sync["address"] } ?? [:]
+    var linked = Set(original["storyIDs"].rows.compactMap(\.text))
+    // Explicitly linked local stories are already present in the result.
+    if sync["selectedOnly"] == .bool(true) { linked.formUnion(sync["storyIDs"].rows.compactMap(\.text)) }
+    let other = Set(stored.filter { $0["address"] != sync["address"] }
+      .flatMap { $0["storyIDs"].rows.compactMap(\.text) })
+    let reserved = other.union(workspace["repos"].rows.filter { other.contains($0.storyID) }.map(\.id))
+    var aliases = [String: String]()
+    for field in original["localIDs"].members { aliases[field.key] = field.value.text }
+    for line in raw {
+      for key in [line.id, line.storyID] where reserved.contains(key) && aliases[key] == nil {
+        aliases[key] = UUID().uuidString.lowercased()
+      }
+    }
+    let remote = raw.map { translate($0, using: aliases) }
+    guard remote.allSatisfy({ !reserved.contains($0.storyID) && !reserved.contains($0.id) })
+    else { throw Value.invalid }
     let personal = dropSamples ? [] : workspace["repos"].rows.filter { !linked.contains($0.storyID) }
     var seen = Set<String>()
     let ids = remote.map(\.storyID).filter { seen.insert($0).inserted }
@@ -224,8 +274,10 @@ struct WorkspaceStorage {
     }
     if result.isEmpty { result.append(try Value(encoding: SampleWorkspace.blank(L("我的故事")))) }
     workspace["repos"] = .array(result)
-    workspace["sync"] = sync
-    workspace["sync"]["storyIDs"] = .array(ids.map(Value.string))
+    var info = sync
+    info["storyIDs"] = .array(ids.map(Value.string))
+    if !aliases.isEmpty { info["localIDs"] = try Value(encoding: aliases) }
+    put(info, in: &workspace)
   }
 
   func run(_ json: String, _ action: String, _ fields: [String: Any] = [:]) throws -> String {
@@ -254,22 +306,38 @@ struct WorkspaceStorage {
     } else {
       workspace = try Value(json)
     }
-    let left = Set(workspace["sync"]["leftStoryIDs"].rows.compactMap(\.text))
+    let target: Value
+    if let address = fields["target"] as? String {
+      guard let found = connections(workspace).first(where: { $0["address"].text == address })
+      else { throw Issue(L("仓库状态已变更。")) }
+      target = found
+    } else { target = workspace["sync"] }
+    let left = Set(target["leftStoryIDs"].rows.compactMap(\.text))
     switch action {
     case "repos":
       guard workspace["repos"].isArray else { throw Value.invalid }
       return workspace["repos"].json
-    case "shared": return try shared(workspace).json
+    case "shared": return try shared(workspace, sync: target).json
     case "withParent":
-      return try withParent(input("base"), active: shared(workspace), left: left).json
+      return try withParent(input("base"), active: shared(workspace, sync: target), left: left).json
     case "reconcile":
       let base = try input("base"), remote = try input("remote")
-      let local = try withParent(base, active: shared(workspace), left: left)
+      let local = try withParent(base, active: shared(workspace, sync: target), left: left)
       var result = try WorkspaceMerge().merge(base: base, local: local, remote: remote)
       if !left.isEmpty, let content = result["content"].text {
         result["content"] = .string(try withParent(remote, active: Value(content), left: left).json)
       }
       return result.json
+    case "putConnection":
+      put(try syncInfo(), in: &workspace)
+      return workspace.json
+    case "detach":
+      saveConnections(connections(workspace).filter { $0["address"] != target["address"] }, in: &workspace)
+      return workspace.json
+    case "restoreConnections":
+      let saved = try input("current")
+      saveConnections(connections(saved), in: &workspace)
+      return workspace.json
     case "sync":
       workspace["sync"] = try syncInfo()
       return workspace.json
@@ -277,6 +345,7 @@ struct WorkspaceStorage {
       try accept(input("content"), sync: syncInfo(), workspace: &workspace,
         dropSamples: fields["dropSamples"] as? Bool == true, drafts: fields["draftCopies"] as? [[String]] ?? [])
     case "replace":
+      workspace["otherSyncs"] = .missing
       workspace["repos"] = try input("content")
       workspace["sync"] = try syncInfo()
       if fields["keepSelection"] as? Bool != true { workspace["selection"] = .missing }

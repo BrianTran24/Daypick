@@ -9,6 +9,10 @@ for version in 0.2.1 0.10.0; do
   cp macos/Info.plist "$app/Contents/Info.plist"
   plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
   cp "$temp/client" "$app/Contents/MacOS/Daypick"
+  # A waiting child lets the restart tests exercise a cancelled termination without replacing the host.
+  mkdir -p "$app/Contents/Helpers"
+  printf '#include <unistd.h>\nint main(void) { sleep(15); return 0; }\n' | xcrun clang -x c - -o "$app/Contents/Helpers/DaypickInstaller"
+  codesign --force --sign - "$app/Contents/Helpers/DaypickInstaller"
   codesign --force --sign - "$app"
 done
 ditto -c -k --keepParent "$temp/0.10.0/Daypick.app" "$temp/update.zip"

@@ -4,7 +4,9 @@ cd "$(dirname "$0")/.."
 export MACOSX_DEPLOYMENT_TARGET=14.0
 out=dist/macos
 architectures=("$(uname -m)")
-if [[ "${DAYPICK_UNIVERSAL:-0}" == 1 ]]; then
+if [[ "${1:-}" == "--app-only" ]]; then
+  out="${2:?Missing app output directory}"
+elif [[ "${DAYPICK_UNIVERSAL:-0}" == 1 ]]; then
   out="$out/installer"
   architectures=(arm64 x86_64)
 fi
@@ -47,6 +49,11 @@ iconutil -c icns "$icons" -o "$resources/Daypick.icns"
 build_executable "$bundle/MacOS/Daypick" -parse-as-library macos/main.swift macos/LanguageMenu.swift macos/Updates/*.swift macos/Core/*.swift macos/WorkspaceStorage.swift macos/Git.swift macos/Native/*.swift
 codesign --force --sign - "$work/Daypick.app"
 bash macos/verify-native.sh "$work/Daypick.app"
+if [[ "${1:-}" == "--app-only" ]]; then
+  [[ ! -e "$app" && ! -L "$app" ]] || { echo "构建目录已有 Daypick.app" >&2; exit 1; }
+  mv "$work/Daypick.app" "$app"
+  exit 0
+fi
 if [[ -e "$app" ]]; then mv "$app" "$work/previous.app"; fi
 mv "$work/Daypick.app" "$app"
 ditto -c -k --keepParent "$app" "$work/Daypick-macOS.zip"

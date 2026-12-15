@@ -18,7 +18,7 @@ struct Sidebar: View {
           Image(systemName: "plus").frame(width: 26, height: 26)
         }.buttonStyle(MenuRow()).accessibilityLabel(L("新建主线")).help(L("新建主线"))
       }.padding(.leading, 13).padding(.trailing, 4).padding(.top, 3)
-      ScrollView {
+      FadingScrollView {
         VStack(spacing: 2) {
           ForEach(lines) { line in
             LineTree(

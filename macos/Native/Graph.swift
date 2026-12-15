@@ -110,7 +110,7 @@ struct BranchGraph: View {
     Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
       GridRow {
         Text(L("任务状态")).fontWeight(.medium).foregroundStyle(.secondary)
-        ScrollView(.horizontal) {
+        FadingScrollView(.horizontal) {
           HStack(spacing: 18) {
             ForEach(columns) { list in
               HStack(spacing: 5) {
@@ -126,7 +126,7 @@ struct BranchGraph: View {
       }
       GridRow {
         Text(L("分支颜色")).fontWeight(.medium).foregroundStyle(.secondary)
-        ScrollView(.horizontal) {
+        FadingScrollView(.horizontal) {
           HStack(spacing: 4) {
             ForEach(layout.rows.sorted { $0.index < $1.index }) { row in
               branchKey(row)
@@ -164,7 +164,7 @@ struct BranchGraph: View {
     events = detail.events
   }
   var history: some View {
-    ScrollView {
+    FadingScrollView {
       LazyVStack(alignment: .leading, spacing: 0) {
         ForEach(events) { e in
           let branch = e.source ?? e.branch

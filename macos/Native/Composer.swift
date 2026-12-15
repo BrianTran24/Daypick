@@ -19,6 +19,10 @@ struct PriorityLabel: View {
   }
 }
 
+extension DaypickStyle {
+  static var actionBarFill: some ShapeStyle { .primary.opacity(0.04) }
+}
+
 /// Non-board pages share a single entry point for new pending tasks.
 struct TaskActionBar<Content: View>: View {
   @EnvironmentObject private var store: Store
@@ -51,7 +55,7 @@ struct TaskActionBar<Content: View>: View {
       }
     }
     .padding(.leading, 12).padding(.trailing, 7).frame(height: 45)
-    .background(.primary.opacity(0.04), in: .rect(cornerRadius: 16))
+    .background(DaypickStyle.actionBarFill, in: .rect(cornerRadius: 16))
     .onChange(of: store.focusID) { showing = true }
     .onChange(of: store.panel?.id) { if store.panel != nil { showing = false } }
   }
@@ -328,7 +332,7 @@ private struct ChoicePanel: View {
         Image(systemName: "return")
       }.foregroundStyle(.secondary).font(.caption).padding(.horizontal, 8)
       ScrollViewReader { proxy in
-        ScrollView {
+        FadingScrollView {
           LazyVStack(spacing: 0) {
             ForEach(options) { choice in
               Button {

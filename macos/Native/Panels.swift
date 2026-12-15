@@ -78,7 +78,7 @@ struct LeaveStoryPanel: View {
       Text(L("仅从这台 Mac 的故事列表移除，仓库和其他协作者的数据不变。"))
         .fixedSize(horizontal: false, vertical: true)
       if store.hasLocalChanges {
-        Text(L("未提交的共享修改会先备份到本机，此故事的修改不会上传。"))
+        Text(L("尚未同步的修改会先备份到本机，此故事的修改不会上传。"))
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
       HStack {
@@ -101,12 +101,13 @@ struct DeleteStoryPanel: View {
   @EnvironmentObject private var store: Store
   let story: Story
   let last: Bool
+  private var source: SyncInfo { store.scope(of: story.id) }
   private var onlyShared: Bool {
-    store.sync.shares(story.id) && store.workspace?.sharedStories.count == 1
+    source.shares(story.id) && store.workspace?.stories(in: source).count == 1
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
-      if let reason = store.sync.deletionBlock(for: story.id, viewer: store.verifiedViewer) {
+      if let reason = source.deletionBlock(for: story.id, viewer: store.viewer(for: source)) {
         Text(L("无法删除「%1$@」", story.name)).font(DaypickStyle.panelTitle)
         Text(reason).fixedSize(horizontal: false, vertical: true)
         HStack {
@@ -133,8 +134,8 @@ struct DeleteStoryPanel: View {
       L("将移除 %1$@ 条主线、%2$@ 条支线、%3$@ 项任务及全部历史记录。", story.lines.count, story.lines.reduce(0) { $0 + $1.branches.count - 1 }, story.taskCount)
     )
     if last { Text(L("删除后将创建一个空白故事。")).foregroundStyle(.secondary) }
-    if store.sync.shares(story.id) {
-      Text(L("提交后，其他协作者更新时也会移除这个故事。")).foregroundStyle(.secondary)
+    if source.shares(story.id) {
+      Text(L("更新后，其他协作者也会在下次更新时移除这个故事。")).foregroundStyle(.secondary)
     }
     HStack {
       Spacer()
@@ -150,7 +151,7 @@ struct TaskSummary: View {
   @Environment(\.boardColumns) private var columns
   let items: [Item]
   var body: some View {
-    ScrollView {
+    FadingScrollView {
       VStack(spacing: 10) {
         ForEach(items) { t in
           HStack {
@@ -228,7 +229,7 @@ struct MergePanel: View {
     VStack(alignment: .leading, spacing: 16) {
       Text(L("合并变更")).font(DaypickStyle.panelTitle)
       Text(L("将 %1$@ 项变更合入主线任务并关闭此支线。", changes.count))
-      ScrollView {
+      FadingScrollView {
         VStack(alignment: .leading, spacing: 18) {
           ForEach(changes) { c in
             VStack(alignment: .leading, spacing: 6) {

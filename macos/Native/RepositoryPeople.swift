@@ -13,6 +13,25 @@ struct MemberDirectory: Codable, Sendable {
 struct CollaborationProfile: Codable {
   var localName = String(NSUserName().prefix(40))
   var directory: MemberDirectory?
+  var otherDirectories: [MemberDirectory]?
+  var joinedRepositories: [String: [String]]?
+
+  var directories: [MemberDirectory] { [directory].compactMap { $0 } + (otherDirectories ?? []) }
+
+  func members(for info: SyncInfo) -> MemberDirectory? {
+    guard let path = info.repository?.path.lowercased() else { return nil }
+    return directories.first { $0.path.lowercased() == path }
+  }
+
+  mutating func align(with workspace: Workspace) {
+    let kept = workspace.connections.compactMap { members(for: $0) }
+    let path = workspace.currentConnection?.repository?.path.lowercased()
+    directory = kept.first { $0.path.lowercased() == path }
+    let others = kept.filter { $0.path.lowercased() != path }
+    otherDirectories = others.isEmpty ? nil : others
+  }
+  // A dedicated invitation token never grants authorship or story ownership.
+  var invitationAccount: GitHubMember?
 
   var author: ChangeAuthor {
     ChangeAuthor(github: directory?.viewer, localName: directory == nil ? localName : nil)
@@ -21,15 +40,14 @@ struct CollaborationProfile: Codable {
     try JSONEncoder().encode(self).write(
       to: root.appendingPathComponent("collaboration.json"), options: .atomic)
   }
-  static func load(from root: URL, repository: GitHubRepository?) -> Self {
+  static func load(from root: URL, workspace: Workspace?) -> Self {
     guard let data = try? Data(contentsOf: root.appendingPathComponent("collaboration.json")),
       var profile = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
-    if let directory = profile.directory,
-      directory.path.lowercased() != repository?.path.lowercased() ||
-        !directory.viewer.valid || !directory.members.allSatisfy(\.valid)
-    {
-      profile.directory = nil
-    }
+    let valid = profile.directories.filter { $0.viewer.valid && $0.members.allSatisfy(\.valid) }
+    profile.directory = nil
+    profile.otherDirectories = valid
+    if let workspace { profile.align(with: workspace) }
+    if profile.invitationAccount?.valid != true { profile.invitationAccount = nil }
     return profile
   }
 }
@@ -79,11 +97,13 @@ private final class GitHubSession: NSObject, URLSessionTaskDelegate {
 struct MemberService: Sendable {
   var secrets: any SyncSecrets = SyncKeychain(
     service: (Bundle.main.bundleIdentifier ?? "app.daypick.desktop") + ".github-members")
+  var invitationSecrets: any SyncSecrets = SyncKeychain(
+    service: (Bundle.main.bundleIdentifier ?? "app.daypick.desktop") + ".github-invitations", scope: .account)
   var fetch: @Sendable (URLRequest) async throws -> (Data, URLResponse) = { request in
     try await GitHubSession.shared.session.data(for: request, delegate: GitHubSession.shared)
   }
 
-  private func request(
+  func request(
     _ path: String, token: String, method: String = "GET", accepting: [Int] = [200]
   ) async throws -> (data: Data, status: Int, more: Bool) {
     guard token.hasPrefix("github_pat_") || token.hasPrefix("ghp_"),
@@ -111,6 +131,10 @@ struct MemberService: Sendable {
     }
     switch status {
     case 401: throw Issue(L("GitHub 令牌无效或已过期，请重新验证。"))
+    case 404 where path.hasPrefix("user/repository_invitations/"):
+      throw Issue(L("邀请已失效或无法访问，请刷新收到的邀请。"))
+    case 403 where path.hasPrefix("user/repository_invitations"), 404 where path.hasPrefix("user/repository_invitations"):
+      throw Issue(L("无法访问收到的邀请，请检查邀请令牌的权限。"))
     case 404 where path.hasPrefix("users/"): throw Issue(L("找不到该 GitHub 用户，请检查用户名。"))
     case 404 where method == "DELETE": throw Issue(L("邀请可能已失效或被接受，请刷新列表。"))
     case 403, 404:
@@ -123,7 +147,7 @@ struct MemberService: Sendable {
     }
   }
 
-  private func pages<Row: Decodable>(_ path: String, token: String, as: Row.Type) async throws -> [Row] {
+  func pages<Row: Decodable>(_ path: String, token: String, as: Row.Type) async throws -> [Row] {
     var result = [Row]()
     for page in 1...100 {
       let response = try await request("\(path)?per_page=100&page=\(page)", token: token)
@@ -135,10 +159,15 @@ struct MemberService: Sendable {
     throw Issue(L("GitHub 列表未能完整加载。"))
   }
 
-  func load(_ repo: GitHubRepository, token: String) async throws -> MemberDirectory {
+  func viewer(token: String) async throws -> GitHubMember {
     let account = try await request("user", token: token)
     let viewer = try JSONDecoder().decode(GitHubMember.self, from: account.data)
     guard viewer.valid else { throw Issue(L("无法确认 GitHub 用户。")) }
+    return viewer
+  }
+
+  func load(_ repo: GitHubRepository, token: String) async throws -> MemberDirectory {
+    let viewer = try await viewer(token: token)
     let rows = try await pages("repos/\(repo.path)/collaborators", token: token, as: CollaboratorRow.self)
     var roles = [String: String]()
     var members = [GitHubMember]()

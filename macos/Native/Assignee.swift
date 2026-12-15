@@ -4,29 +4,6 @@ extension Array where Element == GitHubMember {
   var labels: String { map(\.label).joined(separator: L("、")) }
 }
 
-struct MemberAvatar: View {
-  let member: GitHubMember
-  let size: CGFloat
-
-  var body: some View {
-    // Only use the numeric account ID on GitHub's public avatar host.
-    AsyncImage(url: URL(string: "https://avatars.githubusercontent.com/u/\(member.id)?s=64")) { phase in
-      if let image = phase.image {
-        image.resizable().scaledToFill()
-      } else {
-        Text(member.login.prefix(1).uppercased())
-          .font(.system(size: size * 0.52, weight: .semibold, design: .rounded))
-          .foregroundStyle(.white)
-          .frame(width: size, height: size)
-          .background(Color(hue: Double(member.id % 29) / 29, saturation: 0.58, brightness: 0.62))
-      }
-    }
-    .frame(width: size, height: size).clipShape(Circle())
-    .overlay(Circle().strokeBorder(.white.opacity(0.5), lineWidth: 0.8))
-    .accessibilityHidden(true)
-  }
-}
-
 struct AssigneeAvatars: View {
   let members: [GitHubMember]
   var size: CGFloat = 21
@@ -35,7 +12,7 @@ struct AssigneeAvatars: View {
     let visible = members.prefix(members.count > 3 ? 2 : 3)
     let hidden = members.count - visible.count
     HStack(spacing: -size * 0.28) {
-      ForEach(visible) { member in MemberAvatar(member: member, size: size) }
+      ForEach(visible) { member in GitHubAvatar(member: member, size: size) }
       if hidden > 0 {
         Text("+\(hidden)").font(.system(size: 10, weight: .semibold, design: .rounded))
           .lineLimit(1).minimumScaleFactor(0.65)
@@ -147,7 +124,7 @@ struct MemberPicker: View {
       }
       if !rows.isEmpty {
         ScrollViewReader { reader in
-          ScrollView {
+          FadingScrollView {
             LazyVStack(spacing: 0) {
               ForEach(rows) { member in
                 row(member, highlighted: focused && current?.id == member.id,
@@ -189,7 +166,7 @@ struct MemberPicker: View {
     let selected = selection.contains { $0.id == member.id }
     return Button { toggle(member) } label: {
       HStack(spacing: 7) {
-        MemberAvatar(member: member, size: 20)
+        GitHubAvatar(member: member, size: 20)
         Text(member.label).lineLimit(1).truncationMode(.middle).help(member.label)
         if !available {
           Text(L("仅可移除")).foregroundStyle(.secondary).fixedSize()

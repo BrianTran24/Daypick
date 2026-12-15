@@ -66,7 +66,7 @@ private struct SnapshotInspector: View {
         InspectorCloseButton(shown: $shown)
       }
       .foregroundStyle(.secondary).padding(.top, 14).padding(.bottom, 4)
-      ScrollView {
+      FadingScrollView {
         VStack(alignment: .leading, spacing: 16) {
           Text(task.title).font(.system(size: 17, weight: .semibold, design: .rounded))
           HStack {
@@ -123,7 +123,7 @@ private struct InspectorContent: View {
   var body: some View {
     VStack(spacing: 0) {
       header
-      ScrollView {
+      FadingScrollView {
         VStack(alignment: .leading, spacing: 18) {
           VStack(alignment: .leading, spacing: 14) {
             TextField(L("任务名称"), text: title, axis: .vertical)
@@ -175,7 +175,8 @@ private struct InspectorContent: View {
             Label(L("备注"), systemImage: "text.alignleft").foregroundStyle(Color.primary.opacity(0.64))
             TextField(L("添加备注"), text: field(\.notes), axis: .vertical)
               .textFieldStyle(.plain).lineLimit(4...).focused($editing, equals: .notes)
-              .padding(12).background(.primary.opacity(0.045), in: .rect(cornerRadius: 12))
+              .padding(12)
+              .background(Color.primary.opacity(editing == .notes ? 0.13 : 0.09), in: .rect(cornerRadius: 12))
               .accessibilityLabel(L("备注"))
           }
         }.padding(.horizontal, 16).padding(.vertical, 12)

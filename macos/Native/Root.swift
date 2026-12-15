@@ -20,7 +20,10 @@ struct Root: View {
   @State private var inspectedID: String?
   @State private var heatDayOnly = false
   @State private var snapshot: TaskSnapshot?
+  @Environment(\.scenePhase) private var scenePhase
   @State private var disconnecting = false
+  @State private var disconnectTarget: SyncInfo?
+  @State private var pendingUpdate: StagedUpdate?
   var body: some View {
     Group {
       if let w = store.workspace {
@@ -29,7 +32,8 @@ struct Root: View {
         }
         .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 14)
         .background { (scheme == .dark ? Color.black : Color.white).ignoresSafeArea() }
-        .sheet(item: $store.panel) { panel in
+        .disabled(pendingUpdate != nil)
+        .sheet(item: $store.panel, onDismiss: finishUpdate) { panel in
           Group {
             switch panel {
             case .create(let naming): CreatePanel(naming: naming)
@@ -41,10 +45,16 @@ struct Root: View {
             case .merge: MergePanel()
             case .archive(let a): ArchivePanel(archive: a)
             case .sync(let action): SyncPanel(action: action)
+            case .associate(let story): SyncPanel(action: .link(story))
             case .backup: SyncPanel(local: true)
             case .collaboration: CollaborationPanel()
             case .collaborators: CollaboratorsPanel()
-            case .appUpdate: AppUpdatePanel()
+            case .receivedInvitations: ReceivedInvitationsPanel()
+            case .appUpdate:
+              AppUpdatePanel { update in
+                pendingUpdate = update
+                store.panel = nil
+              }
             }
           }.font(DaypickStyle.body).padding(24).frame(width: 480).interactiveDismissDisabled()
             .alert(L("未能完成"), isPresented: problem) {
@@ -61,13 +71,17 @@ struct Root: View {
       }
     }
     .confirmationDialog(
-      L("断开与 %1$@ 的连接？", store.sync.repository?.path ?? "GitHub"),
+      L("断开与 %1$@ 的连接？", disconnectTarget?.repository?.path ?? "GitHub"),
       isPresented: $disconnecting, titleVisibility: .visible
     ) {
-      Button(L("断开连接"), role: .destructive) { Task { await store.disconnectRepository() } }
+      Button(L("断开连接"), role: .destructive) { Task { await store.disconnectRepository(disconnectTarget?.address) } }
       Button(L("取消"), role: .cancel) {}
     } message: {
       Text(L("断开后会移除本机的同步口令、GitHub 协作令牌和参与者列表。任务、变更记录和仓库里的加密快照都会保留。"))
+    }
+    .task(id: store.inbox.generation) { await store.inbox.monitor() }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .active { Task { await store.inbox.refresh() } }
     }
     .background(WindowStyle())
     .font(DaypickStyle.body)
@@ -84,10 +98,26 @@ struct Root: View {
       Text(store.error ?? "")
     }
   }
+  // Terminating from the install button while its sheet is attached is vetoed by AppKit.
+  private func finishUpdate() {
+    guard let update = pendingUpdate else { return }
+    Task { @MainActor in
+      do {
+        try await update.restart {
+          store.panel == nil && !store.busy && !store.hasAnyTaskDraft && store.flushInspector()
+        }
+      } catch {
+        pendingUpdate = nil
+        if store.error == nil { store.error = error.localizedDescription }
+      }
+    }
+  }
+
   private var repositoryLabel: String {
     let account = store.sync.repository.map { L("GitHub 仓库 %1$@", $0.path) } ?? L("连接 GitHub 仓库")
     let filtered = store.filter >= 0 && (store.page == .board || store.page == .heat)
     return account + L("与更多操作") + (store.sync.repository == nil ? "" : L("，") + store.syncTitle)
+      + (store.inbox.items.isEmpty ? "" : L("，") + store.inbox.title)
       + (filtered ? L("，已筛选优先级") : "")
   }
   private func workspace(_ w: Workspace, width: CGFloat) -> some View {
@@ -202,20 +232,35 @@ struct Root: View {
       }
       FlatToolbarItem(placement: .primaryAction) {
         Menu {
+          InvitationMenu()
+          if !w.sharingCurrentStory && !store.connections.isEmpty {
+            Button(L("关联仓库…"), systemImage: "link") {
+              store.panel = .associate(w.space.storyID)
+            }.disabled(store.busy)
+          }
           if let repo = store.sync.repository {
-            Section(repo.path) {
-              if store.sync.needsScope {
-                Button(L("确认共享范围…"), systemImage: "person.2") { store.panel = .sync() }
-                  .disabled(store.busy)
-              } else {
-                Button(L("提交共享故事"), systemImage: "arrow.up.circle") { store.panel = .sync(.submit) }
-                  .disabled(!store.hasLocalChanges || store.hasSyncUpdate || store.sync.needsPull == true || store.busy)
-              }
-              Button(store.hasSyncUpdate ? L("从仓库更新（有新版本）…") : L("从仓库更新…"),
-                systemImage: "arrow.down.circle") { store.panel = .sync(.update) }
-                .disabled(store.busy || store.sync.paused)
-              Button(L("断开仓库连接…"), systemImage: "minus.circle") { disconnecting = true }
+            Section(store.connections.count > 1 ? L("全部仓库 · %1$@", store.connections.count) : repo.path) {
+              Button(L("更新"), systemImage: "arrow.triangle.2.circlepath") { store.panel = .sync(.update) }
+                .disabled(store.busy || store.connections.allSatisfy(\.paused))
+              Button(L("选择故事…"), systemImage: "checklist") {
+                if let address = store.sync.address, store.connections.count == 1 {
+                  store.panel = .sync(.manage(address))
+                } else { store.panel = .sync() }
+              }.disabled(store.busy)
+              Button(L("添加 GitHub 仓库…"), systemImage: "plus.circle") { store.panel = .sync(.add) }
                 .disabled(store.busy)
+              if store.connections.count > 1 {
+                Menu(L("断开仓库连接…"), systemImage: "minus.circle") {
+                  ForEach(store.connections, id: \.address) { info in
+                    Button(info.repository?.path ?? "") { disconnectTarget = info; disconnecting = true }
+                  }
+                }.disabled(store.busy)
+              } else {
+                Button(L("断开仓库连接…"), systemImage: "minus.circle") {
+                  disconnectTarget = store.sync
+                  disconnecting = true
+                }.disabled(store.busy)
+              }
             }
           } else {
             Button(L("连接 GitHub 仓库…"), systemImage: "link") { store.panel = .sync() }
@@ -259,8 +304,9 @@ struct Root: View {
             }.pickerStyle(.inline)
           }
         } label: {
-          RepositoryAvatar(
-            repository: store.sync.repository, hasUpdate: store.hasSyncUpdate,
+          GitHubAvatar(
+            repository: store.sync.repository, directory: store.profile.directory,
+            hasUpdate: store.hasAvatarNotification,
             filtered: store.filter >= 0 && (store.page == .board || store.page == .heat)
           ).modifier(ToolbarTarget())
         }

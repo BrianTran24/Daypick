@@ -214,13 +214,10 @@ struct Board: View {
       .scrollClipDisabled(slide != nil)
       .padding(shadowRoom)
       .mask {
-        HStack(spacing: 0) {
-          LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
-            .frame(width: BoardMetrics.fadeLength(hidden: visible.minX, extent: visible.width))
-          Color.black
-          LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-            .frame(width: BoardMetrics.fadeLength(hidden: contentWidth - visible.maxX, extent: visible.width))
-        }
+        ScrollFadeMask(
+          axis: .horizontal,
+          start: BoardMetrics.fadeLength(hidden: visible.minX, extent: visible.width),
+          end: BoardMetrics.fadeLength(hidden: contentWidth - visible.maxX, extent: visible.width))
         .padding(.leading, visible.minX > 0 ? shadowRoom : 0)
         .padding(.trailing, visible.maxX < contentWidth ? shadowRoom : 0)
       }
@@ -439,15 +436,7 @@ private struct BoardList<Content: View>: View {
         if adding { reader.scrollTo("columnTop", anchor: .top) }
       }
     }
-    .mask {
-      VStack(spacing: 0) {
-        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-          .frame(height: fade.top)
-        Color.black
-        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-          .frame(height: fade.bottom)
-      }
-    }
+    .mask { ScrollFadeMask(axis: .vertical, start: fade.top, end: fade.bottom) }
   }
 }
 

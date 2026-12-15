@@ -11,7 +11,7 @@ private let contents = app.appendingPathComponent("Contents")
 private let bin = contents.appendingPathComponent("MacOS/Daypick Live")
 private let libs = contents.appendingPathComponent("Frameworks")
 private let resources = contents.appendingPathComponent("Resources")
-private let shared = ["Store.swift", "Vault.swift", "RepositorySync.swift", "RepositoryPeople.swift"]
+private let shared = ["Store.swift", "Vault.swift", "RepositorySync.swift", "StorySync.swift", "RepositoryPeople.swift", "InvitationInbox.swift", "AvatarCache.swift"]
   .map { "macos/Native/" + $0 }
 
 private struct LaunchError: LocalizedError {

@@ -28,6 +28,10 @@ struct Schedule: View {
   let selectedID: String?
   let inspect: (String) -> Void
   @FocusState private var focusedCard: String?
+  private let timeLabelWidth: CGFloat = 46
+  private let timeSpacing: CGFloat = 3
+  private let monthSpacing: CGFloat = 5
+
   private func periodTitle(_ range: ScheduleRange) -> String {
     let start = range.start
     let locale = Localization.shared.locale
@@ -55,16 +59,52 @@ struct Schedule: View {
           [L("日"), L("周"), L("月")][$0]
         }
       }
-      if store.period == 2 {
-        ScrollView {
-          LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: 5, alignment: .top), count: 7),
-            spacing: 5
-          ) {
-            ForEach(0..<7, id: \.self) { index in
-              Text(Clock.add(range.first, index), format: .dateTime.weekday(.abbreviated)).foregroundStyle(.secondary)
-            }
-            ForEach(0..<range.count, id: \.self) { i in
+      VStack(spacing: 8) {
+        dateHeader(range)
+        if range.unit == .month {
+          month(range, groups)
+        } else {
+          hours(range, groups)
+        }
+      }
+    }
+  }
+
+  private func dateHeader(_ range: ScheduleRange) -> some View {
+    let monthly = range.unit == .month
+    return HStack(spacing: monthly ? monthSpacing : timeSpacing) {
+      if !monthly { Color.clear.frame(width: timeLabelWidth) }
+      ForEach(0..<(monthly ? 7 : range.count), id: \.self) { offset in
+        let date = Clock.add(range.first, offset)
+        if monthly {
+          Text(date, format: .dateTime.weekday(.abbreviated))
+            .foregroundStyle(.secondary).frame(maxWidth: .infinity)
+        } else {
+          Button {
+            store.day = date
+            store.period = 0
+          } label: {
+            Text(date, format: .dateTime.weekday().day()).fontWeight(.medium)
+              .foregroundStyle(Clock.calendar.isDateInToday(date) ? Color.accentColor : Color.primary)
+              .frame(maxWidth: .infinity, maxHeight: .infinity)
+              .contentShape(Rectangle())
+          }.buttonStyle(.plain)
+        }
+      }
+    }
+    .lineLimit(1).minimumScaleFactor(0.8)
+    .frame(height: 32)
+    // The period switcher sits on the action bar. Match both translucent layers.
+    .background { SwitcherTrack().background(DaypickStyle.actionBarFill, in: Capsule()) }
+  }
+
+  private func month(_ range: ScheduleRange, _ groups: [String: [Item]]) -> some View {
+    FadingScrollView {
+      LazyVStack(spacing: monthSpacing) {
+        ForEach(0..<(range.count / 7), id: \.self) { week in
+          HStack(alignment: .top, spacing: monthSpacing) {
+            ForEach(0..<7, id: \.self) { weekday in
+              let i = week * 7 + weekday
               let date = Clock.add(range.first, i)
               let key = Clock.key(date)
               VStack(alignment: .leading, spacing: 3) {
@@ -78,8 +118,10 @@ struct Schedule: View {
                 ForEach((groups[key] ?? []).sorted { $0.due < $1.due }) { item in
                   event(item)
                 }
-              }.padding(6).frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
-                .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
+              }
+                .padding(6)
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 78, maxHeight: .infinity, alignment: .topLeading)
+                .background(.primary.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
                 .opacity(
                   Clock.calendar.isDate(date, equalTo: range.start, toGranularity: .month) ? 1 : 0.45
                 )
@@ -87,12 +129,12 @@ struct Schedule: View {
                 .dropDestination(for: String.self) { ids, _ in reschedule(ids, key, nil) }
             }
           }
+          .fixedSize(horizontal: false, vertical: true)
         }
-      } else {
-        hours(range, groups)
       }
     }
   }
+
   func reschedule(_ ids: [String], _ day: String, _ time: Int?) -> Bool {
     guard let id = ids.first, let t = scope.tasks.first(where: { $0.id == id }) else {
       return false
@@ -138,58 +180,56 @@ struct Schedule: View {
     let first = range.first
     let count = range.count
     return ScrollViewReader { scroll in
-      ScrollView {
-        LazyVStack(spacing: 3, pinnedViews: [.sectionHeaders]) {
-          Section {
-            ForEach(0..<24, id: \.self) { h in
-              HStack(alignment: .top, spacing: 3) {
-                Text(String(format: "%02d:00", h)).font(.caption).monospacedDigit().foregroundStyle(
-                  .secondary
-                ).frame(width: 46)
-                ForEach(0..<count, id: \.self) { n in
-                  let d = Clock.add(first, n)
-                  let key = Clock.key(d)
-                  let items = (groups[key] ?? []).filter { $0.due / 60 == h }.sorted {
-                    $0.due < $1.due
-                  }
-                  VStack(spacing: 2) {
-                    ForEach(items) { item in event(item) }
-                  }.padding(2).frame(maxWidth: .infinity, minHeight: 52, alignment: .top)
-                    .background(
-                      .primary.opacity(key == Clock.today ? 0.043 : 0.022),
-                      in: RoundedRectangle(cornerRadius: 5)
-                    )
-                    .background {
-                      Rectangle().fill(.clear).contentShape(Rectangle()).onTapGesture { pt in
-                        store.composerDeadline = Clock.date(key, h * 60 + (pt.y > 26 ? 30 : 0))
-                        store.focusID = UUID()
-                      }
-                    }
-                    .contentShape(Rectangle())
-                    .dropDestination(for: String.self) { ids, pt in
-                      reschedule(ids, key, h * 60 + (pt.y > 26 ? 30 : 0))
-                    }
-                }
-              }.id(h)
-            }
-          } header: {
-            HStack(spacing: 3) {
-              Color.clear.frame(width: 46)
+      FadingScrollView {
+        LazyVStack(spacing: timeSpacing) {
+          ForEach(0..<24, id: \.self) { h in
+            HourRow(spacing: timeSpacing) { midpoint in
+              Text(String(format: "%02d:00", h)).font(.caption).monospacedDigit().foregroundStyle(
+                .secondary
+              ).frame(width: timeLabelWidth)
               ForEach(0..<count, id: \.self) { n in
                 let d = Clock.add(first, n)
-                Button {
-                  store.day = d
-                  store.period = 0
-                } label: {
-                  Text(d, format: .dateTime.weekday().day()).fontWeight(.medium).foregroundStyle(
-                    Clock.key(d) == Clock.today ? Color.accentColor : Color.primary
-                  ).frame(maxWidth: .infinity)
-                }.buttonStyle(.plain)
+                let key = Clock.key(d)
+                let items = (groups[key] ?? []).filter { $0.due / 60 == h }.sorted {
+                  $0.due < $1.due
+                }
+                VStack(spacing: 2) {
+                  ForEach(items) { item in event(item) }
+                }
+                  .padding(2)
+                  .frame(minWidth: 0, maxWidth: .infinity, minHeight: 52, maxHeight: .infinity, alignment: .top)
+                  .background(
+                    .primary.opacity(key == Clock.today ? 0.06 : 0.038),
+                    in: RoundedRectangle(cornerRadius: 5)
+                  )
+                  .background {
+                    Rectangle().fill(.clear).contentShape(Rectangle()).onTapGesture { pt in
+                      store.composerDeadline = Clock.date(key, h * 60 + (pt.y > midpoint ? 30 : 0))
+                      store.focusID = UUID()
+                    }
+                  }
+                  .contentShape(Rectangle())
+                  .dropDestination(for: String.self) { ids, pt in
+                    reschedule(ids, key, h * 60 + (pt.y > midpoint ? 30 : 0))
+                  }
               }
-            }.frame(height: 34).background(.background)
+            }.id(h)
           }
         }
       }.onAppear { scroll.scrollTo(8, anchor: .top) }
     }
+  }
+}
+
+// Keep the half-hour target aligned with the row when stacked tasks increase its height.
+private struct HourRow<Content: View>: View {
+  let spacing: CGFloat
+  @ViewBuilder let content: (CGFloat) -> Content
+  @State private var midpoint: CGFloat = 26
+
+  var body: some View {
+    HStack(alignment: .top, spacing: spacing) { content(midpoint) }
+      .fixedSize(horizontal: false, vertical: true)
+      .onGeometryChange(for: CGFloat.self) { $0.size.height / 2 } action: { midpoint = $0 }
   }
 }

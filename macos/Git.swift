@@ -92,8 +92,18 @@ struct GitStore {
   static func connect(input: String, open: (String) throws -> GitStore) throws
     -> (address: String, needsPull: Bool)
   {
+    let target = try probe(input: input, open: open)
+    if target.exists { _ = try target.git.readSnapshot() }
+    return (target.address, target.exists)
+  }
+
+  // Only retry transport errors over HTTPS. A bad snapshot or passphrase must not trigger a fallback.
+  static func probe(input: String, open: (String) throws -> GitStore) throws
+    -> (address: String, git: GitStore, exists: Bool)
+  {
     let repo = try GitHubRepository(input)
-    var git = try open(repo.ssh)
+    var address = repo.ssh
+    var git = try open(address)
     let exists: Bool
     do {
       exists = try git.hasSnapshot()
@@ -101,11 +111,11 @@ struct GitStore {
       if input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("git@") {
         throw error
       }
-      git = try open(repo.https)
+      address = repo.https
+      git = try open(address)
       exists = try git.hasSnapshot()
     }
-    if exists { _ = try git.readSnapshot() }
-    return (git.remote, exists)
+    return (address, git, exists)
   }
 
   init(root: URL, address: String) throws {
@@ -188,7 +198,7 @@ struct GitStore {
     process.waitUntilExit()
     errors.wait()
     guard process.terminationStatus == 0 else {
-      if args.first == "push" { throw Issue(L("推送失败。请检查写入权限或先拉取其他设备的更新。")) }
+      if args.first == "push" { throw Issue(L("更新失败，请检查仓库写入权限后重试。")) }
       throw Issue(L("无法读取仓库。请检查地址、网络和本机 GitHub 的 SSH 或 HTTPS 访问权限。"))
     }
     return data
@@ -258,14 +268,31 @@ struct GitStore {
         try text(["rev-parse", "--verify", "FETCH_HEAD^{commit}"]) == base
       else { throw Issue(L("远端已变化，请重新拉取。")) }
     }
+    let head = try encryptedCommit(bytes, parent: base)
+    try publish(head, base: base)
+    return head
+  }
+
+  // Build a private chain locally. Only the final encrypted directory is ever
+  // advertised as the branch head, guarded by the exact head that we read.
+  func encryptedCommit(_ bytes: Data, parent base: String) throws -> String {
+    try Self.envelope(bytes)
+    guard base.isEmpty || Self.validObject(base) else { throw Issue(L("仓库状态已变更。")) }
     let blob = try text(["hash-object", "-w", "--stdin"], input: bytes)
     let tree = try text(["mktree"], input: Data("100644 blob \(blob)\t\(Self.filename)\n".utf8))
-    let head = try text(
+    return try text(
       ["commit-tree", tree] + (base.isEmpty ? [] : ["-p", base]) + ["-m", "Encrypted snapshot"])
+  }
+
+  static func validObject(_ id: String) -> Bool {
+    id.utf8.count == 40 && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+  }
+
+  func publish(_ head: String, base: String) throws {
+    guard Self.validObject(head), base.isEmpty || Self.validObject(base) else { throw Issue(L("仓库状态已变更。")) }
     try run([
       "push", "--quiet", "--force-with-lease=" + Self.branch + ":" + base, remote,
       head + ":" + Self.branch,
     ])
-    return head
   }
 }

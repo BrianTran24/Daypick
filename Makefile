@@ -1,7 +1,10 @@
-.PHONY: build test test-native test-sync test-updates check-live live package release
+.PHONY: build install-local test test-native test-sync test-updates check-live live package release
 
 build:
 	bash macos/build.sh
+
+install-local:
+	bash macos/install-local.sh
 
 test: test-native test-sync test-updates
 

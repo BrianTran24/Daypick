@@ -77,10 +77,10 @@ struct CollaboratorsPanel: View {
       }
     }
     Switcher(title: L("仓库成员"), options: [false, true], selection: $showingPending, expand: true) { waiting in
-      if waiting { return pending.map { L("待接受 · %1$@", $0.count) } ?? L("待接受") }
+      if waiting { return pending.map { L("已发出 · %1$@", $0.count) } ?? L("已发出") }
       return L("协作者 · %1$@", directory.members.count)
     }
-    ScrollView {
+    FadingScrollView {
       LazyVStack(spacing: 4) {
         if showingPending {
           if let pending {
@@ -118,21 +118,13 @@ struct CollaboratorsPanel: View {
 
   private func account(_ user: GitHubMember) -> some View {
     HStack(spacing: 8) {
-      MemberAvatar(member: user, size: 24)
+      GitHubAvatar(member: user, size: 24)
       Text(user.label).font(DaypickStyle.heading).lineLimit(1).truncationMode(.middle).help(user.label)
     }
   }
 
   private func role(_ value: String?) -> some View {
-    let name = switch value {
-    case "admin": L("管理")
-    case "maintain": L("维护")
-    case "write", "push": L("写入")
-    case "triage": L("分类")
-    case "read", "pull": L("只读")
-    case nil, "": L("权限未知")
-    default: value ?? ""
-    }
+    let name = repositoryRole(value)
     return Text(name).lineLimit(1).foregroundStyle(.secondary).help(name)
   }
 
@@ -207,5 +199,17 @@ struct CollaboratorsPanel: View {
         showingPending = pending?.contains(where: { $0.invitee?.id == user.id }) == true
       }
     } catch { self.error = error.localizedDescription }
+  }
+}
+
+func repositoryRole(_ value: String?) -> String {
+  switch value {
+  case "admin": L("管理")
+  case "maintain": L("维护")
+  case "write", "push": L("写入")
+  case "triage": L("分类")
+  case "read", "pull": L("只读")
+  case nil, "": L("权限未知")
+  default: value ?? ""
   }
 }

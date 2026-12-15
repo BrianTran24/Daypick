@@ -1,6 +1,6 @@
 import Foundation
 
-private final class TestSecrets: SyncSecrets, @unchecked Sendable {
+final class TestSecrets: SyncSecrets, @unchecked Sendable {
   private let lock = NSLock()
   private var value: String?
   private var reads = 0
@@ -634,6 +634,10 @@ private actor InvitationServer {
     let address = "git@github.com:Example/Work.git"
     try await checkPeople(root, address: address)
     try await checkInvitations(root, address: address)
+    try await checkInbox(root, address: address)
+    try await checkInvitationJoin(root, address: address)
+    try await checkStoryUpdates(root)
+    try await checkMultipleRepositories(root)
     try await checkStoryIsolation(root)
     try await checkLeaving(root)
     let password = "test-only-\(UUID().uuidString)"

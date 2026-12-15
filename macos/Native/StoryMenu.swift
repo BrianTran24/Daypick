@@ -1,13 +1,10 @@
 import SwiftUI
 
-private struct OwnerAvatar: View {
-  let repo: GitHubRepository
-  var body: some View {
-    RepositoryAvatar(repository: repo, size: 17)
-      .fixedSize()
-      .help(L("故事所有者 @%1$@", repo.owner))
-      .accessibilityLabel(L("故事所有者 @%1$@", repo.owner))
-  }
+private func storyOwner(_ repo: GitHubRepository, directory: MemberDirectory?) -> some View {
+  GitHubAvatar(repository: repo, directory: directory, size: 17)
+    .fixedSize()
+    .help(L("故事所有者 @%1$@", repo.owner))
+    .accessibilityLabel(L("故事所有者 @%1$@", repo.owner))
 }
 
 struct StoryMenu: View {
@@ -28,7 +25,7 @@ struct StoryMenu: View {
         Text(workspace.space.name)
           .font(DaypickStyle.title.weight(.semibold))
           .lineLimit(1).truncationMode(.middle)
-        if let owner { OwnerAvatar(repo: owner) }
+        if let owner { storyOwner(owner, directory: store.profile.directory) }
         Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
           .accessibilityHidden(true)
       }.padding(.horizontal, 7).modifier(ToolbarTarget()).frame(maxWidth: 170)
@@ -57,13 +54,15 @@ private struct StoryOptions: View {
   @State private var pending: Intent?
   @State private var anchor: CGPoint?
   @State private var lastPoint: CGPoint?
-  private var menuWidth: CGFloat { sync.repository == nil ? 182 : 220 }
+  private var menuWidth: CGFloat { store.connections.count > 1 ? 310 : (sync.repository == nil ? 182 : 220) }
   private let rowHeight = DaypickStyle.menuRow
   private func showsDelete(_ id: String) -> Bool {
-    sync.deletionBlock(for: id, viewer: store.verifiedViewer) == nil
+    let scope = store.scope(of: id)
+    return scope.deletionBlock(for: id, viewer: store.viewer(for: scope)) == nil
   }
   private func showsLeave(_ id: String) -> Bool {
-    sync.otherOwner(of: id, viewer: store.verifiedViewer) != nil
+    let scope = store.scope(of: id)
+    return scope.otherOwner(of: id, viewer: store.viewer(for: scope)) != nil
   }
 
   private enum Intent: Equatable {
@@ -73,7 +72,7 @@ private struct StoryOptions: View {
 
   var body: some View {
     VStack(spacing: 2) {
-      ScrollView {
+      FadingScrollView {
         VStack(spacing: 0) {
           ForEach(stories) { story in
             storyRow(story)
@@ -122,7 +121,7 @@ private struct StoryOptions: View {
     // The child popover is centered on its row, even when the list is scrolled.
     var diagonal = false
     if let anchor, let actionID, let index = stories.firstIndex(where: { $0.id == actionID }) {
-      let rows: CGFloat = showsDelete(actionID) ? 3 : showsLeave(actionID) ? 2 : 1
+      let rows: CGFloat = store.scope(of: actionID).address == nil ? 4 : showsDelete(actionID) ? 3 : showsLeave(actionID) ? 2 : 1
       let height = rows * rowHeight + 2 * DaypickStyle.menuPadding
       let offset = height / 2 - (CGFloat(index) + 0.5) * rowHeight
       diagonal = MenuAim.contains(
@@ -141,8 +140,10 @@ private struct StoryOptions: View {
   }
 
   private func storyRow(_ story: Story) -> some View {
-    let scope = sync.needsScope ? L("待确认") : sync.shares(story.id) ? L("共享") : L("本机")
-    let owner = sync.otherOwner(of: story.id, viewer: store.verifiedViewer)
+    let source = store.scope(of: story.id)
+    let label = store.connections.count > 1 ? source.repository?.path ?? L("共享") : L("共享")
+    let scope = source.needsScope ? L("待确认") : source.shares(story.id) ? label : L("本机")
+    let owner = source.otherOwner(of: story.id, viewer: store.viewer(for: source))
     let active = actionID == story.id
     let showingActions = Binding(
       get: { actionID == story.id },
@@ -156,10 +157,11 @@ private struct StoryOptions: View {
           Image(systemName: story.id == current ? "checkmark" : "book.closed")
             .frame(width: 16).foregroundStyle(.tint)
           Text(story.name).lineLimit(1)
-          if let owner { OwnerAvatar(repo: owner) }
+          if let owner { storyOwner(owner, directory: store.profile.members(for: source)) }
           Spacer(minLength: 0)
           if sync.repository != nil {
-            Text(scope).font(DaypickStyle.detail).foregroundStyle(.secondary).fixedSize()
+            Text(scope).font(DaypickStyle.detail).foregroundStyle(.secondary)
+              .lineLimit(1).truncationMode(.middle).frame(maxWidth: store.connections.count > 1 ? 136 : nil, alignment: .trailing).help(scope)
           }
         }.padding(.leading, 9).frame(height: rowHeight).contentShape(Rectangle())
       }.accessibilityLabel(story.name + L("，") + scope + (owner.map { L("，") + L("故事所有者 @%1$@", $0.owner) } ?? ""))
@@ -190,10 +192,14 @@ private struct StoryOptions: View {
 
   private func actions(for story: Story) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      if sync.canRename(story.id, viewer: store.verifiedViewer) {
+      let source = store.scope(of: story.id)
+      if source.canRename(story.id, viewer: store.viewer(for: source)) {
         action(L("编辑"), "pencil") { perform(.create(.editStory(story))) }
       }
       action(L("新建主线"), "plus") { perform(.create(.line(story.id))) }
+      if source.address == nil {
+        action(L("关联仓库…"), "link") { perform(.associate(story.id)) }
+      }
       if showsLeave(story.id) {
         action(L("退出故事"), "rectangle.portrait.and.arrow.right") { perform(.leaveStory(story)) }
       } else if showsDelete(story.id) {

@@ -74,6 +74,47 @@ import Foundation
     precondition((try? prepare(zip, to: old)) == nil)
     precondition((try? prepare(zip, to: AppVersion("0.1.0")!)) == nil)
     precondition((try? prepare(zip, to: AppVersion("1.0.0")!)) == nil)
+    // A blocking sheet must prevent the helper and the quit request. When dismissal
+    // is delayed, termination may only be requested after the last sheet is gone.
+    let blocked = try prepare(zip, to: new)
+    do {
+      try await blocked.restart(timeout: .zero, isModal: { true },
+        terminate: { preconditionFailure("Quit with a sheet attached") },
+        canQuit: { preconditionFailure("Reached handoff with a sheet attached") })
+      preconditionFailure("Ignored blocked application")
+    } catch UpdateIssue.message(let reason) {
+      precondition(reason.contains("未能退出"))
+    }
+    precondition(!FileManager.default.fileExists(atPath: blocked.folder.path))
+
+    let vetoed = try prepare(zip, to: new)
+    var checks = 0, quitRequests = 0
+    do {
+      try await vetoed.restart(timeout: .milliseconds(350), isModal: {
+        checks += 1
+        return checks == 1
+      }, terminate: {
+        precondition(checks == 2)
+        quitRequests += 1 // Simulate AppKit refusing to exit.
+      }, canQuit: { true })
+      preconditionFailure("Ignored refused termination")
+    } catch UpdateIssue.message(let reason) {
+      precondition(reason.contains("未能退出"))
+    }
+    precondition(quitRequests == 1 && !FileManager.default.fileExists(atPath: vetoed.folder.path))
+    try StagedUpdate.check(target, version: old)
+
+    let draft = try prepare(zip, to: new)
+    do {
+      try await draft.restart(isModal: { false },
+        terminate: { preconditionFailure("Quit with a new draft") }, canQuit: { false })
+      preconditionFailure("Ignored draft")
+    } catch UpdateIssue.message(let reason) {
+      precondition(reason.contains("未能退出"))
+    }
+    precondition(!FileManager.default.fileExists(atPath: draft.folder.path))
+    print("Modal timeout, delayed sheet dismissal, draft recheck and termination veto passed")
+
     let cancelled = try prepare(data.0, to: new)
     cancelled.discard()
     try StagedUpdate.check(target, version: old)

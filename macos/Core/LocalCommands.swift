@@ -80,7 +80,7 @@ struct LocalCommands {
   }
 
   mutating func leaveStory(_ id: String) throws {
-    guard state.sync?.otherOwner(of: id, viewer: verifiedViewer) != nil,
+    guard state.connection(for: id)?.otherOwner(of: id, viewer: verifiedViewer) != nil,
       state.repos.contains(where: { $0.storyID == id }) else {
       throw Issue(L("只能退出他人共享的故事。"))
     }
@@ -113,15 +113,15 @@ struct LocalCommands {
     let lines = state.repos.filter { $0.storyID == key }
     guard let first = lines.first else { throw Issue(L("故事已变更，请重新选择")) }
     if action == .deleteSpace {
-      if let reason = state.sync?.deletionBlock(for: key, viewer: verifiedViewer) {
+      if let reason = state.connection(for: key)?.deletionBlock(for: key, viewer: verifiedViewer) {
         throw Issue(reason)
       }
-      if state.sync?.shares(key) == true && state.sharedStories.count == 1 {
+      if let info = state.connection(for: key), info.shares(key), state.stories(in: info).count == 1 {
         throw Issue(L("这是仓库中最后一个共享故事。如只想从本机移除，请先断开仓库连接。"))
       }
       removeFromList(key)
     } else if action == .renameSpace {
-      if state.sync?.canRename(key, viewer: verifiedViewer) == false {
+      if state.connection(for: key)?.canRename(key, viewer: verifiedViewer) == false {
         throw Issue(L("只有仓库所有者能修改共享故事的名称。"))
       }
       guard !state.repos.contains(where: { $0.storyID != key && $0.name == name }) else {

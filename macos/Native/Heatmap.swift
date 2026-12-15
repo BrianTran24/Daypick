@@ -24,7 +24,7 @@ struct Heatmap: View {
           .font(DaypickStyle.detail).foregroundStyle(.secondary).lineLimit(1)
       }
       GeometryReader { geo in
-        ScrollView {
+        FadingScrollView {
           VStack(alignment: .leading, spacing: 10) {
             HeatmapGrid(date: store.day, width: geo.size.width, data: data) { date in
               dayOnly = data.selectedDay != Clock.key(date)
@@ -159,7 +159,7 @@ private struct HeatmapSection: View {
         switch group.id {
         case .assignee(let id):
           if let member = group.tasks.first?.assignees.first(where: { $0.id == id }) {
-            MemberAvatar(member: member, size: 20)
+            GitHubAvatar(member: member, size: 20)
             Text(member.label)
           } else {
             Image(systemName: "person.crop.circle").font(.system(size: 17)).foregroundStyle(.secondary)

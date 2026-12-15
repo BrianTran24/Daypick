@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AppUpdatePanel: View {
   @EnvironmentObject private var store: Store
+  let onInstall: (StagedUpdate) -> Void
   @State private var token = ""
   @State private var needsAccess = false
   @State private var checkID = 0
@@ -40,7 +41,7 @@ struct AppUpdatePanel: View {
           Text(L("版本 %1$@ 已通过验证", update.to.description)).font(DaypickStyle.title)
           Text(L("Daypick 将退出、替换当前应用并重新打开。工作区和仓库设置会保留。"))
             .foregroundStyle(.secondary)
-          if store.hasTaskDraft {
+          if store.hasAnyTaskDraft {
             Text(L("还有未提交的新任务。请先关闭此窗口并处理草稿。")).foregroundStyle(.orange)
           }
         case .installing: ProgressView(L("正在重启 Daypick…"))
@@ -63,7 +64,7 @@ struct AppUpdatePanel: View {
             Button(L("下载更新")) { download(release) }.buttonStyle(.borderedProminent)
           case .ready(let update):
             Button(L("安装并重启")) { install(update) }
-              .disabled(store.hasTaskDraft || store.busy).buttonStyle(.borderedProminent)
+              .disabled(store.hasAnyTaskDraft || store.busy).buttonStyle(.borderedProminent)
           case .failed, .current:
             Button(L("重新检查")) { checkID += 1 }.keyboardShortcut(.defaultAction)
           default: EmptyView()
@@ -133,14 +134,9 @@ struct AppUpdatePanel: View {
   }
 
   @MainActor private func install(_ update: StagedUpdate) {
-    guard !store.busy, !store.hasTaskDraft, store.flushInspector() else { return }
-    do {
-      try update.launchHelper()
-      phase = .installing
-      NSApp.terminate(nil)
-    } catch {
-      update.discard()
-      phase = .failed(L("无法启动安装程序，当前应用已保留。"))
-    }
+    guard !store.busy, !store.hasAnyTaskDraft, store.flushInspector() else { return }
+    // Transfer ownership before dismissing so onDisappear only discards cancelled downloads.
+    phase = .installing
+    onInstall(update)
   }
 }

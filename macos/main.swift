@@ -43,9 +43,7 @@ import SwiftUI
           store.flushInspector()
         }
         .frame(minWidth: 840, minHeight: 520)
-        .preferredColorScheme(
-          store.theme == "system" ? nil : store.theme == "light" ? .light : .dark
-        )
+        .onChange(of: store.theme, initial: true) { _, theme in NSApp.appearance = theme == "system" ? nil : NSAppearance(named: theme == "light" ? .aqua : .darkAqua) }
         .environment(\.locale, locale)
     }
     .windowToolbarStyle(.unified(showsTitle: false))

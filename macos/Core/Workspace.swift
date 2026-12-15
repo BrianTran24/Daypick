@@ -166,17 +166,37 @@ struct Selection: Codable, Hashable { let repoId, branchId: String }
 struct SyncInfo: Codable {
   var address, head, hash: String?
   var time: Double?
-  // A new device must load the existing snapshot before it can publish its own.
+  // Older clients could save a connection before choosing its shared stories.
   var needsPull: Bool?
   var incomingHead: String?
+  // A repo-wide badge from older builds is unverified for a selective connection.
+  var incomingStoryIDs: [String]?
+  var ignoredHead: String?
   // Local-only allowlist. A legacy connection without a verified scope cannot upload.
   var storyIDs: [String]?
   // Presentation only. Starting a repository on this Mac never grants delete permission.
   var publishedHere: [String]?
-  // This Mac's exclusions. The full snapshot hash still authenticates the merge base.
+  // This Mac's exclusions. Legacy connections authenticate the whole snapshot.
   var leftStoryIDs: [String]?
   var visibleHash: String?
-  var paused: Bool { storyIDs?.isEmpty == true && leftStoryIDs?.isEmpty == false }
+  // The hash of an explicitly selected set covers only that set.
+  var selectedOnly: Bool?
+  // Only collisions with another connected repository need a local ID.
+  var localIDs: [String: String]?
+  func remoteID(_ id: String) -> String { localIDs?.first { $0.value == id }?.key ?? id }
+  var checksStories: Bool { selectedOnly == true || leftStoryIDs?.isEmpty == false }
+  var remoteStoryIDs: Set<String> { Set((storyIDs ?? []).map(remoteID)) }
+  var hasUpdate: Bool {
+    guard !paused, address != nil, incomingHead != nil, incomingHead != head else { return false }
+    guard checksStories else { return true }
+    return !remoteStoryIDs.isDisjoint(with: incomingStoryIDs ?? [])
+  }
+  var paused: Bool {
+    guard let storyIDs, storyIDs.isEmpty else { return false }
+    if selectedOnly == true { return true }
+    guard let leftStoryIDs else { return false }
+    return !leftStoryIDs.isEmpty
+  }
   var needsScope: Bool { address != nil && storyIDs == nil && needsPull != true }
   func shares(_ id: String) -> Bool { address != nil && storyIDs?.contains(id) == true }
   var repository: GitHubRepository? { address.flatMap { try? GitHubRepository($0) } }
@@ -190,7 +210,7 @@ struct SyncInfo: Codable {
     return repository
   }
   func deletionBlock(for story: String, viewer: GitHubMember?) -> String? {
-    if needsScope && head != nil { return L("请先在头像菜单确认共享范围，再删除故事。") }
+    if needsScope && head != nil { return L("请先更新旧连接，确认故事所属的仓库。") }
     guard shares(story), !isOwner(viewer) else { return nil }
     if viewer == nil { return L("只有仓库所有者能删除共享故事。请先在「协作与署名」验证 GitHub 身份。") }
     return L("只有仓库所有者能删除共享故事。")
@@ -207,10 +227,14 @@ struct SyncInfo: Codable {
     result["time"] = time
     result["needsPull"] = needsPull
     result["incomingHead"] = incomingHead
+    result["incomingStoryIDs"] = incomingStoryIDs
+    result["ignoredHead"] = ignoredHead
     result["storyIDs"] = storyIDs
     result["publishedHere"] = publishedHere
     result["leftStoryIDs"] = leftStoryIDs
     result["visibleHash"] = visibleHash
+    result["selectedOnly"] = selectedOnly
+    result["localIDs"] = localIDs
     return result
   }
 }
@@ -218,8 +242,16 @@ struct Workspace: Decodable {
   var repos: [Space], selection: Selection
   var theme: String?
   let sync: SyncInfo?
-  var sharedStories: [Story] { stories.filter { sync?.shares($0.id) == true } }
-  var sharingCurrentStory: Bool { sync?.shares(space.storyID) == true }
+  // Keep the original slot for existing installations. All other connections are local metadata.
+  var otherSyncs: [SyncInfo]? = nil
+  var connections: [SyncInfo] { ([sync].compactMap { $0 } + (otherSyncs ?? [])).filter { $0.address != nil } }
+  func connection(for story: String) -> SyncInfo? {
+    connections.first { $0.shares(story) } ?? connections.first { $0.needsScope && $0.head != nil }
+  }
+  var currentConnection: SyncInfo? { connection(for: space.storyID) ?? sync }
+  func stories(in info: SyncInfo) -> [Story] { stories.filter { info.shares($0.id) } }
+  var sharedStories: [Story] { stories.filter { connection(for: $0.id)?.shares($0.id) == true } }
+  var sharingCurrentStory: Bool { connection(for: space.storyID)?.shares(space.storyID) == true }
   var tagOptions: [TaskTag] {
     var seen = Set<String>()
     return lines.flatMap(\.branches).flatMap(\.tasks).flatMap { $0.tags ?? [] }

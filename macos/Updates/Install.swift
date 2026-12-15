@@ -83,7 +83,7 @@ struct StagedUpdate {
   func discard() { try? FileManager.default.removeItem(at: folder) }
 
   // The installed helper performs the exchange only after the host finishes saving and exits.
-  func launchHelper() throws {
+  func launchHelper() throws -> Process {
     let process = Process()
     process.executableURL = target.appendingPathComponent("Contents/Helpers/DaypickInstaller")
     process.arguments = [String(getpid()), id.uuidString, from.description, to.description]
@@ -91,6 +91,7 @@ struct StagedUpdate {
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
     try process.run()
+    return process
   }
 
   private func swap() throws {
