@@ -1,0 +1,38 @@
+// Run on the release Mac only. Never copy the signing key into the checkout or a client.
+import CryptoKit
+import Foundation
+
+let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/daypick-release")
+let file = folder.appendingPathComponent("ed25519.key")
+let fm = FileManager.default
+func fail(_ message: String) -> Never {
+  FileHandle.standardError.write(Data((message + "\n").utf8))
+  exit(1)
+}
+
+do {
+  let args = CommandLine.arguments
+  if args.count == 2 && args[1] == "init" {
+    try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    if !fm.fileExists(atPath: file.path) {
+      let bytes = Curve25519.Signing.PrivateKey().rawRepresentation
+      let descriptor = open(file.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+      guard descriptor >= 0 else { fail("无法创建发布密钥。") }
+      let output = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+      try output.write(contentsOf: bytes)
+      try output.close()
+    }
+    let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(contentsOf: file))
+    print(key.publicKey.rawRepresentation.base64EncodedString())
+  } else {
+    guard args.count == 3 else { fail("需要更新包路径和受信任的公钥。") }
+    let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(contentsOf: file))
+    guard key.publicKey.rawRepresentation.base64EncodedString() == args[2] else {
+      fail("当前密钥与 Daypick 公钥不一致，未签名。")
+    }
+    let package = URL(fileURLWithPath: args[1])
+    let signature = try key.signature(for: Data(contentsOf: package))
+    try signature.write(to: package.appendingPathExtension("sig"), options: .atomic)
+    print("已签名 " + package.lastPathComponent)
+  }
+} catch { fail("无法读取发布密钥或签名，请检查发布机的密钥和安装包。") }

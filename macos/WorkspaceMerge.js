@@ -1,4 +1,4 @@
-import { columnsFor } from "../src/columns.js";
+import { columnDefinitions } from "../src/columns.js";
 import { validate } from "../src/validate.js";
 
 // A deadline and a board position each span two properties. Never combine
@@ -172,14 +172,14 @@ export function mergeWorkspace(base, local, remote) {
     return out;
   }
 
-  function mergeName(b, l, r, field) {
+  function mergeField(b, l, r, field) {
     if (!b || !l || !r) structuralConflict();
     const key = field + "ChangedAt";
-    if (l[field] === b[field] && l[key] === b[key]) return r;
-    if (r[field] === b[field] && r[key] === b[key]) return l;
+    if (same(l[field], b[field]) && l[key] === b[key]) return r;
+    if (same(r[field], b[field]) && r[key] === b[key]) return l;
     const a = timestamp(l[key]),
       c = timestamp(r[key]);
-    if (l[field] === r[field]) return a > c ? l : r;
+    if (same(l[field], r[field])) return a > c ? l : r;
     return useLocal(l[key] !== b[key] ? a : 0, r[key] !== b[key] ? c : 0) ? l : r;
   }
 
@@ -195,14 +195,19 @@ export function mergeWorkspace(base, local, remote) {
   }
   const versions = [base, local, remote].map(validate);
   const namesByStory = index(
-    combineRows(...versions.map(stories), (b, l, r) => mergeName(b, l, r, "name")),
+    combineRows(...versions.map(stories), (b, l, r) => mergeField(b, l, r, "name")),
   );
   const repos = combineRows(...versions, (b, l, r) => {
-    const line = { ...mergeName(b, l, r, "lineName") };
+    const line = { ...mergeField(b, l, r, "lineName") };
+    const order = mergeField(b, l, r, "columnOrder");
+    if (order.columnOrder) {
+      line.columnOrder = order.columnOrder;
+      line.columnOrderChangedAt = order.columnOrderChangedAt;
+    }
     if (b.columns || l.columns || r.columns) {
-      line.columns = combineRows(...[b, l, r].map(columnsFor), (old, left, right) => {
-        const name = mergeName(old, left, right, "name");
-        const icon = mergeName(old, left, right, "icon");
+      line.columns = combineRows(...[b, l, r].map(columnDefinitions), (old, left, right) => {
+        const name = mergeField(old, left, right, "name");
+        const icon = mergeField(old, left, right, "icon");
         return {
           id: old.id, name: name.name, icon: icon.icon,
           nameChangedAt: name.nameChangedAt, iconChangedAt: icon.iconChangedAt,

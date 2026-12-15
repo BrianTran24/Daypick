@@ -23,12 +23,15 @@ struct DateButtons: View {
 
 struct Schedule: View {
   @EnvironmentObject var store: Store
+  @Environment(\.boardColumns) private var columns
   let scope: TaskScope
+  let selectedID: String?
+  let inspect: (String) -> Void
   @FocusState private var focusedCard: String?
-  var unit: Calendar.Component { [.day, .weekOfYear, .month][store.period] }
-  private func periodTitle(_ start: Date) -> String {
+  private func periodTitle(_ range: ScheduleRange) -> String {
+    let start = range.start
     let locale = Locale(identifier: "zh_CN")
-    switch unit {
+    switch range.unit {
     case .day:
       return start.formatted(.dateTime.locale(locale).year().month().day())
     case .weekOfYear:
@@ -42,12 +45,11 @@ struct Schedule: View {
     }
   }
   var body: some View {
-    let start = Clock.first(store.day, unit)
-    let first = store.period == 2 ? Clock.first(start, .weekOfYear) : start
+    let range = ScheduleRange(store.day, period: store.period)
     let groups = Dictionary(grouping: scope.tasks, by: { $0.day })
     VStack(spacing: 14) {
       TaskActionBar {
-        DateButtons(unit: unit, label: periodTitle(start), onToday: { store.period = 0 })
+        DateButtons(unit: range.unit, label: periodTitle(range), onToday: { store.period = 0 })
         Spacer(minLength: 0)
         Switcher(title: "日历视图", options: [0, 1, 2], selection: $store.period) {
           ["日", "周", "月"][$0]
@@ -56,13 +58,14 @@ struct Schedule: View {
       if store.period == 2 {
         ScrollView {
           LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 7), spacing: 5
+            columns: Array(repeating: GridItem(.flexible(), spacing: 5, alignment: .top), count: 7),
+            spacing: 5
           ) {
             ForEach(Array("一二三四五六日"), id: \.self) { d in
               Text("周" + String(d)).foregroundStyle(.secondary)
             }
-            ForEach(0..<42, id: \.self) { i in
-              let date = Clock.add(first, i)
+            ForEach(0..<range.count, id: \.self) { i in
+              let date = Clock.add(range.first, i)
               let key = Clock.key(date)
               VStack(alignment: .leading, spacing: 3) {
                 Button {
@@ -78,14 +81,15 @@ struct Schedule: View {
               }.padding(6).frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
                 .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
                 .opacity(
-                  Clock.calendar.isDate(date, equalTo: start, toGranularity: .month) ? 1 : 0.45
+                  Clock.calendar.isDate(date, equalTo: range.start, toGranularity: .month) ? 1 : 0.45
                 )
+                .contentShape(Rectangle())
                 .dropDestination(for: String.self) { ids, _ in reschedule(ids, key, nil) }
             }
           }
         }
       } else {
-        hours(first, groups)
+        hours(range, groups)
       }
     }
   }
@@ -95,24 +99,44 @@ struct Schedule: View {
     }
     return store.change("schedule", ["id": id, "day": day, "due": time ?? t.due])
   }
-  func event(_ item: Item) -> some View {
-    Button {
-      store.panel = .edit(item)
-    } label: {
+  func event(_ task: Item) -> some View {
+    let item = store.inspectorItem(task, owner: scope.owners[task.id])
+    let selected = selectedID == item.id
+    return ViewThatFits(in: .horizontal) {
       HStack(spacing: 4) {
         Text(item.time).font(.caption2)
         TagDots(tags: item.tags ?? [], limit: 1)
         Text(item.title).strikethrough(item.status == 2).lineLimit(1)
+      }.frame(minWidth: store.period == 0 ? 0 : 110, alignment: .leading)
+      VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 3) {
+          Text(item.time).font(.caption2).foregroundStyle(.secondary)
+          TagDots(tags: Array((item.tags ?? []).prefix(1)))
+        }
+        Text(item.title).strikethrough(item.status == 2).lineLimit(2)
       }
+    }
       .font(.caption).padding(4).frame(maxWidth: .infinity, alignment: .leading)
       .modifier(TaskCardSurface(
-        status: item.status, radius: 6, baseOpacity: 0.15, focused: focusedCard == item.id))
-    }.buttonStyle(.plain).focused($focusedCard, equals: item.id).focusEffectDisabled()
+        status: item.status, radius: 6, baseOpacity: 0.15,
+        focused: selected || (selectedID == nil && focusedCard == item.id)))
       .draggable(item.id)
+      .onTapGesture { inspect(item.id) }
+      .focusable().focused($focusedCard, equals: item.id).focusEffectDisabled()
+      .onKeyPress(keys: [.return, .space]) { _ in
+        inspect(item.id)
+        return .handled
+      }
+      .accessibilityElement(children: .ignore)
+      .accessibilityAddTraits(.isButton)
+      .accessibilityAction { inspect(item.id) }
+      .accessibilityLabel(item.taskLabel(columns, origin: scope.origins[item.id]))
+      .accessibilityAddTraits(selected ? .isSelected : [])
       .help([scope.origins[item.id], item.title, item.stamp].compactMap { $0 }.joined(separator: " · "))
   }
-  func hours(_ first: Date, _ groups: [String: [Item]]) -> some View {
-    let count = store.period == 1 ? 7 : 1
+  func hours(_ range: ScheduleRange, _ groups: [String: [Item]]) -> some View {
+    let first = range.first
+    let count = range.count
     return ScrollViewReader { scroll in
       ScrollView {
         LazyVStack(spacing: 3, pinnedViews: [.sectionHeaders]) {
@@ -141,6 +165,7 @@ struct Schedule: View {
                         store.focusID = UUID()
                       }
                     }
+                    .contentShape(Rectangle())
                     .dropDestination(for: String.self) { ids, pt in
                       reschedule(ids, key, h * 60 + (pt.y > 26 ? 30 : 0))
                     }

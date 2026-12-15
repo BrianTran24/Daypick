@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { run } from "../macos/Domain.js";
+import { columnsFor } from "../src/columns.js";
 import { project, blank, parallelBranch } from "../src/model.js";
 import { seal, unseal } from "../src/vault.js";
 
@@ -223,6 +224,28 @@ test("closing a branch while another device edits it keeps both versions untouch
   assert.throws(() => merge(closed, edited, [line]), /不兼容/);
   assert.throws(() => merge(edited, closed, [line]), /不兼容/);
   assert.deepEqual([closed, edited], original);
+});
+
+test("board order survives concurrent card changes, list edits, additions and competing moves", (t) => {
+  const { base, write, merge, move } = setup(t);
+  const source = write(base, 1100, "moveColumn", { id: 2, target: 0 });
+  const earlier = write(source, 1200, "moveColumn", { id: 0, target: 1 });
+  const later = write(source, 1300, "moveColumn", { id: 2, target: 1 });
+  const rename = write(earlier, 1400, "saveColumn", { id: 1, name: "制作", icon: "hammer" });
+  const add = write(rename, 1500, "saveColumn", { name: "验收", icon: "eye" });
+  const edit = write(add, 1600, "move", move(2));
+  for (const [local, remote] of [[edit, later], [later, edit]]) {
+    const result = merge(local, remote, source);
+    const lists = columnsFor(result.repos[0]);
+    assert.deepEqual(lists.map((c) => c.name), ["待处理", "制作", "已完成", "验收"]);
+    assert.equal(lists[1].icon, "hammer");
+    assert.equal(main(result.repos)[0].status, 2);
+    assert.equal(result.localWins + result.remoteWins, 1);
+    assert.equal(result.repos[0].columnOrderChangedAt, 1300);
+  }
+  const independent = merge(source, write(base, 1900, "move", move(1)));
+  assert.deepEqual(columnsFor(independent.repos[0]).map((c) => c.id), [2, 0, 1]);
+  assert.equal(main(independent.repos)[0].status, 1);
 });
 
 test("two offline boards keep independent column identities, icons, names and assignments", (t) => {

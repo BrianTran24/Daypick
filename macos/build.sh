@@ -3,22 +3,51 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export MACOSX_DEPLOYMENT_TARGET=14.0
 out=dist/macos
+architectures=("$(uname -m)")
+if [[ "${DAYPICK_UNIVERSAL:-0}" == 1 ]]; then
+  out="$out/installer"
+  architectures=(arm64 x86_64)
+fi
 app="$out/Daypick.app"
 mkdir -p "$out"
 work="$(mktemp -d "${TMPDIR:-/tmp}/daypick-build.XXXXXXXX")"
 bundle="$work/Daypick.app/Contents"
 resources="$bundle/Resources"
-mkdir -p "$bundle/MacOS" "$resources"
-node_modules/.bin/esbuild macos/Domain.js --bundle --format=iife --global-name=Domain --target=safari17 --outfile="$resources/Domain.js"
+mkdir -p "$bundle/MacOS" "$resources" "$bundle/Helpers"
+node_modules/.bin/esbuild macos/Storage.js --bundle --format=iife --global-name=Domain --target=safari17 --outfile="$resources/Domain.js"
 cp macos/Info.plist "$bundle/"
+if [[ -n "${DAYPICK_VERSION:-}" ]]; then
+  [[ "$DAYPICK_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "无效的版本号"; exit 1; }
+  plutil -replace CFBundleShortVersionString -string "$DAYPICK_VERSION" "$bundle/Info.plist"
+  plutil -replace CFBundleVersion -string "$DAYPICK_VERSION" "$bundle/Info.plist"
+fi
+build_executable() {
+  local output="$1" arch
+  shift
+  local slices=()
+  for arch in "${architectures[@]}"; do
+    local slice="$work/$(basename "$output")-$arch"
+    xcrun swiftc -swift-version 5 -O -target "$arch-apple-macos14.0" "$@" -o "$slice"
+    slices+=("$slice")
+  done
+  if [[ "${#slices[@]}" == 1 ]]; then
+    mv "${slices[0]}" "$output"
+  else
+    xcrun lipo -create "${slices[@]}" -output "$output"
+  fi
+}
+build_executable "$bundle/Helpers/DaypickInstaller" macos/Updates/Version.swift macos/Updates/Install.swift macos/Installer/main.swift
+codesign --force --sign - "$bundle/Helpers/DaypickInstaller"
 icons="$work/Daypick.iconset"
 mkdir -p "$icons"
 xcrun swift macos/Icon.swift "$icons"
 iconutil -c icns "$icons" -o "$resources/Daypick.icns"
-xcrun swiftc -parse-as-library -swift-version 5 -O -target "$(uname -m)-apple-macos14.0" macos/main.swift macos/Git.swift macos/Native/*.swift -o "$bundle/MacOS/Daypick"
+build_executable "$bundle/MacOS/Daypick" -parse-as-library macos/main.swift macos/Updates/*.swift macos/Core/*.swift macos/WorkspaceStorage.swift macos/Git.swift macos/Native/*.swift
 codesign --force --sign - "$work/Daypick.app"
 codesign --verify --strict "$work/Daypick.app"
 if [[ -e "$app" ]]; then mv "$app" "$work/previous.app"; fi
 mv "$work/Daypick.app" "$app"
-ditto -c -k --keepParent "$app" "$out/Daypick-macOS.zip"
+ditto -c -k --keepParent "$app" "$work/Daypick-macOS.zip"
+if [[ -e "$out/Daypick-macOS.zip.sig" ]]; then mv "$out/Daypick-macOS.zip.sig" "$work/previous.sig"; fi
+mv "$work/Daypick-macOS.zip" "$out/"
 echo "Built $app"

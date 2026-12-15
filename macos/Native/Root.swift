@@ -15,10 +15,10 @@ enum DaypickStyle {
 struct Root: View {
   @EnvironmentObject var store: Store
   @Environment(\.colorScheme) var scheme
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @AppStorage("showSidebar") private var showSidebar = true
   @AppStorage("showBoardDetails") private var showDetails = false
   @State private var inspectedID: String?
+  @State private var heatDayOnly = false
   @State private var snapshot: TaskSnapshot?
   @State private var disconnecting = false
   var body: some View {
@@ -38,11 +38,12 @@ struct Root: View {
             case .close(let repo, let branch, let deleting):
               ClosePanel(repo: repo, branch: branch, deleting: deleting)
             case .merge: MergePanel()
-            case .edit(let task): TaskEditor(item: task)
             case .archive(let a): ArchivePanel(archive: a)
             case .sync(let action): SyncPanel(action: action)
             case .backup: SyncPanel(local: true)
             case .collaboration: CollaborationPanel()
+            case .collaborators: CollaboratorsPanel()
+            case .appUpdate: AppUpdatePanel()
             }
           }.font(DaypickStyle.body).padding(24).frame(width: 480).interactiveDismissDisabled()
             .alert("未能完成", isPresented: problem) {
@@ -90,23 +91,20 @@ struct Root: View {
   }
   private func workspace(_ w: Workspace, width: CGFloat) -> some View {
     let scope = w.taskScope
-    let item = scope.inspectorItem(inspectedID, page: store.page, filter: store.filter)
+    let heatmap = store.page == .heat ? HeatmapTasks(
+      scope.tasks, yearOf: store.day, filter: store.filter,
+      selectedDay: heatDayOnly ? Clock.key(store.day) : nil) : nil
+    let item = scope.inspectorItem(
+      inspectedID, page: store.page, filter: store.filter, day: store.day, period: store.period,
+      heatmap: heatmap)
     let right = store.page.supportsInspector && showDetails
-    let panelWidth: CGFloat = 244
-    let panelSpace = panelWidth + 12
-    // Keep enough room for all three columns without changing the saved left sidebar preference.
-    let compact = right && width < 2 * panelSpace + 560
+    // Keep two full lists visible without changing the saved left sidebar preference.
+    let compact = right && width < 2 * WorkspacePanel.space + 560
     let left = showSidebar && !compact
-    let motion = reduceMotion ? nil : Animation.smooth(duration: 0.32)
     return HStack(spacing: 0) {
       Sidebar(workspace: w)
-        .frame(width: panelWidth)
-        .modifier(WorkspaceSurface())
-        .padding(.trailing, 12)
-        .frame(width: left ? panelSpace : 0, alignment: .trailing)
-        .opacity(left ? 1 : 0).disabled(!left)
-        .allowsHitTesting(left).accessibilityHidden(!left)
-      content(w, scope: scope, item: item, compact: compact)
+        .modifier(WorkspacePanel(shown: left, edge: .trailing))
+      content(w, scope: scope, item: item, compact: compact, heatmap: heatmap)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .modifier(WorkspaceSurface())
       BoardInspector(
@@ -119,48 +117,43 @@ struct Root: View {
           inspectedID = task.id
         }
       }
-        .frame(width: panelWidth)
-        .modifier(WorkspaceSurface())
-        .padding(.leading, 12)
-        .frame(width: right ? panelSpace : 0, alignment: .leading)
-        .opacity(right ? 1 : 0).disabled(!right)
-        .allowsHitTesting(right).accessibilityHidden(!right)
+        .modifier(WorkspacePanel(shown: right, edge: .leading))
     }
-    .animation(motion, value: left)
-    .animation(motion, value: right)
     .onChange(of: w.selection) { snapshot = nil }
-    .onChange(of: store.page) { snapshot = nil }
+    .onChange(of: store.page) {
+      snapshot = nil
+      heatDayOnly = false
+    }
   }
 
-  private func content(_ w: Workspace, scope: TaskScope, item: Item?, compact: Bool) -> some View {
+  private func inspect(_ id: String) {
+    guard store.flushInspector() else { return }
+    inspectedID = id
+    showDetails = true
+  }
+
+  private func content(
+    _ w: Workspace, scope: TaskScope, item: Item?, compact: Bool, heatmap: HeatmapTasks?
+  ) -> some View {
     let left = showSidebar && !compact
+    let selectedID = showDetails ? item?.id : nil
     return VStack(spacing: 16) {
       switch store.page {
       case .board:
-        HStack(spacing: 7) {
-          Image(systemName: "square.stack").foregroundStyle(.secondary)
-          Text(w.space.lineTitle).fontWeight(.medium)
-          if w.branch.id != "main" {
-            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
-            Image(systemName: "arrow.triangle.branch").foregroundStyle(.secondary)
-            Text(w.branch.name).fontWeight(.medium)
-          }
-        }
-        .lineLimit(1).truncationMode(.middle)
-        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
         Board(scope: scope, selection: Binding(get: { item?.id }, set: { inspectedID = $0 }),
-          showDetails: $showDetails)
+          showDetails: $showDetails, line: w.space.lineTitle, branch: w.branch.id == "main" ? nil : w.branch.name)
           .id(w.space.id)
-      case .calendar: Schedule(scope: scope)
+      case .calendar:
+        Schedule(scope: scope, selectedID: selectedID, inspect: inspect)
       case .graph:
         BranchGraph(
           space: w.space, selectedID: showDetails ? (snapshot?.task.id ?? item?.id) : nil,
-          snapshot: $snapshot
-        ) { id in
-          inspectedID = id
-          showDetails = true
+          snapshot: $snapshot, inspect: inspect)
+      case .heat:
+        if let heatmap {
+          Heatmap(scope: scope, data: heatmap, selectedID: selectedID, inspect: inspect,
+            dayOnly: $heatDayOnly)
         }
-      case .heat: Heatmap(scope: scope)
       }
     }
     .onKeyPress("n") {
@@ -170,7 +163,7 @@ struct Root: View {
       store.focusID = UUID()
       return .handled
     }
-    .padding(.horizontal, 26).padding(.top, 18).padding(.bottom, 16)
+    .padding(.horizontal, store.page == .board ? 16 : 26).padding(.top, 18).padding(.bottom, 16)
     .toolbarBackground(.hidden, for: .windowToolbar)
     .toolbar {
       FlatToolbarItem(placement: .navigation) {
@@ -221,8 +214,13 @@ struct Root: View {
           } else {
             Button("连接 GitHub 仓库…", systemImage: "link") { store.panel = .sync() }
           }
-          Button("协作与署名…", systemImage: "person.2") { store.panel = .collaboration }
+          Button("协作者管理…", systemImage: "person.2") { store.panel = .collaborators }
+          Button("协作与署名…", systemImage: "person.text.rectangle") { store.panel = .collaboration }
           Button("本地备份…", systemImage: "externaldrive") { store.panel = .backup }
+          if Bundle.main.bundleIdentifier == "app.daypick.desktop" {
+            Button(store.appUpdateTitle, systemImage: "arrow.down.app") { store.panel = .appUpdate }
+              .disabled(store.busy)
+          }
           Divider()
           if w.branch.id != "main" {
             Section(w.branch.name) {
@@ -340,6 +338,43 @@ struct ToolbarTarget: ViewModifier {
       .contentShape(Rectangle())
       .background(.primary.opacity(hovered ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 7))
       .onHover { hovered = $0 }
+  }
+}
+
+// Animate the space occupied by each pane. The centre gets the remaining
+// width on every frame, even when the inspector swaps in a new task view.
+private struct WorkspacePanel: ViewModifier {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  static let space: CGFloat = 256
+  let shown: Bool
+  let edge: HorizontalEdge
+
+  func body(content: Content) -> some View {
+    let motion = reduceMotion ? nil : Animation.smooth(duration: 0.32)
+    content
+      .frame(width: Self.space - 12)
+      .modifier(WorkspaceSurface())
+      .padding(edge == .leading ? .leading : .trailing, 12)
+      .animation(nil, value: shown)
+      .modifier(Reveal(progress: shown ? 1 : 0, edge: edge))
+      .animation(motion, value: shown)
+      .disabled(!shown).allowsHitTesting(shown).accessibilityHidden(!shown)
+  }
+
+  private struct Reveal: ViewModifier, Animatable {
+    var progress: CGFloat
+    let edge: HorizontalEdge
+    var animatableData: CGFloat {
+      get { progress }
+      set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+      content.frame(width: WorkspacePanel.space * progress,
+        alignment: edge == .leading ? .leading : .trailing)
+        .clipped()
+        .opacity(progress)
+    }
   }
 }
 

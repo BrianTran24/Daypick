@@ -12,7 +12,7 @@ import {
   integrate,
   storyEventTitle,
 } from "../src/model.js";
-import { includeColumns, saveColumn } from "../src/columns.js";
+import { includeColumns, moveColumn, saveColumn } from "../src/columns.js";
 import { nextBranchSlot } from "../src/branchColors.js";
 import { branchView, lineView, taskScope } from "../src/branchView.js";
 import { creationError, parseEntry } from "../src/entry.js";
@@ -155,6 +155,9 @@ export function run(json, request) {
     }
     case "saveColumn":
       update(saveColumn(r, p));
+      break;
+    case "moveColumn":
+      update(moveColumn(r, p));
       break;
     case "new": {
       // Resolve both IDs before writing. A moved/closed branch must never fall

@@ -16,7 +16,7 @@ extension Color {
 }
 
 extension Item {
-  fileprivate func taskLabel(_ columns: [BoardColumn], origin: String? = nil) -> String {
+  func taskLabel(_ columns: [BoardColumn], origin: String? = nil) -> String {
     let tagNames = tags?.map(\.name).joined(separator: "、") ?? ""
     return [
       title, columns.column(status).name, origin ?? "", assignees.isEmpty ? "" : "负责人 " + assignees.labels,
@@ -26,28 +26,8 @@ extension Item {
   }
 }
 
-struct BranchLine: Decodable, Identifiable {
-  let id, name: String
-  let merged, completed: Bool
-  let forkKey: String?
-  let index, colorSlot: Int
-  let slots: [String: [Item]]
+extension BranchLine {
   var color: Color { completed ? .gray : .branch(colorSlot) }
-  var rejoinsMain: Bool { completed || merged }
-}
-struct GraphData: Decodable {
-  var dates = [String]()
-  var rows = [BranchLine]()
-}
-private struct BranchDetail: Decodable {
-  let timeline: GraphData
-  let events: [LogEntry]
-}
-struct LogEntry: Decodable, Identifiable {
-  let id, title, branch, kind: String
-  let source: String?
-  let task: Item?
-  let author: ChangeAuthor?
 }
 
 // A completed lane has a final task snapshot even when the last event is missing.
@@ -63,61 +43,28 @@ private struct PlotBounds: PreferenceKey {
   }
 }
 
-private struct GraphNode: Identifiable {
-  let item: Item
-  let line: String
-  let column: Int
-  var id: String { line + "/" + item.id }
-  func x(_ cell: CGFloat, inset: CGFloat) -> CGFloat {
-    inset + (CGFloat(column) + 0.5) * cell
-  }
-}
+// A positioned marker has a layout frame as wide as the plot. Reveal its
+// actual centre in the native scroll view without moving the vertical offset.
+private struct GraphViewport: NSViewRepresentable {
+  let width: CGFloat
+  let selectedX: CGFloat?
 
-private struct GraphLayout {
-  struct Band: Identifiable {
-    let id: String
-    let span: Int
-  }
-  let rows: [BranchLine]
-  var count = 0
-  var starts = [String: Int]()
-  var bands = [Band]()
-  var nodes = [String: [GraphNode]]()
-  var statusCounts = [Int: Int]()
-  var hasTimeLabels: Bool { bands.contains { Double($0.id) != nil } }
-  var hasEarlyFork: Bool {
-    rows.contains { row in
-      row.index != 0 && (row.forkKey.flatMap { starts[$0] } == 0 ||
-        (row.completed && row.forkKey == nil))
-    }
+  final class Probe: NSView {
+    var previousWidth: CGFloat = 0
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
   }
 
-  var hasLateReturn: Bool {
-    rows.contains { row in
-      guard row.rejoinsMain else { return false }
-      let fork = row.forkKey.flatMap { starts[$0] } ?? 0
-      return max(fork, nodes[row.id]?.last?.column ?? 0) >= count - 1
-    }
-  }
+  func makeNSView(context: Context) -> Probe { Probe() }
 
-  init(_ data: GraphData = GraphData()) {
-    rows = data.rows
-    // Simultaneous and undated tasks share a time label, never a position on their lane.
-    // A deleted first task still reserves a column for its branch's fork.
-    for key in data.dates {
-      let span = max(1, data.rows.compactMap { $0.slots[key]?.count }.max() ?? 0)
-      starts[key] = count
-      bands.append(Band(id: key, span: span))
-      for row in data.rows {
-        guard let tasks = row.slots[key] else { continue }
-        for (offset, item) in tasks.enumerated() {
-          statusCounts[item.status, default: 0] += 1
-          nodes[row.id, default: []].append(
-            GraphNode(item: item, line: row.id, column: count + offset))
-        }
-      }
-      count += span
-    }
+  func updateNSView(_ view: Probe, context: Context) {
+    defer { view.previousWidth = width }
+    guard width < view.previousWidth, let x = selectedX, let scroll = view.enclosingScrollView else { return }
+    let clip = scroll.contentView
+    var rect = clip.bounds
+    guard x < rect.minX + view.previousWidth, x + 32 > rect.minX + width else { return }
+    rect.origin.x = x + 32 - width
+    clip.scroll(to: clip.constrainBoundsRect(rect).origin)
+    scroll.reflectScrolledClipView(clip)
   }
 }
 
@@ -138,7 +85,7 @@ struct BranchGraph: View {
     VStack(spacing: 16) {
       TaskActionBar {
         Switcher(title: "主支线图", options: [false, true], selection: $log) {
-          $0 ? "变更记录" : "创建时间"
+          $0 ? "变更记录" : "时间线"
         }
         Spacer(minLength: 0)
       }
@@ -155,7 +102,7 @@ struct BranchGraph: View {
     }
     .onChange(of: log) { snapshot = nil }
     .onReceive(store.$workspace) { workspace in
-      if let workspace { load(overview: workspace.selection.branchId == "main") }
+      if let workspace { load(workspace) }
     }
   }
   private var legend: some View {
@@ -209,13 +156,11 @@ struct BranchGraph: View {
     .help(!row.completed && row.index != 0 && row.forkKey == nil ? "\(row.name) · 等待首个任务" : row.name)
   }
 
-  func load(overview: Bool) {
-    do {
-      let detail = try store.read(overview ? "lineDetail" : "branchDetail", as: BranchDetail.self)
-      layout = GraphLayout(detail.timeline)
-      hovered = nil
-      events = detail.events
-    } catch { store.error = error.localizedDescription }
+  func load(_ workspace: Workspace) {
+    let detail = workspace.detail(overview: workspace.selection.branchId == "main")
+    layout = GraphLayout(detail.timeline)
+    hovered = nil
+    events = detail.events
   }
   var history: some View {
     ScrollView {
@@ -261,26 +206,31 @@ struct BranchGraph: View {
   }
   private var timeline: some View {
     GeometryReader { proxy in
-      let header: CGFloat = layout.hasTimeLabels ? 50 : 0
+      // Keep the axis and canvas on the same layout while changing branches.
+      let layout = self.layout
+      let header: CGFloat = layout.dates.isEmpty ? 0 : 36
       let viewport = CGSize(width: proxy.size.width, height: max(0, proxy.size.height - header))
-      // Only reserve turning space when a fork or merge would touch the edge.
-      let inset: CGFloat = layout.hasEarlyFork ? 58 : 8
-      let tail: CGFloat = layout.hasLateReturn ? 84 : 8
-      let cell = min(148, max(76, (viewport.width - inset - tail) / CGFloat(max(1, layout.count))))
-      let lane = min(150, max(96, viewport.height / CGFloat(max(1, layout.rows.count))))
-      let width = max(viewport.width, inset + CGFloat(layout.count) * cell + tail)
-      let height = CGFloat(layout.rows.count) * lane
+      let spacing = GraphSpacing(viewport: viewport, layout: layout)
+      let height = CGFloat(layout.rows.count) * spacing.lane
+      let selected = selectedID.flatMap { id in
+        layout.nodes.values.joined().first {
+          $0.item.id == id && (snapshot == nil || snapshot?.branch == $0.line)
+        }
+      }
       ScrollView([.horizontal, .vertical]) {
         ZStack(alignment: .topLeading) {
-          lines(cell: cell, lane: lane, inset: inset)
+          lines(layout, spacing: spacing)
           ForEach(Array(layout.rows.enumerated()), id: \.element.id) { i, row in
             ForEach(layout.nodes[row.id] ?? []) { node in
-              marker(node, on: row, cell: cell)
-                .position(x: node.x(cell, inset: inset), y: (CGFloat(i) + 0.5) * lane + 10)
+              marker(node, on: row)
+                .position(x: spacing.x(node), y: spacing.y(i))
             }
           }
         }
-        .frame(width: width, height: height)
+        .frame(width: spacing.width, height: height)
+        .background {
+          GraphViewport(width: viewport.width, selectedX: selected.map(spacing.x))
+        }
         .anchorPreference(key: PlotBounds.self, value: .bounds) { $0 }
         .frame(minHeight: viewport.height)
       }
@@ -290,18 +240,21 @@ struct BranchGraph: View {
           if let bounds {
             let plot = geo[bounds]
             if header > 0 {
-              timeAxis(cell: cell)
-                .offset(x: plot.minX + inset)
-                .frame(width: viewport.width, height: header, alignment: .leading)
+              timeAxis(layout, spacing: spacing, offset: plot.minX, width: geo.size.width)
+                .frame(width: geo.size.width, height: header, alignment: .topLeading)
                 .clipped()
             }
-            if let hovered, hovered.item.id != selectedID, store.panel == nil,
+            if let hovered, store.panel == nil, spacing.centers.indices.contains(hovered.column),
               let i = layout.rows.firstIndex(where: { $0.id == hovered.line })
             {
-              let x = plot.minX + hovered.x(cell, inset: inset)
-              let y = plot.minY + (CGFloat(i) + 0.5) * lane
+              let x = plot.minX + spacing.x(hovered)
+              let y = plot.minY + spacing.y(i)
               if x >= 0 && x <= geo.size.width && y >= header && y <= geo.size.height {
-                preview(hovered.item, origin: layout.rows[i].name, x: x, y: y, size: geo.size)
+                let owner = Selection(repoId: space.id, branchId: hovered.line)
+                let item = store.inspectorItem(hovered.item, owner: owner)
+                preview(item, origin: layout.rows[i].name, x: x, y: y, size: geo.size)
+                  .id(hovered.id)
+                  .transition(.opacity.combined(with: .scale(scale: 0.97)))
               }
             }
           }
@@ -311,43 +264,43 @@ struct BranchGraph: View {
     .onDisappear { hovered = nil }
   }
 
-  private func timeAxis(cell: CGFloat) -> some View {
-    HStack(spacing: 0) {
-      ForEach(layout.bands) { band in
-        VStack(spacing: 6) {
-          // Undated legacy tasks keep their positions without a fabricated date.
-          Color.clear.frame(height: 28).overlay {
-            if let ms = Double(band.id) {
-              timeLabel(Date(timeIntervalSince1970: ms / 1000))
-            }
-          }
-          HStack(spacing: 0) {
-            ForEach(0..<band.span, id: \.self) { _ in
-              Capsule().fill(.tertiary).frame(width: 2, height: 6).frame(width: cell)
-            }
-          }.background {
-            Capsule().fill(Color.primary.opacity(0.08)).frame(height: 1).padding(.horizontal, 8)
-          }
-        }.frame(width: CGFloat(band.span) * cell)
+  private func timeAxis(_ layout: GraphLayout, spacing: GraphSpacing, offset: CGFloat, width: CGFloat)
+    -> some View
+  {
+    let ticks = spacing.dayTicks(layout, offset: offset, width: width)
+    let undated = spacing.undatedTicks(layout, offset: offset, width: width)
+    return ZStack(alignment: .topLeading) {
+      Rectangle().fill(Color.primary.opacity(0.18)).frame(height: 1).offset(y: 7)
+      if let first = undated.first, let last = undated.last {
+        let end = min(width, (ticks.first?.x ?? (width + 38)) - 38)
+        if end >= 80 {
+          Text("未记录创建时间").font(DaypickStyle.detail)
+            .foregroundStyle(Color.primary.opacity(0.58)).fixedSize()
+            .position(x: min(max(40, (first + last) / 2), end - 40), y: 24)
+        }
+        ForEach(undated, id: \.self) { x in
+          Circle().fill(Color.primary.opacity(0.32)).frame(width: 4, height: 4)
+            .position(x: x, y: 7.5)
+        }
       }
-    }.fixedSize()
-  }
-
-  private func timeLabel(_ date: Date) -> some View {
-    VStack(spacing: 2) {
-      Text(
-        Clock.key(date) == Clock.today
-          ? "今天" : date.formatted(.dateTime.locale(Locale(identifier: "zh_CN")).month().day())
-      )
-      .fontWeight(.medium)
-      Text(date.formatted(.dateTime.locale(Locale(identifier: "zh_CN")).hour().minute().second()))
-        .monospacedDigit().font(.caption2)
+      ForEach(ticks) { tick in
+        let tickColor: Color = tick.today ? .orange : (scheme == .dark ? .white : .black)
+        if let day = tick.day {
+          Text(day).font(DaypickStyle.body.weight(.medium).monospacedDigit())
+            .foregroundStyle(tickColor.opacity(tick.today ? 1 : 0.78))
+            .frame(width: 78).lineLimit(1).minimumScaleFactor(0.88)
+            .position(x: min(max(tick.x, day.count > 5 ? 39 : 18), width - (day.count > 5 ? 39 : 18)), y: 24)
+        }
+        RoundedRectangle(cornerRadius: 1).fill(tickColor.opacity(tick.day == nil ? 0.36 : 0.65))
+          .frame(width: tick.day == nil ? 1 : 2, height: tick.day == nil ? 5 : 10)
+          .frame(width: 36, height: 14).contentShape(Rectangle())
+          .help(tick.date.formatted(date: .complete, time: .omitted))
+          .position(x: tick.x, y: 7.5)
+      }
     }
-    .font(.caption).foregroundStyle(Color.primary.opacity(0.65)).lineLimit(1)
-    .help(date.formatted(date: .complete, time: .standard))
   }
 
-  private func marker(_ node: GraphNode, on row: BranchLine, cell: CGFloat) -> some View {
+  private func marker(_ node: GraphNode, on row: BranchLine) -> some View {
     let owner = Selection(repoId: space.id, branchId: row.id)
     let item = store.inspectorItem(node.item, owner: owner)
     let selected = selectedID == item.id && (snapshot == nil || snapshot?.branch == row.id)
@@ -363,22 +316,17 @@ struct BranchGraph: View {
       }
       inspect(item.id)
     } label: {
-      VStack(spacing: 5) {
-        ZStack {
-          RoundedRectangle(cornerRadius: 7)
-            .fill(scheme == .dark ? Color(white: 0.15) : Color.white)
-            .frame(width: 22, height: 22)
-          Circle().fill(tint.opacity(active ? 0.23 : 0)).frame(width: 30, height: 30)
-          TaskStatusIcon(status: item.status, size: 18)
-            .grayscale(row.completed ? 1 : 0)
-            .scaleEffect(active ? 1.14 : 1)
-        }
-        Text(item.title).font(DaypickStyle.detail.weight(.medium))
-          .foregroundStyle(Color.primary.opacity(active ? 1 : (row.completed ? 0.58 : 0.78)))
-          .lineLimit(1).frame(height: 15)
+      ZStack {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .fill(tint.opacity(active ? 0.18 : 0)).frame(width: 34, height: 34)
+        TaskStatusIcon(status: item.status, size: 20)
+          .grayscale(row.completed ? 1 : 0)
+          .padding(2)
+          .background(scheme == .dark ? Color(white: 0.15) : Color.white,
+            in: .rect(cornerRadius: 8, style: .continuous))
+          .scaleEffect(active ? 1.12 : 1)
       }
-      .frame(width: cell - 12, height: 54)
-      .background(tint.opacity(selected ? 0.12 : 0), in: .rect(cornerRadius: 12))
+      .frame(width: 36, height: 36)
       .contentShape(Rectangle())
       .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: active)
     }
@@ -386,10 +334,9 @@ struct BranchGraph: View {
     .accessibilityLabel(item.taskLabel(columns, origin: row.name) + (row.completed ? "，支线已完成，只读" : ""))
     .accessibilityAddTraits(selected ? .isSelected : [])
     .onHover { inside in
-      if inside {
-        if hovered?.id != node.id { hovered = node }
-      } else if hovered?.id == node.id {
-        hovered = nil
+      guard inside || hovered?.id == node.id else { return }
+      withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) {
+        hovered = inside ? node : nil
       }
     }
   }
@@ -407,39 +354,33 @@ struct BranchGraph: View {
         }
         .alignmentGuide(.top) { d in
           let above = y - d.height - 21
-          let top = above >= 8 ? above : min(y + 42, size.height - d.height - 8)
+          let top = above >= 8 ? above : min(y + 21, size.height - d.height - 8)
           return -max(8, top)
         }
     }.allowsHitTesting(false).accessibilityHidden(true)
   }
 
-  private func lines(cell: CGFloat, lane: CGFloat, inset: CGFloat) -> some View {
+  private func lines(_ layout: GraphLayout, spacing: GraphSpacing) -> some View {
     Canvas { ctx, size in
-      let base = (CGFloat(layout.rows.firstIndex { $0.index == 0 } ?? 0) + 0.5) * lane
+      let base = spacing.y(layout.main)
       let end = size.width - 6
-      let shoulder = cell / 2 - 15
       for (i, row) in layout.rows.enumerated() {
-        let y = (CGFloat(i) + 0.5) * lane
+        let y = spacing.y(i)
         var path = Path()
         var endpoint = CGPoint(x: end, y: y)
         // Track zero is the spine, including a branch viewed on its own.
         if row.index == 0 {
           path.move(to: CGPoint(x: 6, y: y))
         } else {
-          let fork = row.forkKey.flatMap { layout.starts[$0] }
-          // An empty completed branch still has a lifecycle, but no creation date.
-          guard fork != nil || row.completed else { continue }
-          let col = fork ?? 0
-          let x = inset + CGFloat(col) * cell
-          path.move(to: CGPoint(x: col == 0 ? 6 : x - shoulder, y: base))
-          path.connectLane(to: CGPoint(x: x + shoulder, y: y))
-          if row.rejoinsMain {
-            // Anchor the return to the last task, so newer work on the main
-            // line doesn't extend a completed branch to the edge of the plot.
-            let last = max(col, layout.nodes[row.id]?.last?.column ?? col)
-            let after = inset + CGFloat(last + 1) * cell
-            path.addLine(to: CGPoint(x: after - 6, y: y))
-            endpoint = CGPoint(x: min(after + cell, end - 16), y: base)
+          guard let turn = spacing.path(row: i, layout: layout) else { continue }
+          path.move(to: CGPoint(x: turn.origin, y: base))
+          path.connectLane(to: CGPoint(x: turn.join, y: y))
+          if let first = layout.nodes[row.id]?.first, spacing.x(first) < turn.join {
+            path.addLine(to: CGPoint(x: spacing.x(first), y: y))
+          }
+          if let after = turn.returnStart, let finish = turn.returnEnd {
+            path.addLine(to: CGPoint(x: after, y: y))
+            endpoint = CGPoint(x: finish, y: base)
             path.connectLane(to: endpoint)
           }
         }
@@ -459,136 +400,9 @@ private extension Path {
   // Horizontal tangents at both ends keep forks and merges smooth at every zoom.
   mutating func connectLane(to point: CGPoint) {
     guard let start = currentPoint else { return }
-    let dx = (point.x - start.x) * 0.60
+    let dx = (point.x - start.x) * 0.42
     addCurve(
       to: point, control1: CGPoint(x: start.x + dx, y: start.y),
       control2: CGPoint(x: point.x - dx, y: point.y))
-  }
-}
-
-struct Heatmap: View {
-  @Environment(\.boardColumns) private var columns
-  @EnvironmentObject var store: Store
-  let scope: TaskScope
-  @FocusState private var focusedCard: String?
-  @State var undated = false
-  var body: some View {
-    let start = Clock.first(store.day, .year)
-    let first = Clock.first(start, .weekOfYear)
-    let count =
-      Clock.calendar.dateComponents([.day], from: first, to: Clock.add(start, 1, .year)).day ?? 365
-    let items = scope.tasks.filter { store.filter == -1 || store.filter == $0.priority }
-    let groups = Dictionary(grouping: items, by: { $0.day })
-    let year = String(Clock.key(start).prefix(4))
-    let selected = undated ? "" : Clock.key(store.day)
-    ScrollView {
-      VStack(alignment: .leading, spacing: 18) {
-        GeometryReader { geo in
-          let cols = (count + 6) / 7
-          let step = min(22, (geo.size.width - 38) / CGFloat(cols))
-          HStack(spacing: 0) {
-            VStack(spacing: 0) {
-              ForEach(0..<8, id: \.self) { i in
-                Text(["", "一", "", "三", "", "五", "", "日"][i]).font(.caption).frame(height: step)
-              }
-            }
-            .frame(width: 32).foregroundStyle(.secondary)
-            ForEach(0..<cols, id: \.self) { col in
-              VStack(spacing: 0) {
-                let monday = Clock.add(first, col * 7)
-                let firstMonth =
-                  col == 0
-                  || (Clock.calendar.component(.month, from: monday) > 1
-                    && Clock.calendar.component(.day, from: monday) <= 7
-                    && Clock.key(monday) >= Clock.key(start))
-                Text(
-                  firstMonth
-                    ? (col == 0 ? "1" : String(Clock.calendar.component(.month, from: monday))) : ""
-                ).font(.caption2).foregroundStyle(.secondary).frame(height: step)
-                ForEach(0..<7, id: \.self) { row in
-                  let date = Clock.add(monday, row)
-                  let key = Clock.key(date)
-                  let n = groups[key]?.count ?? 0
-                  if !key.hasPrefix(year) {
-                    Color.clear.frame(width: step, height: step)
-                  } else {
-                    Button {
-                      store.day = date
-                      undated = false
-                    } label: {
-                      RoundedRectangle(cornerRadius: 3).fill(
-                        n == 0
-                          ? Color.primary.opacity(0.06)
-                          : Color.accentColor.opacity(min(1, Double(n) * 0.24 + 0.12))
-                      )
-                      .overlay {
-                        if key == selected {
-                          RoundedRectangle(cornerRadius: 3).stroke(.primary, lineWidth: 1.5)
-                        }
-                      }.padding(1.5).frame(width: step, height: step)
-                    }.buttonStyle(.plain).help("\(key) · \(n) 项任务").accessibilityLabel(
-                      "\(key) · \(n) 项任务")
-                  }
-                }
-              }
-            }
-          }
-        }.frame(height: 180)
-        HStack {
-          Button("无截止时间 · \(groups[""]?.count ?? 0)") { undated.toggle() }.buttonStyle(.link)
-          Spacer()
-          Text("少").foregroundStyle(.secondary)
-          ForEach(1...4, id: \.self) { i in
-            RoundedRectangle(cornerRadius: 3).fill(.tint.opacity(Double(i) * 0.24)).frame(
-              width: 12, height: 12)
-          }
-          Text("多").foregroundStyle(.secondary)
-        }
-        HStack {
-          Text(undated ? "无截止时间" : selected).font(DaypickStyle.heading)
-          Spacer()
-          if !undated {
-            Button {
-              store.period = 0
-              store.page = .calendar
-            } label: {
-              Image(systemName: "calendar")
-            }.help("在日历查看")
-          }
-        }
-        let list = groups[selected] ?? []
-        if list.isEmpty { Text("没有任务").foregroundStyle(.secondary) }
-        ForEach(list.sorted { $0.due < $1.due }) { item in
-          Button {
-            store.panel = .edit(item)
-          } label: {
-            HStack {
-              TaskStatusIcon(status: item.status)
-              Text(item.title)
-              if let origin = scope.origins[item.id] {
-                Label(origin, systemImage: "arrow.triangle.branch")
-                  .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-              }
-              Spacer()
-              TagDots(tags: item.tags ?? [])
-              if !undated { Text(item.time) }
-              PriorityLabel(priority: item.priority).foregroundStyle(.secondary)
-            }
-            .padding(13)
-            .modifier(TaskCardSurface(
-              status: item.status, radius: 12, baseOpacity: 0.10, focused: focusedCard == item.id))
-          }.buttonStyle(.plain).focused($focusedCard, equals: item.id).focusEffectDisabled()
-            .accessibilityLabel(item.taskLabel(columns, origin: scope.origins[item.id]))
-        }
-      }
-    }
-    .safeAreaInset(edge: .top, spacing: 16) {
-      TaskActionBar {
-        DateButtons(unit: .year, label: year + " 年", onNavigate: { undated = false })
-        Spacer(minLength: 0)
-        Text("全年 \(items.filter{$0.day.hasPrefix(year)}.count) 项到期")
-          .font(DaypickStyle.detail).foregroundStyle(.secondary).lineLimit(1)
-      }
-    }
   }
 }

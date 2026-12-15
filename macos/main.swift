@@ -9,6 +9,8 @@ import SwiftUI
     @StateObject private var store = Store()
     private let title = "Daypick"
   #endif
+  // Silent checks read public version tags only. An SSH check is always user initiated.
+  @AppStorage("lastAppTagCheck") private var lastAppTagCheck = 0.0
   @Environment(\.scenePhase) private var scenePhase
   var body: some Scene {
     Window(title, id: "workspace") {
@@ -20,6 +22,18 @@ import SwiftUI
         #endif
       }.environmentObject(store)
         .onAppear { store.monitorRepository() }
+        #if !DAYPICK_LIVE
+        .task(id: scenePhase) {
+          guard scenePhase == .active, Date().timeIntervalSince1970 - lastAppTagCheck >= 86400,
+            let current = AppVersion.installed else { return }
+          lastAppTagCheck = Date().timeIntervalSince1970
+          guard let result = try? await GitHubUpdate().latest(allowSSH: false),
+            !Task.isCancelled, store.panel?.id != "appUpdate" else { return }
+          if let tag = result.tag, let version = AppVersion(tag), version > current {
+            store.availableAppTag = tag
+          }
+        }
+        #endif
         .onChange(of: scenePhase) { _, phase in
           if phase == .active { store.monitorRepository() }
           else { store.flushInspector() }
@@ -36,6 +50,12 @@ import SwiftUI
     .windowToolbarStyle(.unified(showsTitle: false))
     .defaultSize(width: 1180, height: 760)
     .commands {
+      #if !DAYPICK_LIVE
+      CommandGroup(after: .appInfo) {
+        Button(store.appUpdateTitle) { store.panel = .appUpdate }
+          .disabled(!store.editable || store.busy)
+      }
+      #endif
       CommandGroup(replacing: .newItem) {
         Button("添加卡片") { store.focusID = UUID() }.keyboardShortcut("n").disabled(!store.editable)
         Button("GitHub 仓库同步…") { store.panel = .sync() }.keyboardShortcut(",").disabled(

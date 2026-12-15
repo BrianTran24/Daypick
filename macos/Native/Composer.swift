@@ -1,17 +1,5 @@
 import SwiftUI
 
-struct TaskControl: ViewModifier {
-  let active: Bool
-  @State private var hovered = false
-  func body(content: Content) -> some View {
-    content.font(.callout.weight(.medium)).lineLimit(1)
-      .foregroundStyle(active ? Color.primary : Color.primary.opacity(0.68))
-      .padding(.horizontal, 9).frame(height: 28)
-      .background(.primary.opacity(hovered ? 0.095 : 0.045), in: Capsule())
-      .contentShape(Capsule()).onHover { hovered = $0 }
-  }
-}
-
 struct PriorityFlag: View {
   let priority: Int
   var body: some View {

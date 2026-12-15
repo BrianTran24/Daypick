@@ -30,36 +30,6 @@ struct TagDots: View {
   }
 }
 
-struct TagButton: View {
-  @Binding var tags: [TaskTag]
-  @EnvironmentObject private var store: Store
-  @State private var open = false
-
-  var body: some View {
-    Button {
-      open = true
-    } label: {
-      HStack(spacing: 5) {
-        if tags.isEmpty {
-          Image(systemName: "tag")
-          Text("添加标签")
-        } else {
-          ForEach(tags.prefix(3)) { tag in
-            Circle().fill(tag.tint).frame(width: 8, height: 8)
-            Text(tag.name).lineLimit(1)
-          }
-          if tags.count > 3 { Text("+\(tags.count - 3)") }
-        }
-      }.modifier(TaskControl(active: !tags.isEmpty))
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel("标签，" + (tags.isEmpty ? "未选择" : tags.map(\.name).joined(separator: "、")))
-    .popover(isPresented: $open, arrowEdge: .bottom) {
-      TagPanel(tags: $tags, saved: store.workspace?.tagOptions ?? [])
-    }
-  }
-}
-
 struct TagPanel: View {
   @Binding var tags: [TaskTag]
   let saved: [TaskTag]

@@ -30,10 +30,24 @@ struct BoardInspector: View {
           Image(systemName: "rectangle.stack").font(.title2)
           Text("暂无卡片").font(DaypickStyle.heading)
         }.foregroundStyle(Color.primary.opacity(0.64))
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .overlay(alignment: .topTrailing) {
+            InspectorCloseButton(shown: $shown).padding(.top, 14).padding(.trailing, 12)
+          }
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .accessibilityElement(children: .contain).accessibilityLabel("卡片详情")
+  }
+}
+
+private struct InspectorCloseButton: View {
+  @Binding var shown: Bool
+  var body: some View {
+    Button { shown = false } label: {
+      Image(systemName: "xmark").frame(width: 26, height: 26)
+    }.buttonStyle(MenuRow()).foregroundStyle(Color.primary.opacity(0.64))
+      .help("收起详情").accessibilityLabel("收起详情")
   }
 }
 
@@ -49,9 +63,7 @@ private struct SnapshotInspector: View {
       HStack {
         Label("任务快照 · 只读", systemImage: "clock.arrow.circlepath")
         Spacer()
-        Button { shown = false } label: {
-          Image(systemName: "xmark").frame(width: 26, height: 26)
-        }.buttonStyle(MenuRow()).help("收起详情").accessibilityLabel("收起详情")
+        InspectorCloseButton(shown: $shown)
       }
       .foregroundStyle(.secondary).padding(.top, 14).padding(.bottom, 4)
       ScrollView {
@@ -205,9 +217,7 @@ private struct InspectorContent: View {
       Button { deleting = true } label: {
         Image(systemName: "trash").frame(width: 26, height: 26)
       }.help("删除任务").accessibilityLabel("删除任务")
-      Button { shown = false } label: {
-        Image(systemName: "xmark").frame(width: 26, height: 26)
-      }.help("收起详情").accessibilityLabel("收起详情")
+      InspectorCloseButton(shown: $shown)
     }
     .buttonStyle(MenuRow()).foregroundStyle(Color.primary.opacity(0.64))
     .padding(.leading, 16).padding(.trailing, 12).padding(.top, 14).padding(.bottom, 4)

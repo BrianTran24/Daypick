@@ -1,4 +1,4 @@
-import { checkColumns, columnsFor } from "./columns.js";
+import { checkColumns, columnDefinitions, defaultColumns } from "./columns.js";
 import { date, dateKey } from "./model.js";
 
 export function validMember(value) {
@@ -67,7 +67,13 @@ export function validate(repos) {
   check(unique(repos) && repos.length);
   const spaces = new Map();
   for (const r of repos) {
-    const statuses = checkColumns(columnsFor(r));
+    const statuses = checkColumns(columnDefinitions(r));
+    if (r.columnOrder !== undefined || r.columnOrderChangedAt !== undefined) {
+      const order = r.columnOrder;
+      check(Array.isArray(order) && order.every((id) => statuses.has(id)) &&
+        new Set(order).size === order.length && defaultColumns.every((c) => order.includes(c.id)));
+      check(Number.isSafeInteger(r.columnOrderChangedAt) && r.columnOrderChangedAt > 0);
+    }
     const task = (t) => validTask(t, statuses);
     if (r.spaceId !== undefined) check(text(r.spaceId));
     if (r.lineName !== undefined) check(text(r.lineName));

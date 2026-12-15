@@ -37,6 +37,42 @@ struct GitHubRepository: Equatable {
   }
 }
 
+// /usr/bin/git can be a launcher even on a Mac with no developer tools.
+// Never invoke that launcher from a background check before a real Git is available.
+enum GitTools {
+  static func available() -> Bool {
+    guard let directory = try? select("--print-path") else { return false }
+    return available(developerDirectory: directory, executable: FileManager.default.isExecutableFile(atPath:))
+  }
+
+  static func available(developerDirectory: String, executable: (String) -> Bool) -> Bool {
+    guard developerDirectory.hasPrefix("/"), executable("/usr/bin/git") else { return false }
+    let git = URL(fileURLWithPath: developerDirectory).appendingPathComponent("usr/bin/git")
+    return executable(git.path)
+  }
+
+  static func requestInstallation() throws {
+    _ = try select("--install")
+  }
+
+  private static func select(_ argument: String) throws -> String {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select")
+    process.arguments = [argument]
+    let output = Pipe()
+    process.standardOutput = output
+    process.standardError = FileHandle.nullDevice
+    process.standardInput = FileHandle.nullDevice
+    try process.run()
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else {
+      throw Issue("无法启动系统安装器。请检查「系统设置 → 通用 → 软件更新」，或从 Apple 下载命令行工具。")
+    }
+    return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+}
+
 struct GitStore {
   static let branch = "refs/heads/daypick-sync"
   static let filename = "daypick.enc"
@@ -83,6 +119,9 @@ struct GitStore {
       let repo = try GitHubRepository(remote)
       guard remote == repo.ssh || remote == repo.https else { throw Issue("仓库地址无效。") }
     #endif
+    guard GitTools.available() else {
+      throw Issue("未检测到系统 Git。请打开「GitHub 仓库同步」安装命令行工具。")
+    }
     self.folder = folder
     self.remote = remote
     try FileManager.default.createDirectory(
@@ -158,6 +197,15 @@ struct GitStore {
     guard bytes.count > 48, bytes.count <= 32 * 1024 * 1024, bytes.starts(with: Data("DPK1".utf8))
     else { throw Issue("仅支持 32 MB 以内的 Daypick 加密文件。") }
   }
+  func versionTags() throws -> [String] {
+    let refs = try text(["ls-remote", "--tags", "--refs", remote])
+    return refs.split(separator: "\n").compactMap { line in
+      let fields = line.split(separator: "\t")
+      guard fields.count == 2, fields[1].hasPrefix("refs/tags/") else { return nil }
+      return String(fields[1].dropFirst("refs/tags/".count))
+    }
+  }
+
   func remoteHead() throws -> String? {
     let refs = try text(["ls-remote", "--refs", remote, Self.branch])
     if refs.isEmpty { return nil }

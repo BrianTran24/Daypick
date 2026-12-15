@@ -1,27 +1,11 @@
 import Foundation
 
-struct GitHubMember: Codable, Equatable, Identifiable, Sendable {
-  let id: Int64
-  let login: String
-  var label: String { "@" + login }
-  var fields: [String: Any] { ["id": id, "login": login] }
-  var valid: Bool {
-    id > 0 && id <= 9_007_199_254_740_991 &&
-      login.range(of: #"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"#, options: .regularExpression) != nil
-  }
-}
-
-struct ChangeAuthor: Decodable {
-  let github: GitHubMember?
-  let localName: String?
-  var label: String { github?.label ?? localName.map { $0 + " · 本地" } ?? "未记录" }
-}
-
 struct MemberDirectory: Codable, Sendable {
   let path: String
   let viewer: GitHubMember
   let members: [GitHubMember]
   let fetched: Date
+  var roles: [String: String]? = nil
 }
 
 // The profile stays on this Mac. Only selected assignees and the author of
@@ -30,9 +14,8 @@ struct CollaborationProfile: Codable {
   var localName = String(NSUserName().prefix(40))
   var directory: MemberDirectory?
 
-  var author: [String: Any] {
-    if let viewer = directory?.viewer { return ["github": viewer.fields] }
-    return ["localName": localName]
+  var author: ChangeAuthor {
+    ChangeAuthor(github: directory?.viewer, localName: directory == nil ? localName : nil)
   }
   func save(to root: URL) throws {
     try JSONEncoder().encode(self).write(
@@ -48,6 +31,37 @@ struct CollaborationProfile: Codable {
       profile.directory = nil
     }
     return profile
+  }
+}
+
+// Access metadata is confined to the local roster, never copied into task snapshots.
+private struct CollaboratorRow: Decodable {
+  let id: Int64
+  let login: String
+  let role_name: String?
+  let permissions: [String: Bool]?
+  var user: GitHubMember { GitHubMember(id: id, login: login) }
+  var role: String {
+    if let role_name, !role_name.isEmpty { return role_name }
+    return ["admin", "maintain", "push", "triage", "pull"].first { permissions?[$0] == true } ?? ""
+  }
+}
+
+struct RepositoryInvitation: Decodable, Identifiable, Sendable {
+  let id: Int64
+  let invitee: GitHubMember?
+  let permissions: String?
+  var label: String { invitee?.label ?? "邀请 #\(id)" }
+}
+
+enum InvitationAction: Identifiable {
+  case send(GitHubMember)
+  case cancel(RepositoryInvitation)
+  var id: String {
+    switch self {
+    case .send(let user): "send-\(user.id)"
+    case .cancel(let invitation): "cancel-\(invitation.id)"
+    }
   }
 }
 
@@ -69,44 +83,108 @@ struct MemberService: Sendable {
     try await GitHubSession.shared.session.data(for: request, delegate: GitHubSession.shared)
   }
 
-  func load(_ repo: GitHubRepository, token: String) async throws -> MemberDirectory {
+  private func request(
+    _ path: String, token: String, method: String = "GET", accepting: [Int] = [200]
+  ) async throws -> (data: Data, status: Int, more: Bool) {
     guard token.hasPrefix("github_pat_") || token.hasPrefix("ghp_"),
       !token.contains(where: \.isWhitespace)
     else { throw Issue("请输入 GitHub 个人访问令牌。工作区加密口令不能用于此处。") }
-    func get(_ path: String) async throws -> (Data, Bool) {
-      var request = URLRequest(url: URL(string: "https://api.github.com/" + path)!)
-      request.timeoutInterval = 18
-      request.setValue("Daypick", forHTTPHeaderField: "User-Agent")
-      request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-      request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-      let (data, response) = try await fetch(request)
-      guard let http = response as? HTTPURLResponse else { throw Issue("GitHub 响应异常。") }
-      switch http.statusCode {
-      case 200: return (data, http.value(forHTTPHeaderField: "Link")?.contains("rel=\"next\"") == true)
-      case 401: throw Issue("GitHub 令牌无效或已过期，请重新验证。")
-      case 403, 404: throw Issue("无法读取协作者，请检查仓库权限、令牌授权范围或 GitHub 请求限额。")
-      default: throw Issue("GitHub 暂时无法提供参与者列表，请稍后重试。")
-      }
+    try Task.checkCancellation()
+    guard let url = URL(string: "https://api.github.com/" + path) else { throw Issue("GitHub 地址无效。") }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 18)
+    request.httpMethod = method
+    request.setValue("Daypick", forHTTPHeaderField: "User-Agent")
+    request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+    request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+    if method == "PUT" {
+      // GitHub defaults to write access and requires zero length when omitting parameters.
+      request.setValue("0", forHTTPHeaderField: "Content-Length")
     }
+    let (data, response) = try await fetch(request)
+    guard let http = response as? HTTPURLResponse else { throw Issue("GitHub 响应异常。") }
+    let status = http.statusCode
+    if accepting.contains(status) {
+      return (data, status, http.value(forHTTPHeaderField: "Link")?.contains("rel=\"next\"") == true)
+    }
+    if status == 429 || http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0" {
+      throw Issue("GitHub 请求次数已达上限，请稍后重试。")
+    }
+    switch status {
+    case 401: throw Issue("GitHub 令牌无效或已过期，请重新验证。")
+    case 404 where path.hasPrefix("users/"): throw Issue("找不到该 GitHub 用户，请检查用户名。")
+    case 404 where method == "DELETE": throw Issue("邀请可能已失效或被接受，请刷新列表。")
+    case 403, 404:
+      if method != "GET" || path.contains("/invitations?") {
+        throw Issue("请确认账号有仓库管理权限，令牌已授权此仓库的「Administration」读写，并检查组织的邀请限制。")
+      }
+      throw Issue("无法读取 GitHub 数据，请检查仓库和令牌权限。")
+    case 422: throw Issue("GitHub 未接受邀请，请刷新列表并检查用户名、邀请限额及组织限制。")
+    default: throw Issue("GitHub 无法完成操作，请刷新后再试。")
+    }
+  }
 
-    let decoder = JSONDecoder()
-    let (account, _) = try await get("user")
-    let viewer = try decoder.decode(GitHubMember.self, from: account)
+  private func pages<Row: Decodable>(_ path: String, token: String, as: Row.Type) async throws -> [Row] {
+    var result = [Row]()
+    for page in 1...100 {
+      let response = try await request("\(path)?per_page=100&page=\(page)", token: token)
+      let rows = try JSONDecoder().decode([Row].self, from: response.data)
+      result += rows
+      if !response.more { return result }
+      if rows.isEmpty { break }
+    }
+    throw Issue("GitHub 列表未能完整加载。")
+  }
+
+  func load(_ repo: GitHubRepository, token: String) async throws -> MemberDirectory {
+    let account = try await request("user", token: token)
+    let viewer = try JSONDecoder().decode(GitHubMember.self, from: account.data)
     guard viewer.valid else { throw Issue("无法确认 GitHub 用户。") }
+    let rows = try await pages("repos/\(repo.path)/collaborators", token: token, as: CollaboratorRow.self)
+    var roles = [String: String]()
     var members = [GitHubMember]()
-    var seen = Set<Int64>()
-    var page = 1
-    while true {
-      try Task.checkCancellation()
-      let (data, more) = try await get("repos/\(repo.path)/collaborators?per_page=100&page=\(page)")
-      let rows = try decoder.decode([GitHubMember].self, from: data)
-      members += rows.filter { $0.valid && seen.insert($0.id).inserted }
-      guard more else { break }
-      guard !rows.isEmpty && page < 100 else { throw Issue("参与者列表未能完整加载。") }
-      page += 1
+    for row in rows {
+      let user = row.user
+      guard user.valid, roles[String(user.id)] == nil else { continue }
+      roles[String(user.id)] = row.role
+      members.append(user)
     }
     members.sort { $0.login.localizedCaseInsensitiveCompare($1.login) == .orderedAscending }
-    return MemberDirectory(path: repo.path, viewer: viewer, members: members, fetched: Date())
+    return MemberDirectory(path: repo.path, viewer: viewer, members: members, fetched: Date(), roles: roles)
+  }
+
+  func pending(_ repo: GitHubRepository, token: String) async throws -> [RepositoryInvitation] {
+    var seen = Set<Int64>()
+    return try await pages("repos/\(repo.path)/invitations", token: token, as: RepositoryInvitation.self)
+      .filter { $0.id > 0 && seen.insert($0.id).inserted }
+  }
+
+  func lookup(_ text: String, token: String) async throws -> GitHubMember {
+    let login = text.clean.hasPrefix("@") ? String(text.clean.dropFirst()) : text.clean
+    guard !login.hasPrefix("github_pat_"), !login.hasPrefix("ghp_"),
+      login.range(of: #"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$"#, options: .regularExpression) != nil
+    else { throw Issue("请输入完整的 GitHub 用户名。") }
+    let response = try await request("users/\(login)", token: token)
+    let account = try JSONDecoder().decode(GitHubMember.self, from: response.data)
+    guard account.valid, account.login.caseInsensitiveCompare(login) == .orderedSame else {
+      throw Issue("GitHub 账号已变更，请重新查找。")
+    }
+    return account
+  }
+
+  fileprivate func apply(_ action: InvitationAction, repo: GitHubRepository, token: String) async throws -> String {
+    let path = "repos/\(repo.path)"
+    switch action {
+    case .send(let user):
+      guard user.valid else { throw Issue("GitHub 账号无效。") }
+      let response = try await request("\(path)/collaborators/\(user.login)", token: token,
+        method: "PUT", accepting: [201, 204])
+      return response.status == 201 ? "已邀请 \(user.label)，等待对方接受。" : "GitHub 已确认 \(user.label) 有仓库访问权限。"
+    case .cancel(let invitation):
+      guard invitation.id > 0 else { throw Issue("邀请编号无效。") }
+      _ = try await request("\(path)/invitations/\(invitation.id)", token: token,
+        method: "DELETE", accepting: [204])
+      return "已撤销给 \(invitation.label) 的邀请。"
+    }
   }
 }
 
@@ -122,30 +200,61 @@ extension Store {
     profile = next
   }
 
+  func memberToken(for repo: GitHubRepository) async throws -> String {
+    let secrets = memberService.secrets
+    let saved: String?
+    do { saved = try await Task.detached { try secrets.read(repo.path) }.value }
+    catch { throw Issue("无法从本机钥匙串读取 GitHub 令牌。") }
+    guard let saved else { throw Issue("请先验证 GitHub 身份。") }
+    guard sync.repository == repo, profile.directory?.path.lowercased() == repo.path.lowercased()
+    else { throw Issue("仓库已切换，请重新打开协作者管理。") }
+    return saved
+  }
+
+  func manageInvitation(_ action: InvitationAction, for repo: GitHubRepository) async throws -> String {
+    let token = try await memberToken(for: repo)
+    guard let viewer = profile.directory?.viewer else { throw Issue("请先验证 GitHub 身份。") }
+    // GitHub's add endpoint can also change an existing collaborator's role.
+    // Recheck the confirmed identity and both lists immediately before a write.
+    let current = try await memberService.pending(repo, token: token)
+    switch action {
+    case .send(let user):
+      guard !current.contains(where: { $0.invitee?.id == user.id }) else {
+        throw Issue("该用户已有待接受的邀请，请刷新列表。")
+      }
+      let found = try await memberService.lookup(user.login, token: token)
+      guard found == user else { throw Issue("GitHub 账号已变更，请重新查找。") }
+      let directory = try await memberService.load(repo, token: token)
+      guard directory.viewer.id == viewer.id else { throw Issue("GitHub 身份已更换，请重新验证。") }
+      guard viewer.id != user.id, !directory.members.contains(where: {
+        $0.id == user.id || $0.login.caseInsensitiveCompare(user.login) == .orderedSame
+      }) else { throw Issue("该用户已经是仓库协作者，无需邀请。") }
+    case .cancel(let invitation):
+      guard current.contains(where: {
+        $0.id == invitation.id && $0.invitee?.id == invitation.invitee?.id
+      }) else { throw Issue("邀请可能已失效或被接受，请刷新列表。") }
+    }
+    try Task.checkCancellation()
+    guard sync.repository == repo, profile.directory?.viewer.id == viewer.id else {
+      throw Issue("仓库或账号已切换，请重新打开协作者管理。")
+    }
+    return try await memberService.apply(action, repo: repo, token: token)
+  }
+
   func refreshMembers(token: String = "") async throws {
     guard let repo = sync.repository else { throw Issue("请先连接 GitHub 仓库。") }
     guard !loadingMembers else { return }
     loadingMembers = true
     defer { loadingMembers = false }
-    let secrets = memberService.secrets
     let entered = token.clean
-    let credential: String
-    if entered.isEmpty {
-      let saved: String?
-      do { saved = try await Task.detached { try secrets.read(repo.path) }.value }
-      catch { throw Issue("无法从本机钥匙串读取 GitHub 令牌。") }
-      guard let stored = saved else { throw Issue("请先验证 GitHub 身份。") }
-      credential = stored
-    } else {
-      credential = entered
-    }
+    let credential = entered.isEmpty ? try await memberToken(for: repo) : entered
     let directory = try await memberService.load(repo, token: credential)
     try Task.checkCancellation()
     guard sync.repository == repo else { throw Issue("仓库已切换，请重新选择。") }
     var next = profile
     next.directory = directory
     if !entered.isEmpty {
-      do { try secrets.write(entered, for: repo.path) }
+      do { try memberService.secrets.write(entered, for: repo.path) }
       catch { throw Issue("无法在本机钥匙串保存 GitHub 令牌。") }
     }
     try next.save(to: root)

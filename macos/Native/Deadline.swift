@@ -1,45 +1,5 @@
 import SwiftUI
 
-struct DeadlineButton: View {
-  @Binding var value: Date?
-  @State private var open = false
-
-  private var label: String {
-    guard let value else { return "截止日期" }
-    let day: String
-    if Clock.calendar.isDateInToday(value) {
-      day = "今天"
-    } else if Clock.calendar.isDateInTomorrow(value) {
-      day = "明天"
-    } else {
-      let date = Clock.key(value).replacingOccurrences(of: "-", with: "/")
-      day =
-        Clock.calendar.isDate(value, equalTo: Date(), toGranularity: .year)
-        ? String(date.suffix(5)) : date
-    }
-    let minutes = Clock.minutes(value)
-    return day + String(format: " %02d:%02d", minutes / 60, minutes % 60)
-  }
-
-  var body: some View {
-    Button {
-      open = true
-    } label: {
-      HStack(spacing: 5) {
-        Image(systemName: "calendar")
-        Text(label).monospacedDigit()
-      }.modifier(TaskControl(active: value != nil))
-    }
-    .buttonStyle(.plain).accessibilityLabel("截止日期，" + (value == nil ? "未设置" : label))
-    .popover(isPresented: $open, arrowEdge: .bottom) {
-      DeadlinePanel(value: value) { next in
-        value = next
-        open = false
-      }
-    }
-  }
-}
-
 struct DeadlinePanel: View {
   @Environment(\.dismiss) private var dismiss
   @State private var selection: Date

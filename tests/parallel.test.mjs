@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { run } from "../macos/Domain.js";
+import { columnsFor } from "../src/columns.js";
 import { project, blank, withBranch, record, seed } from "../src/model.js";
 import { validate } from "../src/validate.js";
 import { seal, unseal } from "../src/vault.js";
@@ -571,6 +572,48 @@ test("a moved branch carries columns used only in its history to the destination
   assert.deepEqual(moved.repos[1].columns, columns);
   assert.equal(moved.repos[1].branches[1].tasks[0].status, 1);
   validate(moved.repos);
+});
+
+test("default and empty custom lists move without rewriting tasks, events or completion", async () => {
+  const repo = project("排序", [blank("甲"), { ...blank("乙"), status: 2 }]);
+  const act = client([repo, project("另一个故事")]);
+  const order = (state) => columnsFor(state.repos[0]).map((c) => c.id);
+  const first = act("moveColumn", { id: 2, target: 0 });
+  assert.deepEqual(order(first), [2, 0, 1]);
+  assert.deepEqual(first.repos[0].branches, repo.branches);
+  assert.deepEqual(first.repos[0].events, repo.events);
+  assert.deepEqual(order(act("moveColumn", { id: 2, target: 1 })), [0, 1, 2]);
+  const added = act("saveColumn", { name: "复核", icon: "eye" });
+  const extra = added.repos[0].columns.at(-1).id;
+  assert.deepEqual(order(added), [0, 1, 2, extra]);
+  const branch = act("branch", { name: "迭代" });
+  const moved = act("moveColumn", { id: extra, target: 1 });
+  assert.deepEqual(order(moved), [0, extra, 1, 2]);
+  assert.deepEqual(moved.selection, branch.selection);
+  assert.deepEqual(moved.repos[0].branches, branch.repos[0].branches);
+  assert.deepEqual(moved.repos[1], branch.repos[1]);
+  const renamed = act("saveColumn", { id: extra, name: "验收", icon: "flag" });
+  assert.equal(columnsFor(renamed.repos[0])[1].name, "验收");
+  act("new", { name: "交付", day: "2027-01-02", column: extra });
+  const result = act("select", { repo: repo.id });
+  const pass = "test-column-order";
+  const restored = await unseal(await seal(result.repos, pass), pass);
+  assert.deepEqual(order(client(restored)("load")), [0, extra, 1, 2]);
+  assert.equal(restored[0].branches[1].tasks[0].status, extra);
+  assert.equal(restored[0].branches[0].tasks[1].status, 2);
+});
+
+test("no-op drop, invalid targets and malformed board order never modify cards", () => {
+  const act = client([project("排序", [blank("保留")])]);
+  const before = act("load");
+  assert.deepEqual(act("moveColumn", { id: 1, target: 1 }), before);
+  for (const fields of [{ id: 8, target: 0 }, { id: 1, target: "0" }, { id: 1 }]) {
+    assert.throws(() => act("moveColumn", fields), /列表/);
+    assert.deepEqual(act("load"), before);
+  }
+  for (const columnOrder of [[0, 1], [1, 0, 1, 2], [0, 1, 2, 6], "012"]) {
+    assert.throws(() => validate([{ ...before.repos[0], columnOrder, columnOrderChangedAt: 100 }]));
+  }
 });
 
 test("invalid list definitions and unknown drag targets cannot orphan a card", () => {

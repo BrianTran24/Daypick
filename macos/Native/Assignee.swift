@@ -4,7 +4,7 @@ extension Array where Element == GitHubMember {
   var labels: String { map(\.label).joined(separator: "、") }
 }
 
-private struct MemberAvatar: View {
+struct MemberAvatar: View {
   let member: GitHubMember
   let size: CGFloat
 
@@ -175,6 +175,10 @@ struct MemberPicker: View {
     }
     .padding(12).frame(width: 288).font(DaypickStyle.body)
     .onAppear { focused = true }
+    .task {
+      // Only refresh verified members here. Invitations belong to the avatar menu.
+      if directory != nil { try? await store.refreshMembers() }
+    }
   }
 
   private func row(_ member: GitHubMember, highlighted: Bool, available: Bool) -> some View {

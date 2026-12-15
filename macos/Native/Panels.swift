@@ -86,69 +86,6 @@ struct DeleteStoryPanel: View {
   }
 }
 
-struct TaskEditor: View {
-  @EnvironmentObject var store: Store
-  let original: Item
-  @State private var item: Item
-  @State private var confirm = false
-  @State private var remove = false
-  init(item: Item) {
-    original = item
-    _item = State(initialValue: item)
-  }
-  func close() { if item != original { confirm = true } else { store.panel = nil } }
-  func save() {
-    if store.saveTask(item) { store.panel = nil }
-  }
-  var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      HStack {
-        Text("编辑任务").font(DaypickStyle.panelTitle)
-        if let origin = store.workspace?.taskScope.origins[item.id] {
-          Label(origin, systemImage: "arrow.triangle.branch")
-            .font(DaypickStyle.detail).foregroundStyle(.secondary).lineLimit(1)
-        }
-        Spacer()
-        Button(action: close) { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain)
-          .foregroundStyle(.secondary).keyboardShortcut(.cancelAction)
-      }
-      VStack(alignment: .leading, spacing: 14) {
-        TextField("任务名称", text: $item.title).font(DaypickStyle.inputTitle)
-        TextField("备注", text: $item.notes, axis: .vertical).lineLimit(3...8)
-        AssigneeRow(members: $item.assignees)
-        HStack(spacing: 12) {
-          DeadlineButton(value: $item.deadline).fixedSize()
-          TagButton(tags: $item.selectedTags)
-        }
-        HStack(spacing: 12) {
-          Label { Text("优先级") } icon: { PriorityFlag(priority: item.priority) }
-          Switcher(
-            title: "优先级", options: priorityOrder, selection: $item.priority,
-            expand: true
-          ) { priorities[$0] }
-        }
-      }
-      HStack {
-        Button("删除", role: .destructive) { remove = true }
-        Spacer()
-        Button("取消") { close() }
-        Button("保存") { save() }.keyboardShortcut(.defaultAction).disabled(
-          item.title.clean.isEmpty)
-      }
-    }
-    .alert("保存任务修改？", isPresented: $confirm) {
-      Button("保存") { save() }.disabled(item.title.clean.isEmpty)
-      Button("不保存", role: .destructive) { store.panel = nil }
-      Button("继续编辑", role: .cancel) {}
-    }
-    .alert("删除此任务？", isPresented: $remove) {
-      Button("删除", role: .destructive) {
-        if store.change("remove", ["id": item.id], undo: "任务已删除") { store.panel = nil }
-      }
-      Button("取消", role: .cancel) {}
-    }
-  }
-}
 struct TaskSummary: View {
   @Environment(\.boardColumns) private var columns
   let items: [Item]
@@ -214,11 +151,6 @@ struct ArchivePanel: View {
     }
   }
 }
-struct Change: Decodable, Identifiable {
-  let id, kind: String
-  let conflict: Bool
-  let base, local, target: Item?
-}
 struct MergePanel: View {
   @Environment(\.boardColumns) private var columns
   @EnvironmentObject var store: Store
@@ -272,10 +204,10 @@ struct MergePanel: View {
         .disabled(!loaded || changes.contains { $0.conflict && choices[$0.id] == nil })
       }
     }.onAppear {
-      do {
-        changes = try store.read("changes", as: [Change].self)
+      if let workspace = store.workspace {
+        changes = workspace.space.changes(workspace.branch)
         loaded = true
-      } catch { store.error = error.localizedDescription }
+      }
     }
   }
 }

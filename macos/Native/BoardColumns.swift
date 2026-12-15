@@ -11,12 +11,6 @@ extension EnvironmentValues {
   }
 }
 
-extension Array where Element == BoardColumn {
-  func column(_ id: Int) -> BoardColumn {
-    first { $0.id == id } ?? BoardColumn.defaults[0]
-  }
-}
-
 struct TaskStatusIcon: View {
   @Environment(\.boardColumns) private var columns
   let status: Int
@@ -46,12 +40,13 @@ struct ColumnHeading: View {
         Text(column.name).font(DaypickStyle.title.weight(.semibold)).lineLimit(1)
         Text("\(count)").foregroundStyle(.secondary).font(DaypickStyle.detail).monospacedDigit()
         Spacer(minLength: 0)
-        Image(systemName: "pencil").foregroundStyle(.secondary).opacity(hovered ? 1 : 0)
+        Image(systemName: "line.3.horizontal").foregroundStyle(.secondary).opacity(hovered ? 1 : 0)
       }
-      .padding(.horizontal, 8).frame(height: 30)
+      .padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
     }
     .buttonStyle(MenuRow()).onHover { hovered = $0 }
-    .help("编辑列表「\(column.name)」")
+    .help("点按编辑「\(column.name)」，左右拖动调整顺序")
+    .accessibilityHint("左右拖动可调整列表顺序")
     .accessibilityLabel("编辑列表，\(column.name)").accessibilityValue("\(count) 项任务")
   }
 }
@@ -90,13 +85,6 @@ struct ColumnEditor: View {
   @State private var confirm = false
   @FocusState private var focused: Bool
 
-  private static let icons = [
-    ("clock", "时钟"), ("chevron.forward.2", "前进"), ("checkmark", "对勾"), ("list.bullet", "列表"),
-    ("tray", "收件箱"), ("flag", "旗帜"), ("star", "星标"), ("bookmark", "书签"),
-    ("lightbulb", "灵感"), ("hammer", "工具"), ("magnifyingglass", "搜索"), ("eye", "查看"),
-    ("pause", "暂停"), ("hourglass", "沙漏"), ("calendar", "日历"), ("paperplane", "发送"),
-  ]
-
   init(original: BoardColumn?) {
     self.original = original
     _name = State(initialValue: original?.name ?? "")
@@ -133,7 +121,7 @@ struct ColumnEditor: View {
       if duplicate { Text("列表名称已存在").foregroundStyle(.red) }
       Text("列表图标").font(DaypickStyle.heading).foregroundStyle(.secondary)
       LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8), spacing: 8) {
-        ForEach(Self.icons, id: \.0) { symbol, label in
+        ForEach(BoardColumn.icons, id: \.0) { symbol, label in
           Button { icon = symbol } label: {
             Image(systemName: symbol).font(.system(size: 16, weight: .medium))
               .accessibilityHidden(true)

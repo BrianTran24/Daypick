@@ -2,6 +2,15 @@ import Foundation
 
 @main struct GitTests {
   static func main() throws {
+    let developer = "/Library/Developer/CommandLineTools"
+    let shimOnly = { (path: String) in path == "/usr/bin/git" }
+    precondition(!GitTools.available(developerDirectory: developer, executable: shimOnly))
+    precondition(!GitTools.available(developerDirectory: "", executable: { _ in true }))
+    for path in [developer, "/Applications/Xcode.app/Contents/Developer"] {
+      let installed = Set(["/usr/bin/git", path + "/usr/bin/git"])
+      precondition(GitTools.available(developerDirectory: path, executable: installed.contains))
+    }
+    print("Git launcher, missing developer tools, Command Line Tools and Xcode detection passed")
     let root = URL(fileURLWithPath: CommandLine.arguments[1])
     func data(_ name: String) throws -> Data {
       try Data(contentsOf: root.appendingPathComponent(name + ".enc"))

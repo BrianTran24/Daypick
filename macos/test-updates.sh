@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+temp="$(mktemp -d "/private/tmp/daypick-update-tests.XXXXXXXX")"
+printf 'int main(void) { return 0; }\n' | xcrun clang -x c - -o "$temp/client"
+for version in 0.2.1 0.10.0; do
+  app="$temp/$version/Daypick.app"
+  mkdir -p "$app/Contents/MacOS"
+  cp macos/Info.plist "$app/Contents/Info.plist"
+  plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+  cp "$temp/client" "$app/Contents/MacOS/Daypick"
+  codesign --force --sign - "$app"
+done
+ditto -c -k --keepParent "$temp/0.10.0/Daypick.app" "$temp/update.zip"
+git init -q "$temp/source"
+git -C "$temp/source" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m fixture
+git -C "$temp/source" tag v0.10.0
+git -C "$temp/source" tag v1.0.0-beta
+xcrun swiftc -swift-version 5 -D DAYPICK_TEST macos/Git.swift macos/Updates/*.swift tests/UpdateTests.swift -o "$temp/updates"
+"$temp/updates" "$temp"

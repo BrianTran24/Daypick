@@ -24,6 +24,27 @@ private struct MakeRoom: ViewModifier, Animatable {
   }
 }
 
+// The pointer stays in viewport coordinates while the board scrolls underneath it.
+private struct BoardGrab {
+  enum Source { case column(Int), card(Item) }
+  let source: Source
+  let start: CGPoint
+  let cardFrame: CGRect?
+  var pointer: CGPoint
+
+  init(_ source: Source, _ value: DragGesture.Value, scrollX: CGFloat, frames: [String: CGRect]) {
+    self.source = source
+    // The source row may scroll offscreen while the pointer stays still.
+    if case .card(let item) = source { cardFrame = frames[item.id] } else { cardFrame = nil }
+    start = CGPoint(x: value.startLocation.x + scrollX, y: value.startLocation.y)
+    pointer = value.location
+  }
+
+  func translation(_ scrollX: CGFloat) -> CGSize {
+    CGSize(width: pointer.x + scrollX - start.x, height: pointer.y - start.y)
+  }
+}
+
 struct Board: View {
   @Environment(\.boardColumns) private var columns
   @EnvironmentObject var store: Store
@@ -32,13 +53,17 @@ struct Board: View {
   let scope: TaskScope
   @Binding var selection: String?
   @Binding var showDetails: Bool
+  let line: String
+  let branch: String?
   @State private var frames = [String: CGRect]()
-  @GestureState private var drag: CardDrag?
+  @GestureState private var grab: BoardGrab?
+  @State private var visible = CGRect.zero
+  private var scrollX: CGFloat { visible.minX }
+  private var contentWidth: CGFloat { CGFloat(columns.count) * BoardMetrics.step + BoardMetrics.addWidth }
   @FocusState private var focusedCard: String?
   @State private var refocusAfterMove: String?
   @State private var activeColumn: Int?
   @State private var draftColumn = 0
-  private let gap: CGFloat = 12
   private func inspect(_ id: String) {
     focusedCard = id
     selection = id
@@ -56,62 +81,165 @@ struct Board: View {
       $0.status == status && ($0.priority == store.filter || store.filter == -1)
     }.sorted { $0.rank < $1.rank }
   }
-  private func target(_ t: Item, _ v: DragGesture.Value, _ size: CGSize) -> CardDrag {
-    let pt = v.location
-    let index = Int((pt.x + gap / 2) / (size.width + gap))
-    guard pt.x >= 0, pt.y >= 0, pt.y < size.height, columns.indices.contains(index) else {
-      return CardDrag(task: t, translation: v.translation, column: nil, before: nil)
+  private func cardDrag(_ grab: BoardGrab?, in viewport: CGSize) -> CardDrag? {
+    guard let grab, case .card(let t) = grab.source else { return nil }
+    let pt = grab.pointer
+    let translation = grab.translation(scrollX)
+    guard CGRect(origin: .zero, size: viewport).contains(pt),
+      let index = BoardMetrics.index(at: pt.x + scrollX, count: columns.count)
+    else {
+      return CardDrag(task: t, translation: translation, column: nil, before: nil)
     }
     let column = columns[index].id
     let next = ordered(column).first { item in
       guard item.id != t.id, let rect = frames[item.id] else { return false }
       return rect.midY > pt.y
     }
-    return CardDrag(task: t, translation: v.translation, column: column, before: next?.id)
+    return CardDrag(task: t, translation: translation, column: column, before: next?.id)
   }
-  func gesture(_ t: Item, _ size: CGSize) -> some Gesture {
-    DragGesture(minimumDistance: 4, coordinateSpace: .named("board")).updating($drag) {
-      v, state, _ in
-      state = target(t, v, size)
-    }.onEnded { v in
-      let dest = target(t, v, size)
-      if let col = dest.column {
-        move(t, to: col, before: dest.before)
+
+  private func columnDrag(_ grab: BoardGrab?) -> ColumnDrag? {
+    guard let grab, case .column(let id) = grab.source,
+      let source = columns.firstIndex(where: { $0.id == id }) else { return nil }
+    return ColumnDrag(source: source, translation: grab.translation(scrollX).width, count: columns.count)
+  }
+
+  private func reorder(_ source: Int, to target: Int) {
+    guard columns.indices.contains(source), columns.indices.contains(target), source != target else { return }
+    let selected = selection
+    let fields = ["id": columns[source].id, "target": columns[target].id]
+    if store.change("moveColumn", fields), showDetails {
+      // The inspector may be showing the first card by default. Keep that card open.
+      selection = selected
+    }
+  }
+
+  private func gesture(_ source: BoardGrab.Source, in viewport: CGSize) -> some Gesture {
+    DragGesture(minimumDistance: 5, coordinateSpace: .named("boardViewport"))
+      .updating($grab) { value, state, _ in
+        if state == nil { state = BoardGrab(source, value, scrollX: scrollX, frames: frames) }
+        state?.pointer = value.location
+      }
+      .onEnded { value in
+        guard CGRect(origin: .zero, size: viewport).contains(value.location) else { return }
+        var final = grab ?? BoardGrab(source, value, scrollX: scrollX, frames: frames)
+        final.pointer = value.location
+        if let slide = columnDrag(final) {
+          reorder(slide.source, to: slide.target)
+        } else if let card = cardDrag(final, in: viewport), let destination = card.column {
+          move(card.task, to: destination, before: card.before)
+        }
+      }
+  }
+
+  var body: some View {
+    ScrollViewReader { reader in
+      VStack(spacing: 12) {
+        HStack(spacing: 7) {
+          Image(systemName: "square.stack").foregroundStyle(.secondary)
+          Text(line).fontWeight(.medium)
+          if let branch {
+            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+            Image(systemName: "arrow.triangle.branch").foregroundStyle(.secondary)
+            Text(branch).fontWeight(.medium)
+          }
+          Spacer(minLength: 0)
+          if visible.width > 0 && contentWidth > visible.width + 1 {
+            HStack(spacing: 2) {
+              arrow(left: true, reader: reader)
+              arrow(left: false, reader: reader)
+            }
+            .padding(2).background(.black.opacity(scheme == .dark ? 0.16 : 0.045), in: Capsule())
+          }
+        }
+        .lineLimit(1).truncationMode(.middle)
+        .frame(height: 28).padding(.leading, 12)
+        lists(reader)
       }
     }
   }
-  var body: some View {
-    GeometryReader { geo in
-      let count = CGFloat(columns.count)
-      let available = geo.size.width - gap * count
-      let addWidth = min(220, max(72, min(available / (count + 1), available - count * 174)))
-      let width = max(162, (available - addWidth) / count)
-      let size = CGSize(width: width, height: geo.size.height)
-      ScrollViewReader { reader in
-        ScrollView(.horizontal) {
-          HStack(alignment: .top, spacing: gap) {
-            ForEach(columns) { list in
-              column(list, size).frame(width: width).id(list.id)
-            }
-            AddColumn().frame(width: addWidth)
-          }
-          .frame(height: geo.size.height)
-          .overlay(alignment: .topLeading) { dragPreview }
-          .coordinateSpace(name: "board")
-        }
-        .onChange(of: columns.count) { old, new in
-          if new > old, let last = columns.last {
-            reader.scrollTo(last.id, anchor: .trailing)
-          }
-        }
-        .onChange(of: selectedColumn) {
-          if let selectedColumn, showDetails { reader.scrollTo(selectedColumn) }
-        }
-        .onChange(of: activeColumn) {
-          if let activeColumn { reader.scrollTo(activeColumn) }
+
+  private func arrow(left: Bool, reader: ScrollViewProxy) -> some View {
+    let label = left ? "向左滚动列表" : "向右滚动列表"
+    let enabled = left ? visible.minX > 1 : visible.maxX < contentWidth - 1
+    return Button {
+      let step = BoardMetrics.step
+      let index = left ? Int(ceil((scrollX - 1) / step)) - 1 : Int(floor((scrollX + 1) / step)) + 1
+      withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) {
+        if columns.indices.contains(index) {
+          reader.scrollTo(columns[index].id, anchor: .leading)
         }
       }
-      .onChange(of: activeColumn) { if let activeColumn { draftColumn = activeColumn } }
+    } label: {
+      Image(systemName: left ? "chevron.left" : "chevron.right")
+        .font(.callout.weight(.semibold)).frame(width: 28, height: 24)
+        .foregroundStyle(Color.primary.opacity(enabled ? 0.75 : 0.22))
+    }
+    .buttonStyle(MenuRow()).disabled(!enabled).help(label).accessibilityLabel(label)
+  }
+
+  private func horizontalSpeed(in viewport: CGSize) -> CGFloat {
+    guard let pointer = grab?.pointer,
+      BoardMetrics.nextIndex(pointer: pointer, viewport: viewport, scrollX: scrollX, count: columns.count) != nil
+    else { return 0 }
+    return BoardMetrics.edgeSpeed(pointer.x, extent: viewport.width)
+  }
+
+  private func lists(_ reader: ScrollViewProxy) -> some View {
+    GeometryReader { geo in
+      let viewport = geo.size
+      let drag = cardDrag(grab, in: viewport)
+      let slide = columnDrag(grab)
+      let speed = horizontalSpeed(in: viewport)
+      ScrollView(.horizontal) {
+        HStack(alignment: .top, spacing: BoardMetrics.gap) {
+          ForEach(Array(columns.enumerated()), id: \.element.id) { index, list in
+            movingColumn(list, index: index, viewport: viewport, drag: drag, slide: slide)
+              .id(list.id)
+          }
+          AddColumn().frame(width: BoardMetrics.addWidth)
+        }
+        .frame(height: viewport.height)
+        .background {
+          BoardAutoScroll(axis: .horizontal, speed: speed, trailingInset: BoardMetrics.addWidth + BoardMetrics.gap)
+        }
+        .coordinateSpace(.named("board"))
+        .onGeometryChange(for: CGRect.self) { proxy in
+          proxy.bounds(of: .scrollView(axis: .horizontal)) ?? .zero
+        } action: { visible = $0 }
+      }
+      .coordinateSpace(.named("boardViewport"))
+      .mask {
+        HStack(spacing: 0) {
+          LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+            .frame(width: BoardMetrics.fadeLength(hidden: visible.minX, extent: visible.width))
+          Color.black
+          LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+            .frame(width: BoardMetrics.fadeLength(hidden: contentWidth - visible.maxX, extent: visible.width))
+        }
+      }
+      .overlay(alignment: .topLeading) { dragPreview(drag, in: viewport) }
+      .onChange(of: columns.count) { old, new in
+        if new > old, let last = columns.last {
+          reader.scrollTo(last.id, anchor: .trailing)
+        }
+      }
+      .onChange(of: selectedColumn) {
+        if let selectedColumn, showDetails { reader.scrollTo(selectedColumn) }
+      }
+      .onChange(of: viewport.width) { previous, width in
+        // Keep a visible selection in view when the inspector or sidebar opens.
+        guard width < previous, let selectedColumn, showDetails, grab == nil,
+          let index = columns.firstIndex(where: { $0.id == selectedColumn }) else { return }
+        let x = CGFloat(index) * BoardMetrics.step - scrollX
+        if x < previous && x + BoardMetrics.width > width { reader.scrollTo(selectedColumn) }
+      }
+      .onChange(of: activeColumn) {
+        if let activeColumn {
+          draftColumn = activeColumn
+          reader.scrollTo(activeColumn)
+        }
+      }
       .onChange(of: store.focusID) {
         // A successful add also refocuses the field for continuous entry in the same column.
         if activeColumn == nil {
@@ -130,27 +258,61 @@ struct Board: View {
   private var selectedColumn: Int? {
     scope.tasks.first { $0.id == selection }?.status
   }
-  @ViewBuilder private var dragPreview: some View {
-    if let drag, let r = frames[drag.task.id] {
+  @ViewBuilder private func dragPreview(_ drag: CardDrag?, in viewport: CGSize) -> some View {
+    if let drag, let r = grab?.cardFrame {
+      let x = r.minX + drag.translation.width - scrollX
+      let y = r.minY + drag.translation.height
       Card(item: drag.task, origin: scope.origins[drag.task.id])
         .frame(width: r.width, height: r.height)
         .shadow(color: .black.opacity(0.24), radius: 12, y: 6)
-        .position(x: r.midX + drag.translation.width, y: r.midY + drag.translation.height)
+        .offset(
+          x: BoardMetrics.previewOrigin(x, length: r.width, extent: viewport.width),
+          y: BoardMetrics.previewOrigin(y, length: r.height, extent: viewport.height))
         .allowsHitTesting(false).accessibilityHidden(true)
     }
   }
-  func column(_ list: BoardColumn, _ size: CGSize) -> some View {
+  private func movingColumn(
+    _ list: BoardColumn, index: Int, viewport: CGSize, drag: CardDrag?, slide: ColumnDrag?
+  ) -> some View {
+    let lifted = slide?.source == index
+    let shift = slide?.shift(index) ?? 0
+    let origin = CGFloat(index) * BoardMetrics.step - scrollX
+    let previewX = BoardMetrics.previewOrigin(
+      origin + (slide?.translation ?? 0), length: BoardMetrics.width, extent: viewport.width)
+    let motion: Animation? = reduceMotion || slide == nil ? nil : .spring(duration: 0.26, bounce: 0.06)
+    return column(list, index: index, viewport: viewport, drag: drag)
+      .frame(width: BoardMetrics.width)
+      .background {
+        // A single opaque surface keeps cards in other columns out of the lifted list.
+        let well = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        if lifted {
+          well.fill(Color(white: scheme == .dark ? 0.15 : 0.94))
+            .shadow(color: .black.opacity(scheme == .dark ? 0.32 : 0.14), radius: 8, y: 2)
+        } else {
+          well.fill(.black.opacity(scheme == .dark ? 0.20 : 0.035))
+            .overlay { if drag?.column == list.id { well.fill(statusTint(list.id).opacity(0.085)) } }
+        }
+      }
+      .offset(x: shift)
+      .animation(motion, value: shift)
+      .offset(x: lifted ? previewX - origin : 0)
+      .zIndex(lifted ? 1 : 0)
+  }
+  private func column(_ list: BoardColumn, index: Int, viewport: CGSize, drag: CardDrag?) -> some View {
     let status = list.id
     let items = ordered(status)
     let preview = BoardReflow(items, status: status, drag: drag, frames: frames)
     let motion: Animation? = reduceMotion || drag == nil ? nil : .spring(duration: 0.24, bounce: 0.08)
-    let well = RoundedRectangle(cornerRadius: 22, style: .continuous)
     return VStack(alignment: .leading, spacing: 0) {
       ColumnHeading(column: list, count: items.count)
+        .highPriorityGesture(gesture(.column(status), in: viewport))
+        .accessibilityAction(named: "列表左移") { reorder(index, to: index - 1) }
+        .accessibilityAction(named: "列表右移") { reorder(index, to: index + 1) }
         .padding(.horizontal, 6).padding(.top, 7)
       BoardAddCard(status: status, activeColumn: $activeColumn)
         .padding(.horizontal, 10).padding(.top, 6)
-      BoardList(adding: activeColumn == status, firstID: items.first?.id) {
+      BoardList(adding: activeColumn == status, firstID: items.first?.id,
+        pointerY: drag?.column == status ? grab?.pointer.y : nil) {
         VStack(spacing: BoardReflow.spacing) {
           ForEach(items) { item in
             let selected = showDetails && selection == item.id
@@ -174,7 +336,7 @@ struct Board: View {
                 }
               )
               .opacity(drag?.task.id == item.id ? 0 : 1)
-              .gesture(gesture(item, size))
+              .gesture(gesture(.card(item), in: viewport))
               .onTapGesture { inspect(item.id) }
               .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
               .accessibilityAddTraits(selected ? .isSelected : [])
@@ -222,8 +384,6 @@ struct Board: View {
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(statusTint(status).opacity(drag?.column == status ? 0.085 : 0), in: well)
-    .background(.black.opacity(scheme == .dark ? 0.20 : 0.035), in: well)
   }
 }
 
@@ -231,8 +391,18 @@ struct Board: View {
 private struct BoardList<Content: View>: View {
   let adding: Bool
   let firstID: String?
+  let pointerY: CGFloat?
   @ViewBuilder let content: Content
+  @State private var verticalBounds: ClosedRange<CGFloat> = 0...0
   @State private var fade = EdgeInsets()
+
+  private var scrollSpeed: CGFloat {
+    guard let pointerY else { return 0 }
+    let top = verticalBounds.lowerBound
+    let speed = BoardMetrics.edgeSpeed(pointerY - top, extent: verticalBounds.upperBound - top)
+    let remaining = speed < 0 ? fade.top : fade.bottom
+    return remaining > 0 ? speed : 0
+  }
 
   var body: some View {
     ScrollViewReader { reader in
@@ -240,17 +410,22 @@ private struct BoardList<Content: View>: View {
         content
           .padding(.horizontal, 10)
           .padding(.vertical, 12)
+          .background { BoardAutoScroll(axis: .vertical, speed: scrollSpeed) }
           .onGeometryChange(for: EdgeInsets.self) { proxy in
             guard let viewport = proxy.bounds(of: .scrollView(axis: .vertical)) else {
               return EdgeInsets()
             }
-            let limit = min(26, viewport.height / 4)
             return EdgeInsets(
-              top: min(limit, max(0, viewport.minY)), leading: 0,
-              bottom: min(limit, max(0, proxy.size.height - viewport.maxY)), trailing: 0)
+              top: BoardMetrics.fadeLength(hidden: viewport.minY, extent: viewport.height), leading: 0,
+              bottom: BoardMetrics.fadeLength(hidden: proxy.size.height - viewport.maxY, extent: viewport.height),
+              trailing: 0)
           } action: { fade = $0 }
           .id("columnTop")
       }
+      .onGeometryChange(for: ClosedRange<CGFloat>.self) { proxy in
+        let frame = proxy.frame(in: .named("boardViewport"))
+        return frame.minY...frame.maxY
+      } action: { verticalBounds = $0 }
       .onChange(of: firstID) {
         if adding { reader.scrollTo("columnTop", anchor: .top) }
       }

@@ -11,8 +11,31 @@ export const columnIcons = [
   "lightbulb", "hammer", "magnifyingglass", "eye",
   "pause", "hourglass", "calendar", "paperplane",
 ];
-export const columnsFor = (repo) => repo.columns ?? defaultColumns;
-export const columnFor = (repo, status) => columnsFor(repo).find((c) => c.id === status);
+// Keep definitions in their original storage order for older backups and clients.
+// A list added since the last reorder (including on another device) goes last.
+export const columnDefinitions = (repo) => repo.columns ?? defaultColumns;
+export function columnsFor(repo) {
+  const columns = columnDefinitions(repo);
+  if (!repo.columnOrder) return columns;
+  const remaining = new Map(columns.map((c) => [c.id, c]));
+  const ordered = repo.columnOrder.map((id) => {
+    const column = remaining.get(id);
+    remaining.delete(id);
+    return column;
+  });
+  return [...ordered, ...remaining.values()];
+}
+export const columnFor = (repo, status) => columnDefinitions(repo).find((c) => c.id === status);
+
+export function moveColumn(repo, { id, target }) {
+  const order = columnsFor(repo).map((c) => c.id);
+  const from = order.indexOf(id), to = order.indexOf(target);
+  if (from < 0 || to < 0) throw Error("看板列表已变化，请重新拖动。");
+  if (from === to) return repo;
+  order.splice(from, 1);
+  order.splice(to, 0, id);
+  return { ...repo, columnOrder: order, columnOrderChangedAt: Date.now() };
+}
 
 export function checkColumns(columns) {
   if (!Array.isArray(columns) || columns.length < defaultColumns.length)
@@ -33,7 +56,7 @@ export function checkColumns(columns) {
 }
 
 export function saveColumn(repo, { id, name, icon }) {
-  const columns = [...columnsFor(repo)];
+  const columns = [...columnDefinitions(repo)];
   const now = Date.now();
   const title = name.trim();
   if (id == null) {
@@ -58,9 +81,9 @@ export function saveColumn(repo, { id, name, icon }) {
 
 // Carry only the definitions referenced by transferred tasks and their snapshots.
 export function includeColumns(from, to, statuses) {
-  const missing = columnsFor(from).filter((c) => statuses.has(c.id) && !columnFor(to, c.id));
+  const missing = columnDefinitions(from).filter((c) => statuses.has(c.id) && !columnFor(to, c.id));
   if (!missing.length) return;
-  const columns = [...columnsFor(to), ...missing];
+  const columns = [...columnDefinitions(to), ...missing];
   checkColumns(columns);
   to.columns = columns;
 }

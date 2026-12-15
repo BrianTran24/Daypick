@@ -116,6 +116,7 @@ import Foundation
     precondition((try? Vault.open(tampered, password: pass)) == nil)
     precondition((try? Vault.open(native, password: "wrong-password-test")) == nil)
     precondition(w.branch.tasks.count == 8)
+    try MigrationTests.run(root: root, script: script)
     try checkBranchDetails(root: root, script: script, original: w.space)
     try checkMainOverview(root: root, script: script)
     precondition(store.change("branch", ["name": "独立分支"]))
@@ -213,11 +214,85 @@ import Foundation
     try testSidebarActions(root: root, script: script)
     testBoardInspector(root: root, script: script)
     testGraphInspector(root: root, script: script)
+    testDateInspectors(root: root, script: script)
+    testHeatmapGroups()
+    testGraphSpacing()
+    testGraphTimeAxis()
+    testGraphDays()
     try await testInspectorAutosave(root: root, script: script)
     testBoardReflow()
+    testBoardEdges()
+    testColumnDrag(root: root, script: script)
     print("Story navigation, parallel branches and menu aim passed")
     print("Task branch grouping, linking, persistence and orphan recovery passed")
     print("Native workspace, branch, task, persistence and vault checks passed")
+  }
+
+  @MainActor private static func testColumnDrag(root: URL, script: URL) {
+    let step = BoardMetrics.step
+    let slide = ColumnDrag(source: 1, translation: 2 * step, count: 5)
+    precondition(slide.target == 3)
+    precondition((0..<5).map(slide.shift) == [0, 0, -step, -step, 0])
+    let left = ColumnDrag(source: 2, translation: -4 * step, count: 4)
+    precondition(left.target == 0 && (0..<4).map(left.shift) == [step, step, 0, 0])
+    precondition(ColumnDrag(source: 0, translation: step * 0.49, count: 3).target == 0)
+    precondition(ColumnDrag(source: 0, translation: step * 0.51, count: 3).target == 1)
+    precondition(ColumnDrag(source: 1, translation: 5 * step, count: 3).target == 2)
+    precondition(BoardMetrics.index(at: 2 * step + 18, count: 4) == 2)
+    precondition(BoardMetrics.index(at: 4 * step + 18, count: 4) == nil)
+    precondition(BoardMetrics.index(at: -1, count: 4) == nil)
+    let viewport = CGSize(width: 2 * step, height: 460)
+    func next(_ x: CGFloat, _ scrollX: CGFloat) -> Int? {
+      BoardMetrics.nextIndex(pointer: CGPoint(x: x, y: 24), viewport: viewport, scrollX: scrollX, count: 5)
+    }
+    precondition(next(8, 0) == nil && next(8, step) == 0)
+    precondition(next(viewport.width - 8, step) == 3)
+    precondition(next(viewport.width - 8, 3 * step) == nil)
+    precondition(next(viewport.width / 2, step) == nil && next(-1, step) == nil)
+
+    let folder = root.appendingPathComponent("list-order")
+    let store = Store(root: folder, script: script)
+    let original = store.workspace!.taskScope.tasks
+    precondition(store.change("moveColumn", ["id": 2, "target": 0]))
+    precondition(store.workspace!.space.boardColumns.map(\.id) == [2, 0, 1])
+    precondition(store.workspace!.taskScope.boardItem(nil, filter: -1)?.status == 2)
+    precondition(store.change("saveColumn", ["name": "空列表", "icon": "tray"]))
+    let extra = store.workspace!.space.boardColumns.last!.id
+    precondition(store.change("moveColumn", ["id": extra, "target": 0]))
+    let restored = Store(root: folder, script: script)
+    precondition(restored.workspace!.space.boardColumns.map(\.id) == [2, extra, 0, 1])
+    precondition(restored.workspace!.taskScope.tasks == original)
+    print("Board list positions, edge scrolling, independent task status and persisted order passed")
+  }
+
+  private static func testBoardEdges() {
+    let size = CGSize(width: 600, height: 400)
+    let far = BoardMetrics.edgeSpeed(2, extent: size.width)
+    let near = BoardMetrics.edgeSpeed(40, extent: size.width)
+    precondition(far < near && near < 0)
+    precondition(BoardMetrics.edgeSpeed(598, extent: size.width) == -far)
+    precondition(BoardMetrics.edgeSpeed(300, extent: size.width) == 0)
+    precondition(BoardMetrics.edgeSpeed(0, extent: 0) == 0)
+    precondition(BoardMetrics.edgeSpeed(398, extent: size.height) > 0)
+    precondition(BoardMetrics.edgeSpeed(2, extent: size.height) < 0)
+
+    // Even a sub-point of remaining travel must be scrollable at both limits.
+    let left = CGPoint(x: 2, y: 20), right = CGPoint(x: 598, y: 20)
+    let end = 5 * BoardMetrics.step - BoardMetrics.gap - size.width
+    precondition(BoardMetrics.nextIndex(pointer: left, viewport: size, scrollX: 0.5, count: 5) == 0)
+    precondition(BoardMetrics.nextIndex(pointer: right, viewport: size, scrollX: end - 0.5, count: 5) == 4)
+    precondition(BoardMetrics.nextIndex(pointer: right, viewport: size, scrollX: end, count: 5) == nil)
+    precondition(BoardMetrics.nextIndex(pointer: right, viewport: size, scrollX: 0, count: 2) == nil)
+    precondition(BoardMetrics.nextIndex(pointer: CGPoint(x: 598, y: -1), viewport: size, scrollX: 0, count: 5) == nil)
+
+    precondition(BoardMetrics.fadeLength(hidden: -5, extent: 600) == 0)
+    precondition(BoardMetrics.fadeLength(hidden: 9, extent: 600) == 9)
+    precondition(BoardMetrics.fadeLength(hidden: 120, extent: 80) == 20)
+    precondition(BoardMetrics.previewOrigin(-100, length: 256, extent: 600) == 0)
+    precondition(BoardMetrics.previewOrigin(100, length: 256, extent: 600) == 100)
+    precondition(BoardMetrics.previewOrigin(520, length: 256, extent: 600) == 344)
+    precondition(BoardMetrics.previewOrigin(390, length: 80, extent: 400) == 320)
+    print("Board edge acceleration, scroll limits, preview placement and fades passed")
   }
 
   private static func testBoardReflow() {
@@ -333,6 +408,125 @@ import Foundation
     print("Board inspector selection, branch ownership, draft conflict and saving after drag passed")
   }
 
+  private static func testGraphTimeAxis() {
+    let now = Clock.date("2027-01-02", 720)
+    func key(_ date: Date) -> String { String(Int64(date.timeIntervalSince1970 * 1000)) }
+    var axis = GraphTimeAxis()
+    axis.append(key: "unknown", columns: 0..<1)
+    precondition(axis.isEmpty)
+    let first = Clock.date("2026-12-31", 1439)
+    axis.append(key: key(first), columns: 1..<3)
+    axis.append(key: key(first.addingTimeInterval(57)), columns: 3..<4)
+    axis.append(key: key(Clock.date("2027-01-01")), columns: 4..<5)
+    axis.append(key: key(Clock.date("2027-01-01", 62)), columns: 5..<6)
+    axis.append(key: key(Clock.date("2027-01-02", 62)), columns: 6..<7)
+    let centers: [CGFloat] = [46, 122, 198, 274, 461, 537, 613]
+    precondition(axis.undatedTicks(centers: centers, offset: 0, width: 660) == [46])
+    precondition(axis.undatedTicks(centers: centers, offset: -118, width: 350).isEmpty)
+    var legacy = GraphTimeAxis()
+    legacy.append(key: "unknown", columns: 0..<6)
+    precondition(legacy.undatedTicks(centers: centers, offset: -118, width: 350) == [4, 80, 156, 343])
+    precondition(legacy.ticks(centers: centers, offset: 0, width: 660).isEmpty)
+    let all = axis.ticks(centers: centers, offset: 0, width: 660, now: now)
+    precondition(all.map(\.x) == Array(centers.dropFirst()))
+    precondition(all.compactMap(\.day) == ["2026/12/31", "1月1日", "今天"])
+    precondition(all.compactMap(\.time) == ["23:59", "00:00", "01:02", "01:02"])
+    precondition(all.filter(\.today).map(\.id) == [6])
+    // The first and last ticks barely peek in. Labels move to fully visible columns.
+    let part = axis.ticks(centers: centers, offset: -118, width: 350, now: now)
+    precondition(part.map(\.x) == [4, 80, 156, 343])
+    precondition(part.map(\.day) == [nil, "2026/12/31", nil, nil])
+    precondition(part.map(\.time) == [nil, "23:59", nil, nil])
+    precondition(part[2].date == first.addingTimeInterval(57))
+    print("Graph creation dates, shared minutes, year boundaries and scrolling passed")
+  }
+
+  private static func testGraphDays() {
+    let today = Clock.date("2026-12-15")
+    func key(_ day: String, _ minutes: Int) -> String {
+      String(Int64(Clock.date(day, minutes).timeIntervalSince1970 * 1000))
+    }
+    let a = key("2026-12-01", 540), b = key("2026-12-01", 600), c = key("2026-12-01", 1020)
+    func task(_ id: String, _ day: String, _ due: Int = 600) -> Item {
+      Item(id: id, title: id, notes: "", day: day, due: due, priority: 1, status: 0, rank: 0)
+    }
+    let main = BranchLine(id: "main", name: "主线", merged: false, completed: false, forkKey: nil,
+      index: 0, colorSlot: 0, slots: [b: [task("B", "2026-12-01")], c: [task("C", "2026-12-05")]])
+    func branch(_ items: [Item], closed: Bool = false, solo: Bool = false) -> BranchLine {
+      BranchLine(id: "side", name: "支线", merged: false, completed: closed, forkKey: a,
+        index: solo ? 0 : 1, colorSlot: 1, slots: [a: items])
+    }
+    let screen = CGSize(width: 900, height: 400)
+    let layout = GraphLayout(GraphData(dates: [a,b,c], rows: [branch([task("A", "2026-12-02")]), main]))
+    let plot = GraphSpacing(viewport: screen, layout: layout)
+    let ticks = plot.dayTicks(layout, offset: 0, width: screen.width, now: today)
+    precondition(ticks.map { Clock.key($0.date) } ==
+      ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"])
+    precondition(ticks.compactMap(\.day) == ["12.1", "12.3", "12.5"] && ticks.allSatisfy { $0.time == nil })
+    let points = Dictionary(uniqueKeysWithValues: layout.nodes.values.joined().map { ($0.item.id, plot.x($0)) })
+    precondition(points["B"] == ticks[0].x && points["A"] == ticks[1].x && points["C"] == ticks[4].x)
+    let compact = GraphSpacing(viewport: CGSize(width: 588, height: 400), layout: layout)
+    precondition(compact.width == 588 && compact.centers.last! <= compact.width - 36)
+    let origin = plot.path(row: 0, layout: layout)!.origin
+    precondition(origin == ticks[0].x && abs((ticks[4].x - origin) / 4 - (ticks[1].x - origin)) < 0.001)
+    let visible = plot.dayTicks(layout, offset: -ticks[2].x + 40, width: 320, now: today)
+    precondition(visible.first?.id == 2 && visible.first?.x == 40 && visible.first?.day == "12.3")
+
+    let shared = [task("late", "2026-12-03", 1200), task("early", "2026-12-03", 480)]
+    let solo = GraphLayout(GraphData(dates: [a], rows: [branch(shared, solo: true)]))
+    let straight = GraphSpacing(viewport: screen, layout: solo)
+    let nodes = solo.nodes["side"]!
+    precondition(straight.turns.isEmpty && nodes.map(\.item.id) == ["early", "late"])
+    precondition(straight.x(nodes[1]) - straight.x(nodes[0]) >= 36)
+    let sharedTicks = straight.dayTicks(solo, offset: 0, width: screen.width, now: today)
+    precondition(sharedTicks.count == 3 && sharedTicks.last?.x == (straight.x(nodes[1]) + straight.x(nodes[0])) / 2)
+    let done = GraphLayout(GraphData(dates: [a,b,c], rows: [branch(shared, closed: true), main]))
+    let closed = GraphSpacing(viewport: screen, layout: done)
+    let pairedTicks = closed.dayTicks(done, offset: 0, width: screen.width, now: today)
+    let step = pairedTicks[1].x - pairedTicks[0].x
+    precondition(zip(pairedTicks, pairedTicks.dropFirst()).allSatisfy { abs($1.x - $0.x - step) < 0.001 })
+    let turn = closed.path(row: 0, layout: done)!
+    precondition(turn.origin == closed.centers[0] && turn.returnStart! > closed.x(done.nodes["side"]!.last!))
+    precondition(turn.returnEnd! > turn.returnStart! && turn.returnEnd! < closed.width)
+
+    let old = BranchLine(id: "main", name: "旧任务", merged: false, completed: false, forkKey: nil,
+      index: 0, colorSlot: 0, slots: ["unknown": [task("legacy", "2026-12-23")], a: [task("undated", "")]])
+    let legacy = GraphLayout(GraphData(dates: ["unknown",a], rows: [old]))
+    let partial = GraphSpacing(viewport: screen, layout: legacy)
+    precondition(partial.undatedTicks(legacy, offset: 0, width: 900).count == 1)
+    precondition(partial.dayTicks(legacy, offset: 0, width: 900, now: today).compactMap(\.day) == ["12.1"])
+    let far = GraphLayout(GraphData(dates: [a], rows: [branch([task("long", "2050-01-01")], solo: true)]))
+    let sparse = GraphSpacing(viewport: screen, layout: far)
+    precondition(sparse.centers.count == 2 && far.days.last! > 8000)
+    let right = sparse.dayTicks(far, offset: 900 - sparse.width, width: 900, now: today)
+    precondition(right.count < 15 && right.last?.day == "2050.1.1")
+    print("Daily graph, deadline placement, shared days, fork, return, scrolling and legacy dates passed")
+  }
+
+  private static func testGraphSpacing() {
+    let narrow = CGSize(width: 360, height: 500)
+    let graph = GraphSpacing(viewport: narrow, columns: 5, rows: 4, main: 2, turns: [
+      0: .init(fork: 0, merge: 4), 1: .init(fork: 2, merge: nil), 3: .init(fork: 1, merge: 1),
+    ])
+    let x = graph.centers
+    let outer = graph.runs[0]!, inner = graph.runs[1]!
+    // Both turns of the outer branch must fit, even at the first and last time ticks.
+    precondition(outer > abs(graph.y(0) - graph.y(2)) && inner > graph.lane)
+    precondition(x[0] - GraphSpacing.clearance - outer > 6)
+    precondition(x[4] + GraphSpacing.clearance + outer < graph.width - 6)
+    // Adjacent forks and returns share a gap without crossing either icon's hit area.
+    precondition(x[2] - x[1] >= inner + 36 - 0.001)
+    precondition(x[2] - x[1] > x[3] - x[2])
+    precondition(zip(x, x.dropFirst()).allSatisfy { $1 > $0 })
+    let solo = GraphSpacing(viewport: narrow, columns: 2, rows: 1, main: 0, turns: [:])
+    precondition(solo.runs.isEmpty && solo.width == narrow.width)
+    let empty = GraphSpacing(viewport: narrow, columns: 0, rows: 2, main: 1,
+      turns: [0: .init(fork: 0, merge: 0)])
+    precondition(empty.centers[0] > empty.runs[0]!)
+    precondition(empty.width - empty.centers[0] > empty.runs[0]!)
+    print("Branch curves, shared gaps, edge turns and empty archived tracks passed")
+  }
+
   @MainActor static func testGraphInspector(root: URL, script: URL) {
     let store = Store(root: root.appendingPathComponent("graph-inspector"), script: script)
     let main = store.workspace!.selection
@@ -356,6 +550,96 @@ import Foundation
     store.select(owner.repoId, owner.branchId)
     precondition(store.workspace!.branch.ownTasks.first?.title == "图中修改")
     print("Graph inspector ignores board filters and saves to the originating branch on navigation")
+  }
+
+  @MainActor private static func testDateInspectors(root: URL, script: URL) {
+    let folder = root.appendingPathComponent("date-inspectors")
+    let store = Store(root: folder, script: script)
+    let main = store.workspace!.selection
+    precondition(store.change("branch", ["name": "排期支线"]))
+    let owner = store.workspace!.selection
+    store.draft = "跨月任务"
+    store.composerDeadline = Clock.date("2032-01-02", 660)
+    store.add()
+    let task = store.workspace!.branch.ownTasks[0]
+    store.select(main.repoId)
+    func selected(undated: Bool = false) -> Item? {
+      store.workspace!.taskScope.inspectorItem(
+        task.id, page: store.page, filter: store.filter, day: store.day,
+        period: store.period, undated: undated)
+    }
+    store.page = .calendar
+    precondition(store.page.supportsInspector)
+    store.filter = (task.priority + 1) % 3
+    store.day = Clock.date("2031-12-31")
+    store.period = 0
+    precondition(selected() == nil)
+    // The next month's visible spillover days must still open the clicked task.
+    for period in [1, 2] {
+      store.period = period
+      precondition(selected() == task)
+    }
+    store.day = task.date
+    store.period = 0
+    precondition(selected() == task && store.workspace!.taskScope.owners[task.id] == owner)
+    store.editInspector(task.id, owner: owner, \.title, to: "日历修改")
+    store.page = .heat
+    precondition(store.page.supportsInspector && selected() == nil)
+    store.filter = task.priority
+    precondition(selected()?.title == "日历修改")
+    store.day = Clock.add(task.date, 1)
+    precondition(selected() == nil)
+    store.day = task.date
+    store.editInspector(task.id, owner: owner, \.deadline, to: nil)
+    precondition(selected() == nil && selected(undated: true)?.id == task.id)
+    store.editInspector(task.id, owner: owner, \.notes, to: "热力图修改")
+    store.page = .calendar
+    precondition(selected() == nil && store.workspace!.selection == main)
+    let restored = Store(root: folder, script: script)
+    restored.select(owner.repoId, owner.branchId)
+    let saved = restored.workspace!.branch.ownTasks[0]
+    precondition(saved.title == "日历修改" && saved.notes == "热力图修改" && saved.deadline == nil)
+    print("Calendar and heatmap inspector selection, filtering and branch autosave passed")
+  }
+
+  private static func testHeatmapGroups() {
+    let ada = GitHubMember(id: 71, login: "ada")
+    let ben = GitHubMember(id: 72, login: "Ben")
+    func task(_ id: String, _ day: String, _ due: Int, _ level: Int, _ status: Int,
+      _ people: [GitHubMember] = []) -> Item {
+      var task = Item(id: id, title: id, notes: "", day: day, due: due,
+        priority: level, status: status, rank: 0)
+      task.assignees = people
+      return task
+    }
+    let columns = [BoardColumn(id: 103, name: "复核", icon: "eye"),
+      BoardColumn.defaults[2], BoardColumn.defaults[0], BoardColumn.defaults[1]]
+    let date = Clock.date("2026-12-15")
+    let all = [
+      task("无日期", "", 1439, 2, 0),
+      task("两人", "2026-12-15", 960, 0, 103, [ben, ada]),
+      task("下一年", "2027-01-01", 0, 1, 1, [ben]),
+      task("当天较早", "2026-12-15", 600, 1, 2, [ada]),
+      task("次日", "2026-12-16", 600, 0, 0, [ben]),
+    ]
+    let year = HeatmapTasks(all, yearOf: date, filter: -1, selectedDay: nil)
+    precondition(year.deadlineCount == 3 && year.counts["2026-12-15"] == 2)
+    precondition(year.items.map(\.id) == ["当天较早", "两人", "次日", "无日期"])
+    let people = year.sections(by: .assignee, columns: columns)
+    precondition(people.map(\.id) == [.assignee(71), .assignee(72), .assignee(nil)])
+    precondition(people.map { $0.tasks.map(\.id) } == [["当天较早", "两人"], ["两人", "次日"], ["无日期"]])
+    let levels = year.sections(by: .priority, columns: columns)
+    precondition(levels.map(\.id) == [.priority(2), .priority(1), .priority(0)])
+    precondition(levels.map { $0.tasks.count } == [1, 1, 2])
+    let statuses = year.sections(by: .status, columns: columns)
+    precondition(statuses.map(\.id) == [.status(103), .status(2), .status(0)])
+    precondition(statuses[2].tasks.map(\.id) == ["次日", "无日期"])
+    let day = HeatmapTasks(all, yearOf: date, filter: 0, selectedDay: Clock.key(date))
+    precondition(day.items.map(\.id) == ["两人"] && day.deadlineCount == 2)
+    precondition(day.counts[Clock.key(date)] == 1 && day.sections(by: .assignee, columns: columns).count == 2)
+    let empty = HeatmapTasks(all, yearOf: date, filter: -1, selectedDay: "2026-12-31")
+    precondition(HeatmapDimension.allCases.allSatisfy { empty.sections(by: $0, columns: columns).isEmpty })
+    print("Heatmap date selection, assignees, priorities, ordered custom statuses and counts passed")
   }
 
   @MainActor static func testInspectorAutosave(root: URL, script: URL) async throws {

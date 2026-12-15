@@ -15,7 +15,122 @@ private final class TestSecrets: SyncSecrets, @unchecked Sendable {
   func remove(_ address: String) { lock.withLock { value = nil } }
 }
 
+private actor InvitationServer {
+  var sent = false
+  var accepted = false
+  var writes = [String]()
+  func accept() { sent = false; accepted = true }
+
+  func serve(_ request: URLRequest) -> (Data, URLResponse) {
+    let url = request.url!
+    precondition(url.scheme == "https" && url.host == "api.github.com")
+    precondition(request.httpBody == nil && !url.absoluteString.contains("github_pat"))
+    let auth = request.value(forHTTPHeaderField: "Authorization")
+    precondition(auth == "Bearer github_pat_admin" || auth == "Bearer github_pat_read")
+    let method = request.httpMethod!
+    let user = #"{"id":583231,"login":"octocat"}"#
+    let team = #"{"id":10137,"login":"editor","role_name":"admin"},{"id":9919,"login":"designer","permissions":{"push":true,"pull":true}}"#
+    let invitation = #"{"id":47,"permissions":"write","invitee":"# + user + "}"
+    var body = ""
+    var code = 200
+    var headers = [String: String]()
+    switch (method, url.path) {
+    case ("GET", "/user"):
+      body = #"{"id":10137,"login":"editor"}"#
+    case ("GET", "/users/octocat"):
+      body = user
+    case ("GET", "/users/missing"):
+      code = 404
+    case ("GET", "/repos/Example/Work/collaborators"):
+      body = "[" + team + (accepted ? "," + user : "") + "]"
+    case ("GET", "/repos/Example/Work/invitations"):
+      if auth == "Bearer github_pat_read" {
+        code = 403
+      } else if url.query == "per_page=100&page=1" {
+        body = #"[{"id":31,"permissions":"read","invitee":{"id":345,"login":"reviewer"}}]"#
+        if sent { headers["Link"] = #"<https://api.github.com/repos/Example/Work/invitations?page=2>; rel="next""# }
+      } else {
+        precondition(sent && url.query == "per_page=100&page=2")
+        body = "[" + invitation + "]"
+      }
+    case ("PUT", "/repos/Example/Work/collaborators/octocat"):
+      precondition(!sent && !accepted && request.value(forHTTPHeaderField: "Content-Length") == "0")
+      writes.append(method)
+      sent = true
+      body = invitation
+      code = 201
+    case ("DELETE", "/repos/Example/Work/invitations/47"):
+      precondition(sent && !accepted)
+      writes.append(method)
+      sent = false
+      code = 204
+    default: fatalError("Unexpected collaborator request")
+    }
+    return (Data(body.utf8), HTTPURLResponse(
+      url: url, statusCode: code, httpVersion: nil, headerFields: headers)!)
+  }
+}
+
 @main @MainActor struct RepositorySyncTests {
+  static func checkInvitations(_ root: URL, script: URL, address: String) async throws {
+    let keys = TestSecrets()
+    let server = InvitationServer()
+    let service = MemberService(secrets: keys) { await server.serve($0) }
+    let store = Store(root: root.appendingPathComponent("invites"), script: script, memberService: service)
+    precondition(store.setRepository((address, false)))
+    let repo = try GitHubRepository(address)
+    let token = "github_pat_admin"
+    let original = try store.query("repos")
+    try await store.refreshMembers(token: token)
+    precondition(store.profile.directory?.roles == ["10137": "admin", "9919": "push"])
+    func fails(_ text: String, _ work: () async throws -> Void) async {
+      do { try await work(); fatalError("Expected invitation failure") }
+      catch { precondition(error.localizedDescription.contains(text)) }
+    }
+    for invalid in ["@../user", "name?value", "a b", "github_pat_secret", ""] {
+      await fails("用户名") { _ = try await service.lookup(invalid, token: token) }
+    }
+    await fails("找不到") { _ = try await service.lookup("missing", token: token) }
+    await fails("Administration") { _ = try await service.pending(repo, token: "github_pat_read") }
+    let user = try await service.lookup(" @octocat ", token: token)
+    precondition(user.id == 583231 && user.label == "@octocat")
+    await fails("账号已变更") {
+      _ = try await store.manageInvitation(.send(GitHubMember(id: 4, login: user.login)), for: repo)
+    }
+    let sent = try await store.manageInvitation(.send(user), for: repo)
+    precondition(sent.contains("等待"))
+    let pending = try await service.pending(repo, token: token)
+    precondition(pending.map(\.id) == [31, 47] && pending[1].invitee == user)
+    await fails("待接受") { _ = try await store.manageInvitation(.send(user), for: repo) }
+    try await store.refreshMembers()
+    precondition(store.profile.directory?.members.contains(user) == false)
+    let cached = try String(contentsOf: store.root.appendingPathComponent("collaboration.json"), encoding: .utf8)
+    precondition(!cached.contains("octocat") && !cached.contains(token))
+    _ = try await store.manageInvitation(.cancel(pending[1]), for: repo)
+    let left = try await service.pending(repo, token: token)
+    precondition(left.map(\.id) == [31])
+    await fails("失效") { _ = try await store.manageInvitation(.cancel(pending[1]), for: repo) }
+    _ = try await store.manageInvitation(.send(user), for: repo)
+    await server.accept()
+    await fails("已经是") { _ = try await store.manageInvitation(.send(user), for: repo) }
+    await fails("失效") { _ = try await store.manageInvitation(.cancel(pending[1]), for: repo) }
+    try await store.refreshMembers()
+    precondition(store.profile.directory?.members.contains(user) == true)
+    let after = try store.query("repos")
+    precondition(after == original)
+    store.draft = "确认交付 明天"
+    store.draftAssignees = [user]
+    store.add()
+    precondition(store.workspace!.branch.tasks.first?.assignees == [user])
+    let tasks = try store.query("repos")
+    precondition(!tasks.contains(token) && !tasks.contains("reviewer") && !tasks.contains("role_name"))
+    precondition(store.setRepository(("Example/Another", false)))
+    await fails("验证") { _ = try await store.manageInvitation(.send(user), for: repo) }
+    let writes = await server.writes
+    precondition(writes == ["PUT", "DELETE", "PUT"])
+    print("Invitation lookup, role mapping, paging, stale actions, cancellation and accepted assignees passed")
+  }
+
   static func checkPeople(_ root: URL, script: URL, address: String) async throws {
     struct Event: Decodable {
       let author: ChangeAuthor?
@@ -199,6 +314,7 @@ private final class TestSecrets: SyncSecrets, @unchecked Sendable {
     let remote = root.appendingPathComponent("sync.git")
     let address = "git@github.com:Example/Work.git"
     try await checkPeople(root, script: script, address: address)
+    try await checkInvitations(root, script: script, address: address)
     let password = "test-only-\(UUID().uuidString)"
     let keysA = TestSecrets()
     let keysB = TestSecrets()

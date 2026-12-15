@@ -74,7 +74,7 @@ async function host() {
     .replaceAll(">Daypick<", ">Daypick Live<");
   writeFileSync(join(app, "Info.plist"), plist);
   execFileSync("node_modules/.bin/esbuild", [
-    "macos/Domain.js",
+    "macos/Storage.js",
     "--bundle",
     "--format=iife",
     "--global-name=Domain",
@@ -98,6 +98,9 @@ async function host() {
     "macos/Native/Vault.swift",
     "macos/Native/RepositorySync.swift",
     "macos/Native/RepositoryPeople.swift",
+    ...readdirSync("macos/Core").filter((f) => f.endsWith(".swift")).map((f) => "macos/Core/" + f),
+    ...readdirSync("macos/Updates").filter((f) => f.endsWith(".swift")).map((f) => "macos/Updates/" + f),
+    "macos/WorkspaceStorage.swift",
     "macos/Git.swift",
     "-o",
     join(libs, "libDaypickCore.dylib"),
@@ -175,6 +178,7 @@ try {
   process.exit(1);
 }
 const client = spawn(join(bin, "Daypick Live"), [], { stdio: "inherit" });
+const coreWatcher = watch("macos/Core", () => console.warn("核心逻辑有变更，请重启预览。"));
 const watcher = watch("macos/Native", (_, file) => {
   if (!file?.endsWith(".swift")) return;
   if (["Store.swift", "Vault.swift", "RepositorySync.swift", "RepositoryPeople.swift"].includes(file)) {
@@ -188,6 +192,7 @@ client.on("exit", (code) => {
   done = true;
   clearTimeout(debounce);
   watcher.close();
+  coreWatcher.close();
   if (!building) cleanup();
   process.exitCode = code ?? 0;
 });

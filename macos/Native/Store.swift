@@ -1,248 +1,43 @@
-import JavaScriptCore
 import SwiftUI
 
-struct TaskTag: Decodable, Hashable, Identifiable {
-  let name, color: String
-  var id: String { name.lowercased() }
-  var fields: [String: String] { ["name": name, "color": color] }
-}
-
-private struct EntryHint: Decodable {
-  let title, notes, day, error: String?
-  let due, priority: Int?
-}
-
-struct Item: Decodable, Identifiable, Equatable {
-  let id: String
-  private(set) var createdAt: Int64?
-  var tags: [TaskTag]?
-  var assignee: GitHubMember?
-  private(set) var additionalAssignees: [GitHubMember]?
-  var assignees: [GitHubMember] {
-    get { assignee.map { [$0] + (additionalAssignees ?? []) } ?? [] }
-    set {
-      assignee = newValue.first
-      additionalAssignees = newValue.count > 1 ? Array(newValue.dropFirst()) : nil
+extension TaskScope {
+  func inspectorItem(
+    _ id: String?, page: Page, filter: Int, day: Date = Date(), period: Int = 1,
+    undated: Bool = false, heatmap: HeatmapTasks? = nil
+  ) -> Item? {
+    let days: ClosedRange<String>
+    switch page {
+    case .board: return boardItem(id, filter: filter)
+    case .graph: return boardItem(id, filter: -1)
+    case .calendar:
+      days = ScheduleRange(day, period: period).days
+    case .heat:
+      let list = heatmap ?? HeatmapTasks(tasks, yearOf: day, filter: filter,
+        selectedDay: undated ? "" : Clock.key(day))
+      return list.items.first { $0.id == id } ?? list.items.first
     }
-  }
-  var title, notes, day: String
-  var due, priority, status: Int
-  var rank: Double
-  var date: Date { Clock.date(day.isEmpty ? Clock.today : day, due) }
-  var deadline: Date? {
-    get { day.isEmpty ? nil : date }
-    set {
-      day = newValue.map(Clock.key) ?? ""
-      due = newValue.map(Clock.minutes) ?? 1439
-    }
-  }
-  var selectedTags: [TaskTag] {
-    get { tags ?? [] }
-    set { tags = newValue.isEmpty ? nil : newValue }
-  }
-  var time: String { String(format: "%02d:%02d", due / 60, due % 60) }
-  var stamp: String {
-    day.isEmpty
-      ? ""
-      : (day == Clock.today ? "今天" : String(day.suffix(5)).replacingOccurrences(of: "-", with: "/"))
-        + " " + time
-  }
-}
-struct TaskDraft {
-  let original: Item
-  let item: Item
-
-  // Dragging and reordering do not touch the fields edited in the inspector.
-  func matches(_ task: Item) -> Bool {
-    var base = original
-    base.status = task.status
-    base.rank = task.rank
-    return base == task
-  }
-}
-
-struct Branch: Decodable, Identifiable {
-  private struct BaseTask: Decodable { let id: String }
-  private let base: [BaseTask]?
-  let id, name: String
-  let tasks: [Item]
-  // Keep the full legacy fork for merges. Only tasks created here belong in the detail pane.
-  var ownTasks: [Item] {
-    guard let base, !base.isEmpty else { return tasks }
-    let inherited = Set(base.map(\.id))
-    return tasks.filter { !inherited.contains($0.id) }
-  }
-  let parentTaskId: String?
-  let parallel: Bool?
-  let colorSlot: Int?
-  var label: String { id == "main" ? "主线" : name }
-}
-// Keep task ownership out of the serialized workspace. A main-line selection
-// includes its active branches, while a branch selection only includes itself.
-struct TaskScope {
-  private(set) var tasks = [Item]()
-  private(set) var origins = [String: String]()
-  private(set) var owners = [String: Selection]()
-  private let columnOrder: [Int: Int]
-
-  init(_ line: Space, selected: Branch) {
-    columnOrder = Dictionary(uniqueKeysWithValues: line.boardColumns.enumerated().map { ($1.id, $0) })
-    let overview = selected.id == "main"
-    var seen = Set<String>()
-    for branch in overview ? line.branches : [selected] {
-      for task in branch.ownTasks where seen.insert(task.id).inserted {
-        tasks.append(task)
-        owners[task.id] = Selection(repoId: line.id, branchId: branch.id)
-        if overview && branch.id != "main" { origins[task.id] = branch.name }
-      }
-    }
-  }
-
-  func inspectorItem(_ id: String?, page: Page, filter: Int) -> Item? {
-    // The graph includes tasks of every priority, even when the board is filtered.
-    boardItem(id, filter: page == .board ? filter : -1)
-  }
-
-  func boardItem(_ id: String?, filter: Int) -> Item? {
+    // Keep the inspector on a visible task when navigating dates or changing filters.
     var first: Item?
-    for task in tasks where filter < 0 || task.priority == filter {
+    for task in tasks where days.contains(task.day) {
       if task.id == id { return task }
-      if let current = first,
-        (columnOrder[current.status] ?? 0, current.rank) <= (columnOrder[task.status] ?? 0, task.rank)
-      { continue }
+      if let current = first, (current.day, current.due) <= (task.day, task.due) { continue }
       first = task
     }
     return first
   }
 }
-struct Archive: Decodable, Identifiable {
-  let id, name: String
-  let state: String?
-  let colorSlot: Int?
-  let tasks: [Item]?
-}
-// A repository is one main line. Old files have a single repository per story.
-struct Space: Decodable, Identifiable {
-  let columns: [BoardColumn]?
-  var boardColumns: [BoardColumn] { columns ?? BoardColumn.defaults }
-  let spaceId, lineName: String?
-  var storyID: String { spaceId ?? id }
-  var lineTitle: String { lineName ?? "默认主线" }
-  let id, name: String
-  let branches: [Branch]
-  let history: [Archive]
-  var tasks: [Item] { branches[0].tasks }
-  var taskCount: Int { TaskScope(self, selected: branches[0]).tasks.count }
-  var branchGroups: [String?: [Branch]] {
-    let ids = Set(tasks.map(\.id))
-    return Dictionary(grouping: branches.dropFirst()) { branch in
-      guard let id = branch.parentTaskId, ids.contains(id) else { return nil }
-      return id
-    }
-  }
-  // Older workspaces use their unfiltered position until the next structural edit.
-  func colorSlot(_ id: String) -> Int {
-    if id == "main" { return 0 }
-    if let i = branches.firstIndex(where: { $0.id == id }) { return branches[i].colorSlot ?? i }
-    if let i = history.firstIndex(where: { $0.id == id }) {
-      return history[i].colorSlot ?? (branches.count + i)
-    }
-    return 0
-  }
-  func name(_ id: String) -> String {
-    if id == "main" { return lineTitle }
-    return branches.first { $0.id == id }?.label ?? history.first { $0.id == id }?.name ?? "任务"
-  }
-}
-struct Story: Identifiable {
-  let id, name: String
-  let lines: [Space]
-  var taskCount: Int { lines.reduce(0) { $0 + $1.taskCount } }
-}
-struct Selection: Decodable, Hashable { let repoId, branchId: String }
-struct SyncInfo: Codable {
-  var address, head, hash: String?
-  var time: Double?
-  // A new device must load the existing snapshot before it can publish its own.
-  var needsPull: Bool?
-  var incomingHead: String?
-  var repository: GitHubRepository? { address.flatMap { try? GitHubRepository($0) } }
-  var dictionary: [String: Any] {
-    var result: [String: Any] = [:]
-    result["address"] = address
-    result["head"] = head
-    result["hash"] = hash
-    result["time"] = time
-    result["needsPull"] = needsPull
-    result["incomingHead"] = incomingHead
-    return result
-  }
-}
-struct Workspace: Decodable {
-  let repos: [Space], selection: Selection
-  let theme: String?
-  let sync: SyncInfo?
-  var tagOptions: [TaskTag] {
-    var seen = Set<String>()
-    return lines.flatMap(\.branches).flatMap(\.tasks).flatMap { $0.tags ?? [] }
-      .filter { seen.insert($0.id).inserted }
-  }
-  var stories: [Story] {
-    let groups = Dictionary(grouping: repos, by: \.storyID)
-    var seen = Set<String>()
-    return repos.compactMap { r in
-      guard seen.insert(r.storyID).inserted else { return nil }
-      return Story(id: r.storyID, name: r.name, lines: groups[r.storyID] ?? [r])
-    }
-  }
-  var lines: [Space] {
-    let id = space.storyID
-    return repos.filter { $0.storyID == id }
-  }
-  var space: Space { repos.first { $0.id == selection.repoId } ?? repos[0] }
-  var taskScope: TaskScope { TaskScope(space, selected: branch) }
-  var branch: Branch { space.branches.first { $0.id == selection.branchId } ?? space.branches[0] }
-}
-enum Clock {
-  static let calendar: Calendar = {
-    var c = Calendar(identifier: .gregorian)
-    c.firstWeekday = 2
-    return c
-  }()
-  static let format: DateFormatter = {
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "en_US_POSIX")
-    f.calendar = calendar
-    f.dateFormat = "yyyy-MM-dd"
-    return f
-  }()
-  static var today: String { key(Date()) }
-  static func stamp(_ date: Date) -> String {
-    let minute = minutes(date)
-    return key(date) + String(format: " %02d:%02d", minute / 60, minute % 60)
-  }
-  static func key(_ d: Date) -> String { format.string(from: d) }
-  static func date(_ key: String, _ minute: Int = 0) -> Date {
-    let d = format.date(from: key) ?? Date()
-    return calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: d) ?? d
-  }
-  static func minutes(_ d: Date) -> Int {
-    calendar.component(.hour, from: d) * 60 + calendar.component(.minute, from: d)
-  }
-  static func add(_ d: Date, _ n: Int, _ unit: Calendar.Component = .day) -> Date {
-    calendar.date(byAdding: unit, value: n, to: d) ?? d
-  }
-  static func first(_ d: Date, _ unit: Calendar.Component) -> Date {
-    calendar.dateInterval(of: unit, for: d)?.start ?? d
-  }
-}
+
 enum Page: String, CaseIterable, Identifiable {
   case board = "看板"
   case graph = "主支线图"
   case heat = "热力图"
   case calendar = "日历"
   var id: Self { self }
-  var supportsInspector: Bool { self == .board || self == .graph }
+  var supportsInspector: Bool {
+    switch self {
+    case .board, .graph, .heat, .calendar: true
+    }
+  }
   var symbol: String {
     switch self {
     case .board: "rectangle.split.3x1"
@@ -264,39 +59,26 @@ enum Panel: Identifiable {
   case create(Naming)
   case column(BoardColumn?)
   case deleteStory(Story)
-  case edit(Item)
   case archive(Archive)
   case close(repo: String, branch: Branch, deleting: Bool)
-  case merge, backup, collaboration
+  case merge, backup, collaboration, collaborators, appUpdate
   case sync(SyncAction? = nil)
   var id: String {
     switch self {
     case .create: "create"
     case .column: "column"
     case .deleteStory: "deleteStory"
-    case .edit: "edit"
     case .archive: "archive"
     case .close: "close"
+    case .appUpdate: "appUpdate"
     case .merge: "merge"
     case .sync: "sync"
     case .backup: "backup"
     case .collaboration: "collaboration"
+    case .collaborators: "collaborators"
     }
   }
 }
-struct BoardColumn: Decodable, Identifiable, Equatable {
-  let id: Int
-  let name, icon: String
-
-  static let defaults = [
-    BoardColumn(id: 0, name: "待处理", icon: "clock"),
-    BoardColumn(id: 1, name: "进行中", icon: "chevron.forward.2"),
-    BoardColumn(id: 2, name: "已完成", icon: "checkmark"),
-  ]
-}
-// Index by the stored value. Only the display order runs from low to high.
-let priorities = ["高", "中", "低"]
-let priorityOrder = Array(priorities.indices.reversed())
 let priorityTints: [Color] = [.red, .yellow, .green]
 
 func statusTint(_ id: Int) -> Color {
@@ -307,31 +89,6 @@ func statusTint(_ id: Int) -> Color {
   default: return [.purple, .teal, .pink, .indigo, .cyan][(id - 3) % 5]
   }
 }
-extension String { var clean: String { trimmingCharacters(in: .whitespacesAndNewlines) } }
-
-final class Domain {
-  private let context = JSContext()!
-  init(_ source: URL) throws {
-    let uuid: @convention(block) () -> String = { UUID().uuidString.lowercased() }
-    context.setObject(uuid, forKeyedSubscript: "uuid" as NSString)
-    context.evaluateScript("const crypto = {randomUUID: uuid};")
-    context.evaluateScript(try String(contentsOf: source, encoding: .utf8))
-    if let e = context.exception { throw Issue(e.toString()) }
-  }
-  func run(_ json: String, _ action: String, _ fields: [String: Any] = [:]) throws -> String {
-    var args = fields
-    args["action"] = action
-    args["today"] = Clock.today
-    let request = String(decoding: try JSONSerialization.data(withJSONObject: args), as: UTF8.self)
-    context.exception = nil
-    let result = context.objectForKeyedSubscript("Domain").invokeMethod(
-      "run", withArguments: [json, request])
-    if let e = context.exception { throw Issue(e.toString()) }
-    guard let value = result?.toString(), value != "undefined" else { throw Issue("工作区操作失败") }
-    return value
-  }
-}
-
 @MainActor final class Store: ObservableObject {
   @Published var workspace: Workspace?
   @Published var page: Page = .board {
@@ -348,13 +105,7 @@ final class Domain {
   @Published var period = 1
   @Published var draft = "" {
     didSet {
-      // Reuse the shared shortcut parser without decoding the workspace on each keystroke.
-      hint = nil
-      if draft.contains(where: \.isWhitespace),
-        let raw = try? engine?.run("", "parse", ["name": draft])
-      {
-        hint = try? JSONDecoder().decode(EntryHint.self, from: Data(raw.utf8))
-      }
+      hint = draft.contains(where: \.isWhitespace) ? EntryHint.parse(draft, today: Clock.today) : nil
     }
   }
   private var hint: EntryHint?
@@ -408,6 +159,8 @@ final class Domain {
     get { draftPriority ?? 1 }
     set { draftPriority = newValue }
   }
+  @Published var availableAppTag: String?
+  var appUpdateTitle: String { availableAppTag.map { "更新 Daypick 至 \($0)…" } ?? "检查应用更新…" }
   @Published var busy = false
   @Published var checkError: String?
   let syncService: SyncService
@@ -429,7 +182,7 @@ final class Domain {
   private var timer: Task<Void, Never>?
   @Published private var inspectorEdit: (owner: Selection, draft: TaskDraft)?
   private var inspectorTimer: Task<Void, Never>?
-  private var engine: Domain?
+  private var storage: WorkspaceStorage?
   private var json = ""
   let root: URL
   var file: URL { root.appendingPathComponent("workspace.json") }
@@ -449,26 +202,26 @@ final class Domain {
     self.root = root
     do {
       guard let script else { throw Issue("缺少工作区模块") }
-      let domain = try Domain(script)
-      engine = domain
+      let storage = try WorkspaceStorage(script)
+      self.storage = storage
       try FileManager.default.createDirectory(
         at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
       let exists = FileManager.default.fileExists(atPath: file.path)
       let raw = exists ? try String(contentsOf: file, encoding: .utf8) : ""
       if exists && raw.clean.isEmpty { throw Issue("文件内容为空，原文件已保留") }
-      try apply(domain.run(raw, "load"), save: !exists)
+      try apply(storage.run(raw, "load"), save: !exists)
       profile = CollaborationProfile.load(from: root, repository: sync.repository)
     } catch { self.error = error.localizedDescription }
   }
-  private func apply(_ value: String, save: Bool = true) throws {
+  private func apply(_ value: String, save: Bool = true, snapshot: Workspace? = nil) throws {
     let data = Data(value.utf8)
-    let next = try JSONDecoder().decode(Workspace.self, from: data)
+    let next = try snapshot ?? JSONDecoder().decode(Workspace.self, from: data)
     guard !next.repos.isEmpty, next.repos.allSatisfy({ !$0.branches.isEmpty }) else {
       throw Issue("故事数据无效")
     }
     let changed: Bool
-    if let info = next.sync, info.address != nil, let engine {
-      changed = info.hash != Vault.hash(try engine.run(value, "repos"))
+    if let info = next.sync, info.address != nil, let storage {
+      changed = info.hash != Vault.hash(try storage.run(value, "repos"))
     } else {
       changed = false
     }
@@ -494,8 +247,21 @@ final class Domain {
     workspace = next
   }
   func query(_ action: String, _ fields: [String: Any] = [:]) throws -> String {
-    guard let engine else { throw Issue("无法载入工作区") }
-    return try engine.run(json, action, fields)
+    guard let storage else { throw Issue("无法载入工作区") }
+    func encode<T: Encodable>(_ value: T) throws -> String {
+      String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+    }
+    if let workspace {
+      let line = workspace.space
+      switch action {
+      case "lineDetail", "branchDetail": return try encode(workspace.detail(overview: action == "lineDetail"))
+      case "timeline": return try encode(line.timeline(active: line.branches, archived: line.history, events: line.events))
+      case "history": return try encode(line.events.reversed().map(\.displayed))
+      case "changes": return try encode(line.changes(workspace.branch))
+      default: break
+      }
+    }
+    return try storage.run(json, action, fields)
   }
   func read<T: Decodable>(_ action: String, as type: T.Type) throws -> T {
     try JSONDecoder().decode(type, from: Data(query(action).utf8))
@@ -509,7 +275,6 @@ final class Domain {
       let previous = json
       let selection = workspace?.selection
       var request = fields
-      request["author"] = profile.author
       if (action == "new" || action == "edit"),
         fields["assignees"] != nil || fields["assignee"] != nil
       {
@@ -525,7 +290,15 @@ final class Domain {
         }
         request["collaborators"] = allowed
       }
-      try apply(query(action, request))
+      if let command = LocalAction(rawValue: action) {
+        guard let workspace, let storage else { throw Issue("无法载入工作区") }
+        var commands = LocalCommands(workspace, author: profile.author)
+        try commands.run(command, request)
+        let value = try storage.commit(json, previous: workspace, commands: commands)
+        try apply(value, snapshot: commands.state)
+      } else {
+        try apply(query(action, request))
+      }
       if action == "replace" {
         taskTarget = workspace?.lines.count == 1 ? workspace?.selection : nil
       }
@@ -759,8 +532,8 @@ final class Domain {
     guard let undoJSON else { return }
     do {
       // A manual submission may have advanced the Git head since the undo snapshot.
-      guard let engine else { throw Issue("无法载入工作区") }
-      try apply(engine.run(undoJSON, "sync", ["sync": sync.dictionary]))
+      guard let storage else { throw Issue("无法载入工作区") }
+      try apply(storage.run(undoJSON, "sync", ["sync": sync.dictionary]))
       self.undoJSON = nil
       notice = nil
     } catch { self.error = error.localizedDescription }

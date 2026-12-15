@@ -1,0 +1,135 @@
+import Foundation
+
+/// Local actions operate on a value copy. Store publishes it only after the atomic write succeeds.
+enum LocalAction: String {
+  case select, theme, project, renameSpace, deleteSpace, newLine, renameLine
+  case branch, linkBranch, moveBranch, completed, deleted, merge
+  case saveColumn, moveColumn, new, edit, remove, move, schedule
+}
+
+struct LocalCommands {
+  var state: Workspace
+  let today: String
+  let now: Int64
+  let makeID: () -> String
+  let author: ChangeAuthor
+  private(set) var touched = Set<String>()
+  // Source identities let storage retain fields unknown to this version.
+  var movedBranch: Selection?
+  var integratedFrom = [String: String]()
+
+  init(_ state: Workspace, author: ChangeAuthor, today: String = Clock.today,
+    now: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+    makeID: @escaping () -> String = { UUID().uuidString.lowercased() }) {
+    self.state = state
+    self.author = author
+    self.today = today
+    self.now = now
+    self.makeID = makeID
+  }
+
+  func event(_ branch: String, _ kind: String, _ title: String, task: Item? = nil,
+    source: String? = nil, count: Int? = nil) -> LogEntry {
+    LogEntry(id: makeID(), title: title, branch: branch, kind: kind, source: source,
+      task: task, author: author, count: count)
+  }
+
+  func line(_ id: String) throws -> Int {
+    guard let i = state.repos.firstIndex(where: { $0.id == id }), state.repos[i].storyID == state.space.storyID
+    else { throw Issue("请选择当前故事的主线") }
+    return i
+  }
+
+  mutating func replace(_ line: Space) {
+    guard let i = state.repos.firstIndex(where: { $0.id == line.id }) else { return }
+    state.repos[i] = line
+    touched.insert(line.id)
+  }
+
+  mutating func select(_ repo: String, _ branch: String = "main") {
+    state.selection = Selection(repoId: repo, branchId: branch)
+  }
+
+  mutating func run(_ action: LocalAction, _ fields: [String: Any]) throws {
+    switch action {
+    case .select:
+      let repo: String = try fields.required("repo")
+      let branch = fields["branch"] as? String ?? "main"
+      guard state.repos.contains(where: { $0.id == repo && $0.branches.contains { $0.id == branch } })
+      else { throw Issue("所选主线或支线已不存在") }
+      select(repo, branch)
+    case .theme: state.theme = try fields.required("name", as: String.self)
+    case .project, .renameSpace, .deleteSpace, .newLine, .renameLine: try story(action, fields)
+    case .branch, .linkBranch, .moveBranch, .completed, .deleted, .merge: try branch(action, fields)
+    case .saveColumn, .moveColumn: try column(action, fields)
+    case .new: try createTask(fields)
+    case .edit, .remove, .move, .schedule: try updateTask(action, fields)
+    }
+  }
+
+  private func project(_ name: String, story: Space? = nil) -> Space {
+    let main = Branch(id: "main", name: "任务", tasks: [])
+    let title = (story == nil ? "创建空间" : "创建主线") + "「" + name + "」"
+    let id = makeID()
+    let root = LogEntry(id: makeID(), title: title, branch: "main", kind: "root")
+    return Space(nameChangedAt: story?.nameChangedAt, spaceId: story?.storyID,
+      lineName: story == nil ? nil : name, id: id, name: story?.name ?? name,
+      branches: [main], history: [], events: [root])
+  }
+
+  private mutating func story(_ action: LocalAction, _ fields: [String: Any]) throws {
+    let name = (fields["name"] as? String ?? "").clean
+    if action != .deleteSpace && name.isEmpty { throw Issue("名称不能为空") }
+    if action == .project {
+      guard !state.repos.contains(where: { $0.name == name }) else { throw Issue("故事名称已存在") }
+      let next = project(name)
+      state.repos.append(next)
+      touched.insert(next.id)
+      select(next.id)
+      return
+    }
+    let key: String = try fields.required("space")
+    let lines = state.repos.filter { $0.storyID == key }
+    guard let first = lines.first else { throw Issue("故事已变更，请重新选择") }
+    if action == .deleteSpace {
+      let selected = state.space.storyID == key
+      state.repos.removeAll { $0.storyID == key }
+      if state.repos.isEmpty {
+        let next = project("我的故事")
+        state.repos.append(next)
+        touched.insert(next.id)
+      }
+      if selected { select(state.repos[0].id) }
+    } else if action == .renameSpace {
+      guard !state.repos.contains(where: { $0.storyID != key && $0.name == name }) else {
+        throw Issue("故事名称已存在")
+      }
+      for var line in lines where line.name != name {
+        line.name = name
+        line.nameChangedAt = now
+        replace(line)
+      }
+    } else {
+      let id = fields["repo"] as? String
+      guard !lines.contains(where: { $0.lineTitle == name && $0.id != id }) else { throw Issue("主线名称已存在") }
+      if action == .renameLine {
+        guard var line = lines.first(where: { $0.id == id }) else { throw Issue("请选择当前故事的主线") }
+        if line.lineTitle != name { line.lineNameChangedAt = now }
+        line.lineName = name
+        replace(line)
+      } else {
+        let next = project(name, story: first)
+        state.repos.append(next)
+        touched.insert(next.id)
+        select(next.id)
+      }
+    }
+  }
+}
+
+extension Dictionary where Key == String, Value == Any {
+  func required<T>(_ key: String, as: T.Type = T.self) throws -> T {
+    guard let value = self[key] as? T else { throw Issue("工作区操作缺少有效参数（\(key)）") }
+    return value
+  }
+}

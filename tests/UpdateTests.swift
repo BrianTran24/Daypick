@@ -1,0 +1,106 @@
+import CryptoKit
+import Foundation
+
+@main struct UpdateTests {
+  static func main() async throws {
+    let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+    let target = root.appendingPathComponent("0.2.1/Daypick.app")
+    let old = AppVersion("0.2.1")!, new = AppVersion("v0.10.0")!
+    precondition(new > old && new == AppVersion("0.10.0"))
+    precondition(AppVersion.latest(["v0.9.7", "0.10.0", "v1.0.0-rc1", "docs", "1.8"]) == "0.10.0")
+    for invalid in ["1.0.0/..", "v01.0.0", "-1.2.3", "v.1.0", "0.99.1-beta.1", "v2.0.0+build"] {
+      precondition(AppVersion(invalid) == nil)
+    }
+    let source = GitHubUpdate(fetch: { request in
+      precondition(request.url!.host == "api.github.com" && request.value(forHTTPHeaderField: "Authorization") == nil)
+      let page = request.url!.query!.hasSuffix("page=1")
+      let names = page ? Array(repeating: ["name": "v0.9.0"], count: 100) : [["name": "v0.10.0"]]
+      return (try JSONSerialization.data(withJSONObject: names), 200)
+    }, ssh: { preconditionFailure("Public checks must never use Git credentials") })
+    let result = try await source.latest(allowSSH: false)
+    precondition(result.tag == "v0.10.0" && !result.viaSSH)
+    let privateRepo = GitHubUpdate(fetch: { _ in (Data(), 404) }, ssh: {
+      try GitStore(folder: root.appendingPathComponent("cache"), remote: root.appendingPathComponent("source").path)
+        .versionTags()
+    })
+    do {
+      _ = try await privateRepo.latest(allowSSH: false)
+      preconditionFailure("Silent lookup must not use SSH")
+    } catch UpdateIssue.access {}
+    let tags = try await privateRepo.latest(allowSSH: true)
+    precondition(tags.tag == "v0.10.0" && tags.viaSSH)
+    var redirect = URLRequest(url: URL(string: "https://release-assets.githubusercontent.com/example")!)
+    redirect.setValue("Bearer test-only", forHTTPHeaderField: "Authorization")
+    let redirected = ReleaseRedirects.checked(redirect)
+    precondition(redirected != nil && redirected?.value(forHTTPHeaderField: "Authorization") == nil)
+    redirect.url = URL(string: "https://github.com.example.invalid/update")
+    precondition(ReleaseRedirects.checked(redirect) == nil)
+
+    let zip = try Data(contentsOf: root.appendingPathComponent("update.zip"))
+    let key = Curve25519.Signing.PrivateKey()
+    let signature = try key.signature(for: zip)
+    func mock(_ extra: String = "", prerelease: Bool = false) -> GitHubUpdate {
+      GitHubUpdate(token: "temp", fetch: { request in
+        precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer temp")
+        switch request.url!.lastPathComponent {
+        case "v0.10.0":
+          let json = """
+          {"tag_name":"v0.10.0","draft":false,"prerelease":\(prerelease),"assets":[
+            {"id":31,"name":"Daypick-macOS.zip","size":\(zip.count),"state":"uploaded"}\(extra)]}
+          """
+          return (Data(json.utf8), 200)
+        case "31": return (zip, 200)
+        case "32": return (signature, 200)
+        default: preconditionFailure("Unexpected request")
+        }
+      })
+    }
+    let attached = #",{"id":32,"name":"Daypick-macOS.zip.sig","size":64,"state":"uploaded"}"#
+    for invalid in [mock(), mock(attached, prerelease: true), mock(attached + attached)] {
+      let rejected = try? await invalid.release("v0.10.0")
+      precondition(rejected == nil)
+    }
+    let api = mock(attached)
+    let release = try await api.release("v0.10.0")
+    let data = try await api.download(release)
+    precondition(data.0 == zip && data.1 == signature)
+    func prepare(_ bytes: Data, to: AppVersion) throws -> StagedUpdate {
+      try StagedUpdate.prepare(zip: bytes, signature: data.1, publicKey: key.publicKey.rawRepresentation,
+        target: target, from: old, to: to)
+    }
+    let untouched = root.appendingPathComponent("0.2.1/workspace.json")
+    try Data("must remain unchanged".utf8).write(to: untouched)
+    precondition((try? prepare(zip + Data([0]), to: new)) == nil)
+    precondition((try? prepare(zip, to: old)) == nil)
+    precondition((try? prepare(zip, to: AppVersion("0.1.0")!)) == nil)
+    precondition((try? prepare(zip, to: AppVersion("1.0.0")!)) == nil)
+    let cancelled = try prepare(data.0, to: new)
+    cancelled.discard()
+    try StagedUpdate.check(target, version: old)
+    let damaged = try prepare(data.0, to: new)
+    try Data("damaged".utf8).write(to: damaged.candidate.appendingPathComponent("Contents/MacOS/Daypick"))
+    do {
+      try damaged.install { _ in preconditionFailure("Launched damaged bundle") }
+      preconditionFailure("Invalid code signature accepted")
+    } catch {}
+    damaged.discard()
+    let rollback = try prepare(data.0, to: new)
+    var attempts = 0
+    do {
+      try rollback.install { _ in attempts += 1; throw Issue("Simulated launch failure") }
+      preconditionFailure("No rollback after failure")
+    } catch {}
+    precondition(attempts == 1)
+    try StagedUpdate.check(target, version: old)
+    rollback.discard()
+    let success = try prepare(data.0, to: new)
+    try success.install { app in
+      precondition(app == target)
+      try StagedUpdate.run(app.appendingPathComponent("Contents/MacOS/Daypick").path, [], failure: "launch failed")
+    }
+    try StagedUpdate.check(target, version: new)
+    let retained = try String(contentsOf: untouched, encoding: .utf8)
+    precondition(retained == "must remain unchanged" && !FileManager.default.fileExists(atPath: success.folder.path))
+    print("GitHub tags, private SSH fallback, asset access, signatures, downgrade, cancellation, swap and rollback passed")
+  }
+}

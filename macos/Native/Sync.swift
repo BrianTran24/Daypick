@@ -15,6 +15,10 @@ struct SyncPanel: View {
   @State private var preview: PreviewData?
   @State private var candidate: SyncInfo?
   @State private var unlock = false
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var gitAvailable: Bool?
+  @State private var checkID = 0
+  @State private var requestingInstall = false
   @State private var started = false
   private var connection: SyncInfo { candidate ?? store.sync }
   private var setup: Bool { candidate != nil || unlock || connection.needsPull == true }
@@ -75,6 +79,10 @@ struct SyncPanel: View {
           Button("导入加密备份…") { importBackup() }
           Button("导出加密备份…") { exportBackup() }.buttonStyle(.borderedProminent)
         }
+      } else if gitAvailable == nil {
+        ProgressView("正在检查系统 Git…").controlSize(.small)
+      } else if gitAvailable == false {
+        gitSetup
       } else if let repo = connection.repository {
         repositoryDetails(repo)
         if setup {
@@ -109,14 +117,47 @@ struct SyncPanel: View {
     }
     .disabled(store.busy)
     .onDisappear { store.cancelReview() }
-    .onAppear {
-      guard !started, !local, !setup else { return }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .active && gitAvailable == false { checkID += 1 }
+    }
+    .task(id: checkID) {
+      guard !local, gitAvailable != true else { return }
+      let available = await Task.detached(priority: .userInitiated) { GitTools.available() }.value
+      guard !Task.isCancelled else { return }
+      gitAvailable = available
+      // After a missing dependency, let the user initiate any transfer again.
+      guard available else { started = true; return }
+      notice = ""
+      guard !started, !setup else { return }
       started = true
       switch action {
       case .submit: submit()
       case .update: pull()
       case nil: break
       }
+    }
+  }
+
+  private var gitSetup: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Label("同步需要系统 Git", systemImage: "arrow.down.circle").font(DaypickStyle.heading)
+      Text("macOS 会提示安装 Apple 命令行工具。安装需要联网，离线使用和本地备份不受影响。")
+        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      HStack {
+        Link("Apple 下载页", destination: URL(string: "https://developer.apple.com/download/all/?q=Command%20Line%20Tools")!)
+        Spacer()
+        Button("重新检测") { checkID += 1 }
+        Button("安装命令行工具…") {
+          requestingInstall = true
+          Task {
+            defer { requestingInstall = false }
+            do {
+              try await Task.detached { try GitTools.requestInstallation() }.value
+              notice = "请在系统窗口中确认安装。完成后回到这里，或点「重新检测」。"
+            } catch { notice = error.localizedDescription }
+          }
+        }.buttonStyle(.borderedProminent)
+      }.disabled(requestingInstall)
     }
   }
 
