@@ -48,8 +48,8 @@ struct GraphLayout {
         }
       }
     }
-    // Keep only occupied dates in memory. The renderer interpolates empty days
-    // between them, including across DST transitions and calendar years.
+    // Each distinct creation, fork or deadline day occupies one column.
+    // Calendar offsets identify ticks across scrolling, not distances on the plot.
     let sorted = known.sorted()
     dates = (needsUndated ? [nil] : []) + sorted.map(Optional.some)
     let first = sorted.first

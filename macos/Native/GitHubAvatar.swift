@@ -2,26 +2,23 @@ import SwiftUI
 
 struct GitHubAvatar: View {
   private let source: AvatarSource?
-  private let initial: String
   private let memberID: Int64?
   private let size: CGFloat
   private let hasUpdate: Bool
   private let filtered: Bool
 
   init(member: GitHubMember, size: CGFloat) {
-    source = AvatarSource(member: member)
-    initial = member.login.prefix(1).uppercased()
-    memberID = member.id
-    self.size = size
-    hasUpdate = false
-    filtered = false
+    self.init(source: AvatarSource(member: member), size: size, memberID: member.id)
   }
 
-  init(repository: GitHubRepository?, directory: MemberDirectory?, size: CGFloat = 25,
+  init(repository: GitHubRepository, directory: MemberDirectory?, size: CGFloat) {
+    self.init(source: AvatarSource(repository: repository, directory: directory), size: size)
+  }
+
+  init(source: AvatarSource?, size: CGFloat, memberID: Int64? = nil,
     hasUpdate: Bool = false, filtered: Bool = false) {
-    source = repository.map { AvatarSource(repository: $0, directory: directory) }
-    initial = repository?.owner.prefix(1).uppercased() ?? ""
-    memberID = nil
+    self.source = source
+    self.memberID = memberID
     self.size = size
     self.hasUpdate = hasUpdate
     self.filtered = filtered
@@ -35,7 +32,7 @@ struct GitHubAvatar: View {
           if let image = entry.image {
             Image(decorative: image, scale: 1).resizable().scaledToFill()
           } else {
-            Text(initial)
+            Text(source.initial)
               .font(.system(size: size * 0.52, weight: .semibold, design: .rounded))
               .foregroundStyle(memberID == nil ? Color.accentColor : .white)
               .frame(width: size, height: size)

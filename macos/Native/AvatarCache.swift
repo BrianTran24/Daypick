@@ -7,8 +7,10 @@ import Observation
 struct AvatarSource: Sendable {
   let key: String
   let url: URL
+  let initial: String
 
   init(member: GitHubMember) {
+    initial = member.login.prefix(1).uppercased()
     key = "id-\(member.id)"
     url = URL(string: "https://avatars.githubusercontent.com/u/\(member.id)?s=80")!
   }
@@ -23,9 +25,15 @@ struct AvatarSource: Sendable {
         return
       }
     }
+    initial = repo.owner.prefix(1).uppercased()
     key = "owner-" + repo.owner.lowercased()
     url = repo.avatarURL
   }
+}
+
+extension Store {
+  // Use the same verified account as the invitation menu, independent of story ownership.
+  var accountAvatar: AvatarSource? { inbox.viewer.map(AvatarSource.init(member:)) }
 }
 
 @MainActor final class AvatarCache {

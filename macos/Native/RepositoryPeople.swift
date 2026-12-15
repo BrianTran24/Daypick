@@ -52,6 +52,36 @@ struct CollaborationProfile: Codable {
   }
 }
 
+// Local names are presentation only. Never put them in the roster or task snapshots.
+struct AssigneeChoice: Identifiable {
+  let member: GitHubMember
+  let label: String
+  let available: Bool
+  var id: Int64 { member.id }
+
+  static func rows(directory: MemberDirectory?, localName: String, selection: [GitHubMember], search: String) -> [Self] {
+    let members = directory?.members ?? []
+    let ids = Set(members.map(\.id))
+    let previous = selection.filter { !ids.contains($0.id) }
+    let name = localName.clean
+    let query = search.clean
+    return (previous + members).compactMap { member in
+      let isViewer = member.id == directory?.viewer.id
+      let label = isViewer && !name.isEmpty ? name + " " + member.label : member.label
+      guard query.isEmpty || label.localizedCaseInsensitiveContains(query) else { return nil }
+      return Self(member: member, label: label, available: ids.contains(member.id))
+    }
+  }
+
+  func toggle(in selection: inout [GitHubMember]) {
+    if selection.contains(where: { $0.id == id }) {
+      selection.removeAll { $0.id == id }
+    } else if available {
+      selection.append(member)
+    }
+  }
+}
+
 // Access metadata is confined to the local roster, never copied into task snapshots.
 private struct CollaboratorRow: Decodable {
   let id: Int64
@@ -91,6 +121,33 @@ private final class GitHubSession: NSObject, URLSessionTaskDelegate {
     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
   ) {
     completionHandler(nil)
+  }
+}
+
+enum CollaborationTokenKind: CaseIterable {
+  case fineGrained, classic
+
+  func creationURL(for repo: GitHubRepository) -> URL {
+    var page = URLComponents(string: "https://github.com")!
+    switch self {
+    case .fineGrained:
+      // GitHub can preselect the resource owner, but not an individual repository.
+      page.path = "/settings/personal-access-tokens/new"
+      page.queryItems = [
+        URLQueryItem(name: "name", value: "Daypick " + repo.name.prefix(32)),
+        URLQueryItem(name: "description", value: "Daypick collaborators for " + repo.path),
+        URLQueryItem(name: "target_name", value: repo.owner),
+        URLQueryItem(name: "metadata", value: "read"),
+        URLQueryItem(name: "expires_in", value: "30")
+      ]
+    case .classic:
+      page.path = "/settings/tokens/new"
+      page.queryItems = [
+        URLQueryItem(name: "description", value: "Daypick collaborators"),
+        URLQueryItem(name: "scopes", value: "repo,read:org")
+      ]
+    }
+    return page.url!
   }
 }
 

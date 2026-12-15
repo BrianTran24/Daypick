@@ -66,22 +66,9 @@ struct MemberPicker: View {
     store.workspace?.sharingCurrentStory == true ? store.profile.directory : nil
   }
 
-  private func toggle(_ member: GitHubMember) {
-    if selection.contains(where: { $0.id == member.id }) {
-      selection.removeAll { $0.id == member.id }
-    } else if directory?.members.contains(member) == true {
-      selection.append(member)
-    }
-  }
-
   var body: some View {
-    let members = directory?.members ?? []
-    let ids = Set(members.map(\.id))
-    // Historical assignees outside the directory are removable, never selectable.
-    let previous = selection.filter { !ids.contains($0.id) }
-    let rows = (previous + members).filter {
-      search.clean.isEmpty || $0.label.localizedCaseInsensitiveContains(search.clean)
-    }
+    let rows = AssigneeChoice.rows(directory: directory, localName: store.profile.localName,
+      selection: selection, search: search)
     let current = rows.first { $0.id == cursor } ?? rows.first
     VStack(alignment: .leading, spacing: 9) {
       HStack(spacing: 8) {
@@ -104,16 +91,16 @@ struct MemberPicker: View {
         Button(L("完成"), action: finish).buttonStyle(.borderedProminent)
       }
       if directory != nil {
-        TextField(L("搜索 GitHub 协作者"), text: $search).textFieldStyle(.roundedBorder)
+        TextField(L("搜索署名或 GitHub 账号"), text: $search).textFieldStyle(.roundedBorder)
           .focused($focused).onChange(of: search) { cursor = nil }
           .onSubmit {
             if search.clean.isEmpty { finish() }
-            else if let current { toggle(current); search = "" }
+            else if let current { current.toggle(in: &selection); search = "" }
           }
           .onKeyPress(keys: [.upArrow, .downArrow, .space]) { key in
-            guard let current, let index = rows.firstIndex(of: current) else { return .handled }
+            guard let current, let index = rows.firstIndex(where: { $0.id == current.id }) else { return .handled }
             if key.key == .space {
-              toggle(current)
+              current.toggle(in: &selection)
             } else {
               let delta = key.key == .upArrow ? -1 : 1
               cursor = rows[(index + delta + rows.count) % rows.count].id
@@ -126,9 +113,8 @@ struct MemberPicker: View {
         ScrollViewReader { reader in
           FadingScrollView {
             LazyVStack(spacing: 0) {
-              ForEach(rows) { member in
-                row(member, highlighted: focused && current?.id == member.id,
-                  available: ids.contains(member.id))
+              ForEach(rows) { choice in
+                row(choice, highlighted: focused && current?.id == choice.id)
               }
             }
           }
@@ -162,15 +148,15 @@ struct MemberPicker: View {
     }
   }
 
-  private func row(_ member: GitHubMember, highlighted: Bool, available: Bool) -> some View {
-    let selected = selection.contains { $0.id == member.id }
-    return Button { toggle(member) } label: {
+  private func row(_ choice: AssigneeChoice, highlighted: Bool) -> some View {
+    let selected = selection.contains { $0.id == choice.id }
+    return Button { choice.toggle(in: &selection) } label: {
       HStack(spacing: 7) {
-        GitHubAvatar(member: member, size: 20)
-        Text(member.label).lineLimit(1).truncationMode(.middle).help(member.label)
-        if !available {
+        GitHubAvatar(member: choice.member, size: 20)
+        Text(choice.label).lineLimit(1).truncationMode(.middle).help(choice.label)
+        if !choice.available {
           Text(L("仅可移除")).foregroundStyle(.secondary).fixedSize()
-        } else if member.id == directory?.viewer.id {
+        } else if choice.id == directory?.viewer.id {
           Text(L("我")).foregroundStyle(.secondary)
         }
         Spacer(minLength: 4)
@@ -180,8 +166,42 @@ struct MemberPicker: View {
     }
     .buttonStyle(MenuRow())
     .background(.tint.opacity(highlighted ? 0.15 : 0), in: .rect(cornerRadius: 11))
-    .accessibilityLabel(member.label + (available ? "" : L("，仅可移除")))
+    .accessibilityLabel(choice.label + (choice.available ? "" : L("，仅可移除")))
     .accessibilityAddTraits(selected ? .isSelected : [])
+  }
+}
+
+private struct CollaborationTokenGuide: View {
+  let repo: GitHubRepository
+  @State private var kind = CollaborationTokenKind.fineGrained
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      Text(L("令牌用于验证本人、读取协作者、指派任务和记录更新人。同步仍使用 Git 凭据。"))
+      Text(L("请登录自己的 GitHub 账号。读取名单需仓库写入或更高权限。组织仓库还要求组织成员身份，外部协作者即使用 classic 也无法读取名单。"))
+        .foregroundStyle(.secondary)
+      Switcher(title: L("GitHub 个人访问令牌"), options: CollaborationTokenKind.allCases,
+        selection: $kind, expand: true) {
+        $0 == .fineGrained ? L("细粒度令牌") : L("经典令牌 (classic)")
+      }
+      FadingScrollView {
+        VStack(alignment: .leading, spacing: 7) {
+          switch kind {
+          case .fineGrained:
+            Text(L("1. 仓库所有者或符合条件的组织成员优先用细粒度令牌。受邀加入他人个人仓库时，请先接受邀请，再切换到 classic。"))
+            Text(L("2. 链接预填名称、说明、30 天有效期、资源所有者 %1$@ 和 Metadata 只读。请核对后手动选 Only select repositories，仅勾选 %2$@。", repo.owner, repo.path))
+            Text(L("指派任务无需 Contents 或管理权限。仅管理员要发送或撤销邀请时，才需另选 Administration 读写。"))
+          case .classic:
+            Text(L("1. 受邀加入他人个人仓库后，细粒度令牌无法授权该仓库。请用接受邀请的账号创建 classic。"))
+            Text(L("2. 手动选较短有效期。链接预选 repo 和 read:org，若未勾选请手动补齐。读取协作者名单需要这两项。"))
+            Text(L("repo 无法限定单个仓库，泄露后他人可能读写你有权访问的公开和私有代码。read:org 可读取组织和团队成员关系及组织项目。"))
+          }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+      }.frame(height: 148).id(kind)
+      Link(L("在 GitHub 创建令牌"), destination: kind.creationURL(for: repo))
+      Text(L("3. 在 GitHub 核对权限并自行生成令牌，在下方输入后点「验证并保存」。令牌仅保存在本机钥匙串，请勿分享。"))
+        .foregroundStyle(.secondary)
+    }.fixedSize(horizontal: false, vertical: true)
   }
 }
 
@@ -223,12 +243,9 @@ struct CollaborationPanel: View {
           }
         }
         if directory == nil || replacing {
-          Text(L("用有权查看协作者的 GitHub 账号创建细粒度令牌，选择此仓库并保留「元数据」读取权限。令牌只保存在这台 Mac 的钥匙串中。"))
-            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-          SecureField(L("GitHub 个人访问令牌"), text: $token).textFieldStyle(.roundedBorder)
+          CollaborationTokenGuide(repo: repo)
           HStack {
-            Link(L("在 GitHub 创建令牌"), destination: URL(string: "https://github.com/settings/personal-access-tokens/new")!)
-            Spacer()
+            SecureField(L("GitHub 个人访问令牌"), text: $token).textFieldStyle(.roundedBorder)
             Button(L("验证并保存")) { verify(token) }.disabled(token.clean.isEmpty)
               .buttonStyle(.borderedProminent)
           }
@@ -240,7 +257,7 @@ struct CollaborationPanel: View {
       if directory == nil {
         Divider()
         Text(L("本地署名")).font(DaypickStyle.heading)
-        Text(L("未验证 GitHub 身份时，新记录会标明「本地」，署名随任务同步给协作者。修改署名只对新记录生效。"))
+        Text(L("未验证时，新记录标明「本地」，署名随记录同步。验证后，本机选人列表会在你的账号旁显示署名。修改署名不影响历史记录。"))
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         HStack {
           TextField(L("本地署名"), text: $name).textFieldStyle(.roundedBorder)

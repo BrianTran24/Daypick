@@ -1,17 +1,32 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleName</key><string>Daypick</string>
-<key>CFBundleDisplayName</key><string>Daypick</string>
-<key>CFBundleExecutable</key><string>Daypick</string>
-<key>CFBundleIdentifier</key><string>app.daypick.desktop</string>
-<key>CFBundleIconFile</key><string>Daypick.icns</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>16</string>
-<key>CFBundleShortVersionString</key><string>0.2.5</string>
-<key>DaypickUpdatePublicKey</key><string>nspc0L0u3lckbjdmvPHCodWZb1HTkTsakkfqOJ7sNeQ=</string>
-<key>LSMinimumSystemVersion</key><string>14.0</string>
-<key>NSHighResolutionCapable</key><true/>
-<key>NSPrincipalClass</key><string>NSApplication</string>
-<key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
-</dict></plist>
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Daypick</string>
+	<key>CFBundleDisplayName</key>
+	<string>Daypick</string>
+	<key>CFBundleExecutable</key>
+	<string>Daypick</string>
+	<key>CFBundleIdentifier</key>
+	<string>app.daypick.desktop</string>
+	<key>CFBundleIconFile</key>
+	<string>Daypick.icns</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleVersion</key>
+	<string>0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.2.6</string>
+	<key>DaypickUpdatePublicKey</key>
+	<string>nspc0L0u3lckbjdmvPHCodWZb1HTkTsakkfqOJ7sNeQ=</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh-Hans</string>
+</dict>
+</plist>

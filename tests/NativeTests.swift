@@ -232,6 +232,7 @@ import Foundation
     testGraphSpacing()
     testGraphTimeAxis()
     testGraphDays()
+    testCompressedGraph()
     try await testInspectorAutosave(root: root)
     testBoardReflow()
     testBoardEdges()
@@ -474,16 +475,17 @@ import Foundation
     let plot = GraphSpacing(viewport: screen, layout: layout)
     let ticks = plot.dayTicks(layout, offset: 0, width: screen.width, now: today)
     precondition(ticks.map { Clock.key($0.date) } ==
-      ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"])
-    precondition(ticks.compactMap(\.day) == ["12.1", "12.3", "12.5"] && ticks.allSatisfy { $0.time == nil })
+      ["2026-12-01", "2026-12-02", "2026-12-05"])
+    precondition(ticks.compactMap(\.day) == ["12.1", "12.2", "12.5"] && ticks.allSatisfy { $0.time == nil })
     let points = Dictionary(uniqueKeysWithValues: layout.nodes.values.joined().map { ($0.item.id, plot.x($0)) })
-    precondition(points["B"] == ticks[0].x && points["A"] == ticks[1].x && points["C"] == ticks[4].x)
+    precondition(points["B"] == ticks[0].x && points["A"] == ticks[1].x && points["C"] == ticks[2].x)
     let compact = GraphSpacing(viewport: CGSize(width: 588, height: 400), layout: layout)
     precondition(compact.width == 588 && compact.centers.last! <= compact.width - 36)
-    let origin = plot.path(row: 0, layout: layout)!.origin
-    precondition(origin == ticks[0].x && abs((ticks[4].x - origin) / 4 - (ticks[1].x - origin)) < 0.001)
-    let visible = plot.dayTicks(layout, offset: -ticks[2].x + 40, width: 320, now: today)
-    precondition(visible.first?.id == 2 && visible.first?.x == 40 && visible.first?.day == "12.3")
+    let fork = plot.path(row: 0, layout: layout)!
+    precondition(fork.origin == ticks[0].x && abs(fork.join - fork.origin - plot.runs[0]!) < 0.001)
+    precondition(ticks[1].x - fork.join >= GraphSpacing.clearance && ticks[2].x - ticks[1].x == 88)
+    let visible = plot.dayTicks(layout, offset: -ticks[1].x + 40, width: 320, now: today)
+    precondition(visible.map(\.id) == [1, 4] && visible.first?.x == 40 && visible.first?.day == "12.2")
 
     let shared = [task("late", "2026-12-03", 1200), task("early", "2026-12-03", 480)]
     let solo = GraphLayout(GraphData(dates: [a], rows: [branch(shared, solo: true)]))
@@ -492,7 +494,7 @@ import Foundation
     precondition(straight.turns.isEmpty && nodes.map(\.item.id) == ["early", "late"])
     precondition(straight.x(nodes[1]) - straight.x(nodes[0]) >= 36)
     let sharedTicks = straight.dayTicks(solo, offset: 0, width: screen.width, now: today)
-    precondition(sharedTicks.count == 3 && sharedTicks.last?.x == (straight.x(nodes[1]) + straight.x(nodes[0])) / 2)
+    precondition(sharedTicks.count == 2 && sharedTicks.last?.x == (straight.x(nodes[1]) + straight.x(nodes[0])) / 2)
     let done = GraphLayout(GraphData(dates: [a,b,c], rows: [branch(shared, closed: true), main]))
     let closed = GraphSpacing(viewport: screen, layout: done)
     let pairedTicks = closed.dayTicks(done, offset: 0, width: screen.width, now: today)
@@ -512,8 +514,50 @@ import Foundation
     let sparse = GraphSpacing(viewport: screen, layout: far)
     precondition(sparse.centers.count == 2 && far.days.last! > 8000)
     let right = sparse.dayTicks(far, offset: 900 - sparse.width, width: 900, now: today)
-    precondition(right.count < 15 && right.last?.day == "2050.1.1")
-    print("Daily graph, deadline placement, shared days, fork, return, scrolling and legacy dates passed")
+    precondition(sparse.width == screen.width && sparse.centers[1] - sparse.centers[0] == 88)
+    precondition(right.map(\.day) == ["12.1", "2050.1.1"])
+    print("Graph deadline placement, shared days, fork, return, scrolling and legacy dates passed")
+  }
+
+  private static func testCompressedGraph() {
+    let start = Clock.date("2026-12-15", 540)
+    let key = String(Int64(start.timeIntervalSince1970 * 1000))
+    func task(_ id: String, _ day: String) -> Item {
+      Item(id: id, title: id, notes: "", day: day, due: 600, priority: 1, status: 0, rank: 0)
+    }
+    func layout(_ items: [Item]) -> GraphLayout {
+      let main = BranchLine(id: "main", name: "主线", merged: false, completed: false,
+        forkKey: nil, index: 0, colorSlot: 0, slots: [key: items])
+      return GraphLayout(GraphData(dates: [key], rows: [main]))
+    }
+    let wide = CGSize(width: 1600, height: 400)
+    let end = task("end", "2026-12-31")
+    let pair = layout([end])
+    let plot = GraphSpacing(viewport: wide, layout: pair)
+    let nextDay = GraphSpacing(viewport: wide, layout: layout([task("next", "2026-12-16")]))
+    precondition(pair.days == [0, 16] && plot.centers == nextDay.centers)
+    precondition(plot.centers == [756, 844] && plot.width == wide.width)
+    let ticks = plot.dayTicks(pair, offset: 0, width: wide.width, now: Clock.date("2026-12-20"))
+    precondition(ticks.map(\.day) == ["12.15", "12.31"] && !ticks.contains(where: \.today))
+    precondition(pair.nodes["main"]!.count == 1 && pair.nodes["main"]![0].item == end)
+    precondition(plot.x(pair.nodes["main"]![0]) == ticks[1].x)
+
+    let dates = layout([end, task("new", "2027-01-05"), task("middle", "2026-12-18"),
+      task("feb", "2027-02-28"), task("same", "2026-12-31")])
+    let multi = GraphSpacing(viewport: CGSize(width: 240, height: 400), layout: dates)
+    let all = multi.dayTicks(dates, offset: 0, width: multi.width, now: start)
+    precondition(all.map(\.day) == ["12.15", "12.18", "12.31", "2027.1.5", "2.28"])
+    precondition(all.map(\.x) == multi.centers && multi.width == 42 + 4 * 88 + 42)
+    precondition(dates.nodes["main"]!.map(\.item.id) == ["middle", "end", "same", "new", "feb"])
+    let scrolled = multi.dayTicks(dates, offset: 160 - multi.width, width: 160, now: start)
+    precondition(scrolled.map(\.day) == ["2027.1.5", "2.28"] && scrolled.map(\.x) == [30, 118])
+
+    let crowded = layout((0..<6).map { task("item\($0)", "2026-12-15") } + [end])
+    let dense = GraphSpacing(viewport: wide, layout: crowded)
+    let icons = crowded.nodes["main"]!.map(dense.x)
+    precondition(icons.count == 7 && zip(icons, icons.dropFirst()).allSatisfy { $1 - $0 >= 40 })
+    precondition(dense.dayTicks(crowded, offset: 0, width: wide.width, now: start).map(\.day) == ["12.15", "12.31"])
+    print("Compressed graph, occupied columns, equal deadlines, month and year gaps passed")
   }
 
   private static func testGraphSpacing() {

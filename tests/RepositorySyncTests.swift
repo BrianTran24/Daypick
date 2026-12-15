@@ -131,6 +131,58 @@ private actor InvitationServer {
     print("Invitation lookup, role mapping, paging, stale actions, cancellation and accepted assignees passed")
   }
 
+  static func checkTokenLinks() throws {
+    let repo = try GitHubRepository("git@github.com:Example-Team/Work.board.git")
+    func query(_ kind: CollaborationTokenKind, _ path: String) -> [String: String] {
+      let page = URLComponents(url: kind.creationURL(for: repo), resolvingAgainstBaseURL: false)!
+      precondition(page.scheme == "https" && page.host == "github.com" && page.path == path)
+      precondition(page.user == nil && page.password == nil && page.port == nil && page.fragment == nil)
+      return Dictionary(uniqueKeysWithValues: page.queryItems!.map { ($0.name, $0.value!) })
+    }
+    precondition(query(.fineGrained, "/settings/personal-access-tokens/new") == [
+      "target_name": "Example-Team", "metadata": "read", "expires_in": "30",
+      "name": "Daypick Work.board", "description": "Daypick collaborators for Example-Team/Work.board"
+    ])
+    precondition(query(.classic, "/settings/tokens/new") == [
+      "scopes": "repo,read:org", "description": "Daypick collaborators"
+    ])
+    let long = try GitHubRepository("Team/" + String(repeating: "a", count: 100))
+    let page = URLComponents(url: CollaborationTokenKind.fineGrained.creationURL(for: long), resolvingAgainstBaseURL: false)!
+    precondition(page.queryItems?.first { $0.name == "name" }?.value?.count == 40)
+    print("GitHub collaboration token links and permission presets passed")
+  }
+
+  static func checkAssigneeChoices() {
+    let viewer = GitHubMember(id: 10, login: "editor")
+    let renamed = GitHubMember(id: 10, login: "new-login")
+    let other = GitHubMember(id: 20, login: "editor")
+    let former = GitHubMember(id: 30, login: "former")
+    var directory = MemberDirectory(path: "Example/Work", viewer: viewer, members: [other, renamed], fetched: Date())
+    var selected = [former, viewer]
+    func rows(_ search: String, name: String = "Bruce") -> [AssigneeChoice] {
+      AssigneeChoice.rows(directory: directory, localName: name, selection: selected, search: search)
+    }
+    precondition(rows("").map(\.label) == ["@former", "@editor", "Bruce @new-login"])
+    precondition(rows(" bruCE ").map(\.id) == [10] && rows("@new-login").map(\.id) == [10])
+    precondition(rows("editor").map(\.id) == [20])
+    precondition(rows("", name: "  ").last?.label == "@new-login")
+    precondition(selected == [former, viewer])
+    let unavailable = rows("former")[0]
+    precondition(!unavailable.available)
+    rows("Bruce")[0].toggle(in: &selected)
+    precondition(selected == [former])
+    rows("Bruce")[0].toggle(in: &selected)
+    precondition(selected == [former, renamed])
+    unavailable.toggle(in: &selected)
+    unavailable.toggle(in: &selected)
+    precondition(selected == [renamed])
+    directory = MemberDirectory(path: "Other/Work", viewer: other, members: [other, renamed], fetched: Date())
+    precondition(rows("Bruce").map(\.id) == [20] && rows("new-login").first?.label == "@new-login")
+    let offline = AssigneeChoice.rows(directory: nil, localName: "Bruce", selection: selected, search: "")
+    precondition(offline.count == 1 && offline[0].label == "@new-login" && !offline[0].available)
+    print("Assignee display names, search, identity changes and historical assignments passed")
+  }
+
   static func checkPeople(_ root: URL, address: String) async throws {
     struct Event: Decodable {
       let author: ChangeAuthor?
@@ -221,6 +273,14 @@ private actor InvitationServer {
     let reopened = device()
     precondition(reopened.profile.directory?.viewer == viewer && keys.readCount == reads)
     precondition(reopened.workspace?.branch.tasks.first?.assignee == recipient)
+    try reopened.setLocalName("Bruce")
+    let cached = device().profile
+    let choices = AssigneeChoice.rows(directory: cached.directory, localName: cached.localName,
+      selection: [recipient], search: "Bruce")
+    precondition(choices.count == 1 && choices[0].label == "Bruce @editor" && choices[0].member == viewer)
+    let unchangedTasks = try reopened.query("repos")
+    precondition(unchangedTasks == raw && cached.author.github == viewer && cached.author.localName == nil)
+    try reopened.setLocalName("本地编辑")
     reopened.draft = "失效的指派"
     reopened.deadline = Date()
     reopened.draftAssignee = recipient
@@ -632,6 +692,8 @@ private actor InvitationServer {
     let root = URL(fileURLWithPath: CommandLine.arguments[1])
     let remote = root.appendingPathComponent("sync.git")
     let address = "git@github.com:Example/Work.git"
+    try checkTokenLinks()
+    checkAssigneeChoices()
     try await checkPeople(root, address: address)
     try await checkInvitations(root, address: address)
     try await checkInbox(root, address: address)

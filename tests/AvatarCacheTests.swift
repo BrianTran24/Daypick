@@ -37,13 +37,37 @@ extension NativeTests {
     let owner = GitHubMember(id: 42, login: "example")
     let viewer = GitHubMember(id: 123, login: "guest")
     let directory = MemberDirectory(path: repo.path, viewer: viewer, members: [viewer, owner], fetched: Date())
-    let toolbar = AvatarSource(repository: repo, directory: directory)
+    let repositoryAvatar = AvatarSource(repository: repo, directory: directory)
     let member = AvatarSource(member: owner)
+    // The menu follows the signed-in person even when the new repository has no roster.
+    let local = root.appending(path: "account-avatar")
+    let store = Store(root: local)
+    precondition(store.accountAvatar == nil)
+    store.profile.invitationAccount = viewer
+    try store.profile.save(to: local)
+    let expected = AvatarSource(member: viewer)
+    precondition(store.accountAvatar?.key == expected.key && store.accountAvatar?.initial == "G")
+    precondition(store.change("project", ["name": "Shared project"]))
+    let story = store.workspace!.space.storyID
+    precondition(store.setRepository((repo.ssh, false)))
+    precondition(store.workspace!.sharingCurrentStory && store.sync.repository == repo)
+    precondition(store.accountAvatar?.url == expected.url && store.verifiedViewer == nil)
+    let restoredStore = Store(root: local)
+    precondition(restoredStore.accountAvatar?.key == expected.key)
+    precondition(!restoredStore.sync.isOwner(restoredStore.verifiedViewer))
+    store.profile.directory = directory
+    store.profile.invitationAccount = nil
+    precondition(store.accountAvatar?.key == expected.key && store.accountAvatar?.key != repositoryAvatar.key)
+    precondition(store.sync.otherOwner(of: story, viewer: store.verifiedViewer) == repo)
+    store.profile.directory = nil
+    precondition(store.accountAvatar == nil && store.sync.repository == repo)
+    print("Account avatar before and after linking, restart, roster and sign-out passed")
+
     let firstImage = png(160)
     let network = AvatarServer(firstImage)
     let first = cache(network)
     let entry = first.entry(for: member)
-    precondition(entry === first.entry(for: toolbar))
+    precondition(entry === first.entry(for: repositoryAvatar))
     precondition(entry === first.entry(for: AvatarSource(member: GitHubMember(id: 42, login: "renamed"))))
     precondition(entry !== first.entry(for: AvatarSource(member: GitHubMember(id: 43, login: "example"))))
     let organization = AvatarSource(repository: try GitHubRepository("Acme/App"), directory: directory)
@@ -56,7 +80,7 @@ extension NativeTests {
     disappearing.cancel()
     await withTaskGroup(of: Void.self) { group in
       for _ in 0..<25 {
-        group.addTask { @MainActor in await first.load(first.entry(for: toolbar)) }
+        group.addTask { @MainActor in await first.load(first.entry(for: repositoryAvatar)) }
       }
     }
     await disappearing.value
@@ -68,7 +92,7 @@ extension NativeTests {
     let file = folder.appending(path: member.key)
     let offline = AvatarServer(nil)
     let restart = cache(offline)
-    let restored = restart.entry(for: toolbar)
+    let restored = restart.entry(for: repositoryAvatar)
     await restart.load(restored)
     let reads = await offline.requests
     precondition(restored.image?.width == 80 && reads.isEmpty)

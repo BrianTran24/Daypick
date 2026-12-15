@@ -280,7 +280,7 @@
 "提交共享故事" = "Push Shared Stories";
 "提交后，其他协作者更新时也会移除这个故事。" = "After you push, this story will also be removed when collaborators pull updates.";
 "搜索" = "Search";
-"搜索 GitHub 协作者" = "Search GitHub collaborators";
+"搜索署名或 GitHub 账号" = "Search name or GitHub username";
 "撤销" = "Undo";
 "撤销…" = "Revoke…";
 "撤销给 %1$@ 的邀请" = "Revoke invitation to %1$@";
@@ -392,7 +392,7 @@
 "未设置" = "Not set";
 "未设置截止日期" = "No deadline";
 "未选" = "Not selected";
-"未验证 GitHub 身份时，新记录会标明「本地」，署名随任务同步给协作者。修改署名只对新记录生效。" = "Until you verify GitHub, changes are marked “Local”. Your author name is shared with collaborators. Changes to it apply only to new entries.";
+"未验证时，新记录标明「本地」，署名随记录同步。验证后，本机选人列表会在你的账号旁显示署名。修改署名不影响历史记录。" = "Before verification, your name syncs with new “Local” entries. Once verified, it appears beside your account in this Mac’s assignee picker. Earlier entries stay unchanged.";
 "本地备份" = "Local Backup";
 "本地备份…" = "Local Backup…";
 "本地署名" = "Local author name";
@@ -447,7 +447,17 @@
 "状态" = "Status";
 "状态，" = "Status, ";
 "生活" = "Personal";
-"用有权查看协作者的 GitHub 账号创建细粒度令牌，选择此仓库并保留「元数据」读取权限。令牌只保存在这台 Mac 的钥匙串中。" = "Create a fine-grained token with a GitHub account that can view collaborators. Select this repository and keep read access to Metadata. The token stays in this Mac’s Keychain.";
+"细粒度令牌" = "Fine-grained token";
+"经典令牌 (classic)" = "Token (classic)";
+"令牌用于验证本人、读取协作者、指派任务和记录更新人。同步仍使用 Git 凭据。" = "Daypick uses your token to verify your identity, list collaborators for assignments and credit your changes. Sync uses Git credentials.";
+"请登录自己的 GitHub 账号。读取名单需仓库写入或更高权限。组织仓库还要求组织成员身份，外部协作者即使用 classic 也无法读取名单。" = "Sign in to GitHub with your own account. Listing collaborators requires write access or higher. Organization repositories also require membership. A classic token cannot bypass this for outside collaborators.";
+"1. 仓库所有者或符合条件的组织成员优先用细粒度令牌。受邀加入他人个人仓库时，请先接受邀请，再切换到 classic。" = "1. Owners and eligible organization members should use a fine-grained token. For another person’s repository, accept the invitation first, then switch to classic.";
+"2. 链接预填名称、说明、30 天有效期、资源所有者 %1$@ 和 Metadata 只读。请核对后手动选 Only select repositories，仅勾选 %2$@。" = "2. Check the preset name, description, 30-day expiration, resource owner %1$@ and read-only Metadata. Manually choose Only select repositories and select just %2$@.";
+"指派任务无需 Contents 或管理权限。仅管理员要发送或撤销邀请时，才需另选 Administration 读写。" = "Assigning tasks needs no Contents or admin access. Only admins sending or canceling invitations should add Administration (read and write).";
+"1. 受邀加入他人个人仓库后，细粒度令牌无法授权该仓库。请用接受邀请的账号创建 classic。" = "1. Fine-grained tokens cannot target another person’s repository as a collaborator. Create a classic token with the account that accepted the invitation.";
+"2. 手动选较短有效期。链接预选 repo 和 read:org，若未勾选请手动补齐。读取协作者名单需要这两项。" = "2. Choose a short expiration manually. Check that repo and read:org are selected and add either if missing. GitHub requires both to list collaborators.";
+"repo 无法限定单个仓库，泄露后他人可能读写你有权访问的公开和私有代码。read:org 可读取组织和团队成员关系及组织项目。" = "A leaked repo token can expose public and private code to reads and writes within your access across repositories. read:org reveals organization and team memberships and organization projects.";
+"3. 在 GitHub 核对权限并自行生成令牌，在下方输入后点「验证并保存」。令牌仅保存在本机钥匙串，请勿分享。" = "3. Review permissions and generate the token yourself on GitHub. Enter it below and click Verify and Save. It stays in this Mac’s Keychain. Keep it private.";
 "留在主线" = "Keep on main line";
 "目标主线已有同名支线" = "The destination already has a branch with this name.";
 "直接删除" = "Delete Now";

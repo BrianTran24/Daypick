@@ -12,7 +12,6 @@ struct GraphSpacing {
   let centers: [CGFloat]
   let runs: [Int: CGFloat]
   let turns: [Int: Turn]
-  private var dayStep: CGFloat = 0
   static let clearance: CGFloat = 18
 
   init(viewport: CGSize, layout: GraphLayout) {
@@ -32,70 +31,47 @@ struct GraphSpacing {
     self.lane = lane
     // A completed empty branch needs room to turn even without a dated task.
     let count = max(1, columns)
-    var gaps = Array(repeating: CGFloat(76), count: count + 1)
-    gaps[0] = 46
-    gaps[count] = 46
+    let radii = columns > 0 ? layout?.halfWidths ?? Array(repeating: 0, count: count) : [0]
+    // Gaps measure the space between the outermost icons of neighbouring columns.
+    // Empty calendar days contribute no width. Widen only crowded columns and turns.
+    let pitch: CGFloat = 88
+    var gaps = Array(repeating: pitch, count: count + 1)
+    gaps[0] = max(24, 42 - radii[0])
+    gaps[count] = max(24, 42 - radii[count - 1])
+    for i in 1..<count {
+      gaps[i] = max(40, pitch - radii[i - 1] - radii[i])
+    }
     var runs = [Int: CGFloat]()
     for (row, turn) in turns {
       let rise = CGFloat(abs(row - main)) * lane
       let run = max(116, 1.4 * rise)
       runs[row] = run
-      // A fork and a return in the same gap can share its space.
       let room = run + 2 * Self.clearance
-      gaps[turn.fork] = max(gaps[turn.fork], room)
+      let first = layout.flatMap { $0.nodes[$0.rows[row].id]?.first?.column } ?? turn.fork
+      if first == turn.fork {
+        gaps[first] = max(gaps[first], room)
+      } else {
+        // The turn starts at the fork. Credit any intervening columns, even for
+        // backdated deadlines, before reserving space beside the first marker.
+        let gap = first > turn.fork ? first : first + 1
+        let intervening = abs(first - turn.fork) - 1
+        gaps[gap] = max(gaps[gap], room - CGFloat(intervening) * pitch)
+      }
+      // A fork and a return in the same gap can share its space.
       if let merge = turn.merge { gaps[merge + 1] = max(gaps[merge + 1], room) }
     }
     self.runs = runs
-    if let layout, columns > 0 {
-      // Up to three icons fit inside a day without shifting any other date.
-      // A larger group widens only its own day, not every day in a long project.
-      let radius = layout.halfWidths.map { min($0, 40) }
-      let overflow = layout.halfWidths.map { max(0, $0 - 40) }
-      var left = max(42, radius[0] + 24)
-      var right = max(42, radius[columns - 1] + 24)
-      var step = max(88, (radius.max() ?? 0) * 2 + 40)
-      for (i, turn) in turns {
-        let row = layout.rows[i]
-        let first = layout.nodes[row.id]?.first?.column ?? turn.fork
-        let run = runs[i] ?? 0
-        let distance = abs(layout.days[first] - layout.days[turn.fork])
-        if distance > 0 {
-          // The curve starts at creation and reaches the lane before its first deadline.
-          step = max(step, min(120, (run + Self.clearance) / CGFloat(distance)))
-        } else if first == 0 {
-          left = max(left, run + 2 * Self.clearance + radius[0])
-        }
-        if turn.merge == columns - 1 {
-          right = max(right, run + 2 * Self.clearance + radius[columns - 1])
-        }
-      }
-      let extra = overflow.reduce(0, +) * 2
-      let intervals = layout.days[columns - 1] - layout.days[0]
-      let free = max(0, viewport.width - left - right - extra)
-      if intervals > 0 { step = max(step, free / CGFloat(intervals)) }
-      dayStep = step
-      var x = left + (intervals == 0 ? free / 2 : 0)
-      var positions = [CGFloat]()
-      for i in 0..<columns {
-        if i > 0 { x += step * CGFloat(layout.days[i] - layout.days[i - 1]) }
-        x += overflow[i]
-        positions.append(x)
-        x += overflow[i]
-      }
-      centers = positions
-      width = max(viewport.width, x + right)
-      return
-    }
-    let minimum = gaps.reduce(0, +)
-    let extra = min(72, max(0, viewport.width - minimum) / CGFloat(count))
-    var x = gaps[0] + extra / 2
+    // Centre a short timeline without stretching the distance between its dates.
+    let minimum = gaps.reduce(0, +) + radii.reduce(0, +) * 2
+    width = max(viewport.width, minimum)
+    var x = (width - minimum) / 2
     var centers = [CGFloat]()
     for i in 0..<count {
+      x += gaps[i] + radii[i]
       centers.append(x)
-      x += gaps[i + 1] + extra
+      x += radii[i]
     }
     self.centers = centers
-    width = max(viewport.width, x - extra / 2)
   }
 
   func x(_ node: GraphNode) -> CGFloat { centers[node.column] + node.displacement }
@@ -133,34 +109,18 @@ struct GraphSpacing {
     return axis.undatedTicks(centers: points, offset: offset, width: width)
   }
 
-  // Generate only visible dates, even for deadlines several years apart.
   func dayTicks(_ layout: GraphLayout, offset: CGFloat, width: CGFloat, now: Date = Date()) -> [GraphTimeAxis.Tick] {
-    guard layout.hasDates, dayStep > 0, width > 0 else { return [] }
+    guard layout.hasDates, width > 0 else { return [] }
     var axis = GraphTimeAxis()
-    var visible = [CGFloat]()
-    let end = layout.days.last ?? 0
-    func append(_ day: Int, _ date: Date, _ x: CGFloat) {
-      guard x >= 0, x <= width else { return }
-      let label = end < 4 || day.isMultiple(of: 2) || day == end
-      axis.appendDay(date, column: visible.count, day: day, label: label)
-      visible.append(x)
-    }
     for i in layout.dates.indices {
-      guard let date = layout.dates[i] else { continue }
       let x = centers[i] + offset
       if x > width { break }
-      append(layout.days[i], date, x)
-      guard i + 1 < centers.count else { break }
-      let base = x + max(0, layout.halfWidths[i] - 40)
-      let first = max(1, Int(ceil(-base / dayStep)))
-      let last = min(layout.days[i + 1] - layout.days[i] - 1, Int(floor((width - base) / dayStep)))
-      if first <= last {
-        for delta in first...last {
-          append(layout.days[i] + delta, Clock.add(date, delta), base + CGFloat(delta) * dayStep)
-        }
-      }
+      guard x >= 0, let date = layout.dates[i] else { continue }
+      let previous = i > 0 ? layout.dates[i - 1] : nil
+      let startsYear = previous.map { !Clock.calendar.isDate($0, equalTo: date, toGranularity: .year) } ?? false
+      axis.appendDay(date, column: i, day: layout.days[i], startsYear: startsYear)
     }
-    return axis.ticks(centers: visible, offset: 0, width: width, now: now)
+    return axis.ticks(centers: centers, offset: offset, width: width, now: now)
   }
 
   func y(_ row: Int) -> CGFloat { (CGFloat(row) + 0.5) * lane }
@@ -175,7 +135,7 @@ struct GraphTimeAxis {
     let day: Date
     let time: String
     var dayIndex: Int?
-    var label = true
+    var startsYear = false
   }
 
   struct Tick: Identifiable {
@@ -191,8 +151,8 @@ struct GraphTimeAxis {
   private var undated = 0..<0
   var isEmpty: Bool { stamps.isEmpty }
 
-  mutating func appendDay(_ date: Date, column: Int, day: Int, label: Bool) {
-    stamps.append(Stamp(column: column, date: date, day: date, time: "", dayIndex: day, label: label))
+  mutating func appendDay(_ date: Date, column: Int, day: Int, startsYear: Bool) {
+    stamps.append(Stamp(column: column, date: date, day: date, time: "", dayIndex: day, startsYear: startsYear))
   }
 
   mutating func append(key: String, columns: Range<Int>) {
@@ -234,10 +194,10 @@ struct GraphTimeAxis {
         let parts = calendar.dateComponents([.year, .month, .day], from: stamp.day)
         let month = parts.month ?? 1, day = parts.day ?? 1
         let newYear = month == 1 && day == 1
-        let showYear = newYear || (index == 0 && parts.year != year)
+        let showYear = stamp.startsYear || newYear || (index == 0 && parts.year != year)
         let title = showYear ? "\(parts.year ?? year).\(month).\(day)" : "\(month).\(day)"
         result.append(Tick(id: index, x: x, date: stamp.date,
-          day: fits && (stamp.label || isToday || newYear) ? title : nil, time: nil, today: isToday))
+          day: fits ? title : nil, time: nil, today: isToday))
         continue
       }
       var title: String?

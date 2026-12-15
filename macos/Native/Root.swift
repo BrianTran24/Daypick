@@ -114,9 +114,10 @@ struct Root: View {
   }
 
   private var repositoryLabel: String {
-    let account = store.sync.repository.map { L("GitHub 仓库 %1$@", $0.path) } ?? L("连接 GitHub 仓库")
+    let viewer = store.inbox.viewer.map { $0.label + " · " } ?? ""
+    let repository = store.sync.repository.map { L("GitHub 仓库 %1$@", $0.path) } ?? L("连接 GitHub 仓库")
     let filtered = store.filter >= 0 && (store.page == .board || store.page == .heat)
-    return account + L("与更多操作") + (store.sync.repository == nil ? "" : L("，") + store.syncTitle)
+    return viewer + repository + L("与更多操作") + (store.sync.repository == nil ? "" : L("，") + store.syncTitle)
       + (store.inbox.items.isEmpty ? "" : L("，") + store.inbox.title)
       + (filtered ? L("，已筛选优先级") : "")
   }
@@ -218,6 +219,18 @@ struct Root: View {
           L($0.rawValue)
         }
       }
+      if store.sync.repository != nil {
+        FlatToolbarItem(placement: .primaryAction) {
+          Button { store.panel = .sync(.update) } label: {
+            Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 15, weight: .medium))
+              .modifier(ToolbarTarget())
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel(L("更新"))
+          .help(L("更新"))
+          .disabled(store.busy || store.connections.allSatisfy(\.paused))
+        }
+      }
       if store.page.supportsInspector {
         FlatToolbarItem(placement: .primaryAction) {
           Button { showDetails.toggle() } label: {
@@ -240,8 +253,6 @@ struct Root: View {
           }
           if let repo = store.sync.repository {
             Section(store.connections.count > 1 ? L("全部仓库 · %1$@", store.connections.count) : repo.path) {
-              Button(L("更新"), systemImage: "arrow.triangle.2.circlepath") { store.panel = .sync(.update) }
-                .disabled(store.busy || store.connections.allSatisfy(\.paused))
               Button(L("选择故事…"), systemImage: "checklist") {
                 if let address = store.sync.address, store.connections.count == 1 {
                   store.panel = .sync(.manage(address))
@@ -305,7 +316,7 @@ struct Root: View {
           }
         } label: {
           GitHubAvatar(
-            repository: store.sync.repository, directory: store.profile.directory,
+            source: store.accountAvatar, size: 25,
             hasUpdate: store.hasAvatarNotification,
             filtered: store.filter >= 0 && (store.page == .board || store.page == .heat)
           ).modifier(ToolbarTarget())

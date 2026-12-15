@@ -24,6 +24,7 @@ struct DateButtons: View {
 struct Schedule: View {
   @EnvironmentObject var store: Store
   @Environment(\.boardColumns) private var columns
+  @Environment(\.colorScheme) private var scheme
   let scope: TaskScope
   let selectedID: String?
   let inspect: (String) -> Void
@@ -31,6 +32,15 @@ struct Schedule: View {
   private let timeLabelWidth: CGFloat = 46
   private let timeSpacing: CGFloat = 3
   private let monthSpacing: CGFloat = 5
+
+  private func cellFill(today: Bool, inMonth: Bool = true) -> Color {
+    let base = scheme == .dark ? Color.white : Color.black
+      return base.opacity(scheme == .dark ? (today ? 0.22 : inMonth ? 0.17 : 0.11) : (today ? 0.20 : inMonth ? 0.15 : 0.09))
+  }
+
+  private var todayLabel: Color {
+    scheme == .dark ? Color(red: 1, green: 0.83, blue: 0.46) : Color(red: 0.51, green: 0.20, blue: 0)
+  }
 
   private func periodTitle(_ range: ScheduleRange) -> String {
     let start = range.start
@@ -78,14 +88,14 @@ struct Schedule: View {
         let date = Clock.add(range.first, offset)
         if monthly {
           Text(date, format: .dateTime.weekday(.abbreviated))
-            .foregroundStyle(.secondary).frame(maxWidth: .infinity)
+            .fontWeight(.semibold).foregroundStyle(.primary).frame(maxWidth: .infinity)
         } else {
           Button {
             store.day = date
             store.period = 0
           } label: {
-            Text(date, format: .dateTime.weekday().day()).fontWeight(.medium)
-              .foregroundStyle(Clock.calendar.isDateInToday(date) ? Color.accentColor : Color.primary)
+            Text(date, format: .dateTime.weekday().day()).fontWeight(.semibold)
+              .foregroundStyle(Clock.calendar.isDateInToday(date) ? todayLabel : Color.primary)
               .frame(maxWidth: .infinity, maxHeight: .infinity)
               .contentShape(Rectangle())
           }.buttonStyle(.plain)
@@ -107,13 +117,15 @@ struct Schedule: View {
               let i = week * 7 + weekday
               let date = Clock.add(range.first, i)
               let key = Clock.key(date)
+              let today = key == Clock.today
+              let inMonth = Clock.calendar.isDate(date, equalTo: range.start, toGranularity: .month)
               VStack(alignment: .leading, spacing: 3) {
                 Button {
                   store.day = date
                   store.period = 0
                 } label: {
-                  Text(String(Clock.calendar.component(.day, from: date))).fontWeight(.medium)
-                    .foregroundStyle(key == Clock.today ? Color.accentColor : Color.primary)
+                  Text(String(Clock.calendar.component(.day, from: date))).fontWeight(.semibold)
+                    .foregroundStyle(today ? todayLabel : Color.primary.opacity(inMonth ? 1 : 0.78))
                 }.buttonStyle(.plain)
                 ForEach((groups[key] ?? []).sorted { $0.due < $1.due }) { item in
                   event(item)
@@ -121,10 +133,7 @@ struct Schedule: View {
               }
                 .padding(6)
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 78, maxHeight: .infinity, alignment: .topLeading)
-                .background(.primary.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
-                .opacity(
-                  Clock.calendar.isDate(date, equalTo: range.start, toGranularity: .month) ? 1 : 0.45
-                )
+                .background(cellFill(today: today, inMonth: inMonth), in: RoundedRectangle(cornerRadius: 8))
                 .contentShape(Rectangle())
                 .dropDestination(for: String.self) { ids, _ in reschedule(ids, key, nil) }
             }
@@ -144,15 +153,17 @@ struct Schedule: View {
   func event(_ task: Item) -> some View {
     let item = store.inspectorItem(task, owner: scope.owners[task.id])
     let selected = selectedID == item.id
+    let time = Text(item.time).font(.caption2.weight(.medium)).monospacedDigit()
+      .foregroundStyle(scheme == .dark ? Color.white : Color.black)
     return ViewThatFits(in: .horizontal) {
       HStack(spacing: 4) {
-        Text(item.time).font(.caption2)
+        time
         TagDots(tags: item.tags ?? [], limit: 1)
         Text(item.title).strikethrough(item.status == 2).lineLimit(1)
       }.frame(minWidth: store.period == 0 ? 0 : 110, alignment: .leading)
       VStack(alignment: .leading, spacing: 2) {
         HStack(spacing: 3) {
-          Text(item.time).font(.caption2).foregroundStyle(.secondary)
+          time
           TagDots(tags: Array((item.tags ?? []).prefix(1)))
         }
         Text(item.title).strikethrough(item.status == 2).lineLimit(2)
@@ -162,6 +173,8 @@ struct Schedule: View {
       .modifier(TaskCardSurface(
         status: item.status, radius: 6, baseOpacity: 0.15,
         focused: selected || (selectedID == nil && focusedCard == item.id)))
+      // Keep the status tint legible against the stronger grid, especially in today's column.
+      .background((scheme == .dark ? Color.black : Color.white).opacity(0.42), in: .rect(cornerRadius: 6))
       .draggable(item.id)
       .onTapGesture { inspect(item.id) }
       .focusable().focused($focusedCard, equals: item.id).focusEffectDisabled()
@@ -184,9 +197,8 @@ struct Schedule: View {
         LazyVStack(spacing: timeSpacing) {
           ForEach(0..<24, id: \.self) { h in
             HourRow(spacing: timeSpacing) { midpoint in
-              Text(String(format: "%02d:00", h)).font(.caption).monospacedDigit().foregroundStyle(
-                .secondary
-              ).frame(width: timeLabelWidth)
+              Text(String(format: "%02d:00", h)).font(.caption.weight(.medium)).monospacedDigit()
+                .foregroundStyle(.primary.opacity(0.88)).frame(width: timeLabelWidth)
               ForEach(0..<count, id: \.self) { n in
                 let d = Clock.add(first, n)
                 let key = Clock.key(d)
@@ -199,7 +211,7 @@ struct Schedule: View {
                   .padding(2)
                   .frame(minWidth: 0, maxWidth: .infinity, minHeight: 52, maxHeight: .infinity, alignment: .top)
                   .background(
-                    .primary.opacity(key == Clock.today ? 0.06 : 0.038),
+                    cellFill(today: key == Clock.today),
                     in: RoundedRectangle(cornerRadius: 5)
                   )
                   .background {
