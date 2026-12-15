@@ -1,0 +1,71 @@
+import Foundation
+
+@main struct GitTests {
+  static func main() throws {
+    let root = URL(fileURLWithPath: CommandLine.arguments[1])
+    func data(_ name: String) throws -> Data {
+      try Data(contentsOf: root.appendingPathComponent(name + ".enc"))
+    }
+    func store(_ name: String) throws -> GitStore {
+      try GitStore(
+        folder: root.appendingPathComponent(name),
+        remote: root.appendingPathComponent("remote.git").path)
+    }
+    func rejected(_ work: () throws -> Void) {
+      do {
+        try work()
+        fatalError("Operation was not rejected")
+      } catch {}
+    }
+    for value in [
+      "https://name:token@github.com/abc/def", "file:///private/tmp/other",
+      "git@invalid.com:abc/def", "https://github.com/X/../key", "-oProxyCommand",
+      "https://github.com/X/Y?token=x", "https://notgithub.com/X/Y", "foo/.git", "foo/..",
+      "foo/bar/tree/main", "bad owner/test", "git@github.com:owner/repo#main", "name/ab\nc",
+    ] {
+      rejected { _ = try GitStore.address(value) }
+    }
+    let url = try GitStore.address("https://github.com/Example/AppData")
+    precondition(url == "git@github.com:Example/AppData.git")
+    let repository = try GitHubRepository(" Example/AppData ")
+    let ssh = try GitHubRepository(url)
+    let https = try GitHubRepository(repository.https)
+    precondition(ssh == repository && https == repository)
+    precondition(repository.path == "Example/AppData")
+    precondition(repository.webURL.absoluteString == "https://github.com/Example/AppData")
+    precondition(repository.avatarURL.absoluteString == "https://github.com/Example.png?size=80")
+    let a = try store("one")
+    let b = try store("two")
+    let missing = try GitStore(
+      folder: root.appendingPathComponent("missing"),
+      remote: root.appendingPathComponent("not-a-repo.git").path)
+    var attempts: [String] = []
+    let fresh = try GitStore.connect(input: repository.path) { address in
+      attempts.append(address)
+      return address == url ? missing : a
+    }
+    precondition(!fresh.needsPull && attempts == [url, repository.https])
+    rejected { _ = try GitStore.connect(input: url) { _ in missing } }
+    rejected { _ = try GitStore.connect(input: repository.path) { _ in missing } }
+    let empty = try a.fetch()
+    precondition(empty["head"] == "")
+    rejected { _ = try a.push(Data("plain text".utf8), base: "") }
+    let first = try a.push(data("A"), base: "")
+    let existing = try GitStore.connect(input: repository.path) { address in
+      precondition(address == url)
+      return b
+    }
+    precondition(existing.needsPull)
+    let one = try a.fetch()
+    let two = try b.fetch()
+    let bytes = try data("A")
+    precondition(
+      one["head"] == first && two["head"] == first && two["data"] == bytes.base64EncodedString())
+    let second = try b.push(data("B"), base: first)
+    rejected { _ = try a.push(data("C"), base: first) }
+    rejected { _ = try a.push(data("C"), base: "") }
+    let last = try a.fetch()
+    precondition(last["head"] == second)
+    print("Repository validation, first connection, HTTPS fallback, reconnect and conflicts passed")
+  }
+}

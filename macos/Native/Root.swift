@@ -1,0 +1,362 @@
+import SwiftUI
+
+enum DaypickStyle {
+  static let detail = Font.system(size: 11, design: .rounded)
+  static let body = Font.system(size: 12, design: .rounded)
+  static let heading = body.weight(.semibold)
+  static let title = Font.system(size: 13, design: .rounded)
+  static let inputTitle = Font.system(size: 14, weight: .medium, design: .rounded)
+  static let panelTitle = Font.system(size: 15, weight: .semibold, design: .rounded)
+
+  static let menuRow: CGFloat = 26
+  static let menuPadding: CGFloat = 6
+}
+
+struct Root: View {
+  @EnvironmentObject var store: Store
+  @Environment(\.colorScheme) var scheme
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @AppStorage("showSidebar") private var showSidebar = true
+  @AppStorage("showBoardDetails") private var showDetails = false
+  @State private var inspectedID: String?
+  @State private var snapshot: TaskSnapshot?
+  @State private var disconnecting = false
+  var body: some View {
+    Group {
+      if let w = store.workspace {
+        GeometryReader { geometry in
+          workspace(w, width: geometry.size.width)
+        }
+        .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 14)
+        .background { (scheme == .dark ? Color.black : Color.white).ignoresSafeArea() }
+        .sheet(item: $store.panel) { panel in
+          Group {
+            switch panel {
+            case .create(let naming): CreatePanel(naming: naming)
+            case .column(let column): ColumnEditor(original: column)
+            case .deleteStory(let story): DeleteStoryPanel(story: story, last: w.stories.count == 1)
+            case .close(let repo, let branch, let deleting):
+              ClosePanel(repo: repo, branch: branch, deleting: deleting)
+            case .merge: MergePanel()
+            case .edit(let task): TaskEditor(item: task)
+            case .archive(let a): ArchivePanel(archive: a)
+            case .sync(let action): SyncPanel(action: action)
+            case .backup: SyncPanel(local: true)
+            case .collaboration: CollaborationPanel()
+            }
+          }.font(DaypickStyle.body).padding(24).frame(width: 480).interactiveDismissDisabled()
+            .alert("未能完成", isPresented: problem) {
+              Button("好") { store.error = nil }
+            } message: {
+              Text(store.error ?? "")
+            }
+        }
+        .environment(\.boardColumns, w.space.boardColumns)
+      } else {
+        ContentUnavailableView(
+          "无法打开工作区", systemImage: "exclamationmark.triangle",
+          description: Text(store.error ?? "原数据已保留"))
+      }
+    }
+    .confirmationDialog(
+      "断开与 \(store.sync.repository?.path ?? "GitHub") 的连接？",
+      isPresented: $disconnecting, titleVisibility: .visible
+    ) {
+      Button("断开连接", role: .destructive) { Task { await store.disconnectRepository() } }
+      Button("取消", role: .cancel) {}
+    } message: {
+      Text("断开后会移除本机的同步口令、GitHub 协作令牌和参与者列表。任务、变更记录和仓库里的加密快照都会保留。")
+    }
+    .background(WindowStyle())
+    .font(DaypickStyle.body)
+    .fontDesign(.rounded)
+    .tint(scheme == .dark ? Color(red: 0.93, green: 0.75, blue: 0.39) : Color.orange)
+    .alert(
+      "未能完成",
+      isPresented: Binding(
+        get: { store.panel == nil && store.workspace != nil && store.error != nil },
+        set: { if !$0 { store.error = nil } })
+    ) {
+      Button("好") { store.error = nil }
+    } message: {
+      Text(store.error ?? "")
+    }
+  }
+  private var repositoryLabel: String {
+    let account = store.sync.repository.map { "GitHub 仓库 \($0.path)" } ?? "连接 GitHub 仓库"
+    let filtered = store.filter >= 0 && (store.page == .board || store.page == .heat)
+    return account + "与更多操作" + (store.sync.repository == nil ? "" : "，" + store.syncTitle)
+      + (filtered ? "，已筛选优先级" : "")
+  }
+  private func workspace(_ w: Workspace, width: CGFloat) -> some View {
+    let scope = w.taskScope
+    let item = scope.inspectorItem(inspectedID, page: store.page, filter: store.filter)
+    let right = store.page.supportsInspector && showDetails
+    let panelWidth: CGFloat = 244
+    let panelSpace = panelWidth + 12
+    // Keep enough room for all three columns without changing the saved left sidebar preference.
+    let compact = right && width < 2 * panelSpace + 560
+    let left = showSidebar && !compact
+    let motion = reduceMotion ? nil : Animation.smooth(duration: 0.32)
+    return HStack(spacing: 0) {
+      Sidebar(workspace: w)
+        .frame(width: panelWidth)
+        .modifier(WorkspaceSurface())
+        .padding(.trailing, 12)
+        .frame(width: left ? panelSpace : 0, alignment: .trailing)
+        .opacity(left ? 1 : 0).disabled(!left)
+        .allowsHitTesting(left).accessibilityHidden(!left)
+      content(w, scope: scope, item: item, compact: compact)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(WorkspaceSurface())
+      BoardInspector(
+        item: item, owner: item.flatMap { scope.owners[$0.id] },
+        line: w.space, snapshot: store.page == .graph ? snapshot : nil, shown: $showDetails
+      ) { task, status in
+        guard task.status != status else { return }
+        if store.change("move", ["id": task.id, "status": status]) {
+          // Keep an automatically displayed first card selected when it leaves its column.
+          inspectedID = task.id
+        }
+      }
+        .frame(width: panelWidth)
+        .modifier(WorkspaceSurface())
+        .padding(.leading, 12)
+        .frame(width: right ? panelSpace : 0, alignment: .leading)
+        .opacity(right ? 1 : 0).disabled(!right)
+        .allowsHitTesting(right).accessibilityHidden(!right)
+    }
+    .animation(motion, value: left)
+    .animation(motion, value: right)
+    .onChange(of: w.selection) { snapshot = nil }
+    .onChange(of: store.page) { snapshot = nil }
+  }
+
+  private func content(_ w: Workspace, scope: TaskScope, item: Item?, compact: Bool) -> some View {
+    let left = showSidebar && !compact
+    return VStack(spacing: 16) {
+      switch store.page {
+      case .board:
+        HStack(spacing: 7) {
+          Image(systemName: "square.stack").foregroundStyle(.secondary)
+          Text(w.space.lineTitle).fontWeight(.medium)
+          if w.branch.id != "main" {
+            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+            Image(systemName: "arrow.triangle.branch").foregroundStyle(.secondary)
+            Text(w.branch.name).fontWeight(.medium)
+          }
+        }
+        .lineLimit(1).truncationMode(.middle)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
+        Board(scope: scope, selection: Binding(get: { item?.id }, set: { inspectedID = $0 }),
+          showDetails: $showDetails)
+          .id(w.space.id)
+      case .calendar: Schedule(scope: scope)
+      case .graph:
+        BranchGraph(
+          space: w.space, selectedID: showDetails ? (snapshot?.task.id ?? item?.id) : nil,
+          snapshot: $snapshot
+        ) { id in
+          inspectedID = id
+          showDetails = true
+        }
+      case .heat: Heatmap(scope: scope)
+      }
+    }
+    .onKeyPress("n") {
+      guard store.panel == nil, !(NSApp.keyWindow?.firstResponder is NSTextView) else {
+        return .ignored
+      }
+      store.focusID = UUID()
+      return .handled
+    }
+    .padding(.horizontal, 26).padding(.top, 18).padding(.bottom, 16)
+    .toolbarBackground(.hidden, for: .windowToolbar)
+    .toolbar {
+      FlatToolbarItem(placement: .navigation) {
+        HStack(spacing: 4) {
+          Button {
+            if compact { showDetails = false }
+            showSidebar = !left
+          } label: {
+            Image(systemName: "sidebar.left").font(.system(size: 15, weight: .medium))
+              .modifier(ToolbarTarget())
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel(left ? "隐藏边栏" : "显示边栏")
+          .help(left ? "隐藏边栏" : "显示边栏")
+          .id(left)
+          StoryMenu(workspace: w)
+        }
+      }
+      FlatToolbarItem(placement: .principal) {
+        Switcher(title: "视图", options: Page.allCases, selection: $store.page, symbol: \.symbol) {
+          $0.rawValue
+        }
+      }
+      if store.page.supportsInspector {
+        FlatToolbarItem(placement: .primaryAction) {
+          Button { showDetails.toggle() } label: {
+            Image(systemName: "sidebar.right").font(.system(size: 15, weight: .medium))
+              .modifier(ToolbarTarget())
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel(showDetails ? "隐藏卡片详情" : "显示卡片详情")
+          .help(showDetails ? "隐藏卡片详情" : "显示卡片详情")
+          .id(showDetails)
+        }
+      }
+      FlatToolbarItem(placement: .primaryAction) {
+        Menu {
+          if let repo = store.sync.repository {
+            Section(repo.path) {
+              Button("提交本机修改", systemImage: "arrow.up.circle") { store.panel = .sync(.submit) }
+                .disabled(!store.hasLocalChanges || store.hasSyncUpdate || store.sync.needsPull == true || store.busy)
+              Button(store.hasSyncUpdate ? "从仓库更新（有新版本）…" : "从仓库更新…",
+                systemImage: "arrow.down.circle") { store.panel = .sync(.update) }
+                .disabled(store.busy)
+              Button("断开仓库连接…", systemImage: "minus.circle") { disconnecting = true }
+                .disabled(store.busy)
+            }
+          } else {
+            Button("连接 GitHub 仓库…", systemImage: "link") { store.panel = .sync() }
+          }
+          Button("协作与署名…", systemImage: "person.2") { store.panel = .collaboration }
+          Button("本地备份…", systemImage: "externaldrive") { store.panel = .backup }
+          Divider()
+          if w.branch.id != "main" {
+            Section(w.branch.name) {
+              BranchActions(repo: w.space.id, branch: w.branch)
+              if w.branch.parallel != true {
+                Button("合并变更…", systemImage: "arrow.triangle.merge") { store.panel = .merge }
+              }
+            }
+          }
+          if store.page == .board || store.page == .heat {
+            Menu("优先级", systemImage: "line.3.horizontal.decrease.circle") {
+              Picker("优先级", selection: $store.filter) {
+                Text("全部优先级").tag(-1)
+                ForEach(priorityOrder, id: \.self) { i in
+                  Text(priorities[i]).tag(i)
+                }
+              }.pickerStyle(.inline)
+            }
+          }
+          Menu("外观", systemImage: "circle.lefthalf.filled") {
+            Picker(
+              "外观",
+              selection: Binding(
+                get: { store.theme }, set: { store.change("theme", ["name": $0]) })
+            ) {
+              Text("跟随系统").tag("system")
+              Text("浅色").tag("light")
+              Text("深色").tag("dark")
+            }.pickerStyle(.inline)
+          }
+        } label: {
+          RepositoryAvatar(
+            repository: store.sync.repository, hasUpdate: store.hasSyncUpdate,
+            filtered: store.filter >= 0 && (store.page == .board || store.page == .heat)
+          ).modifier(ToolbarTarget())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .accessibilityLabel(repositoryLabel)
+        .help(repositoryLabel)
+      }
+    }
+    .overlay(alignment: .bottom) {
+      if let message = store.notice {
+        HStack(spacing: 15) {
+          Text(message)
+          Button("撤销") { store.undo() }.buttonStyle(.link)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 10).nativeGlass().padding(.bottom, 20)
+      }
+    }
+
+  }
+  var problem: Binding<Bool> {
+    Binding(
+      get: { store.panel != nil && store.error != nil }, set: { if !$0 { store.error = nil } })
+  }
+}
+extension View {
+  @ViewBuilder func nativeGlass() -> some View {
+    if #available(macOS 26, *) {
+      self.glassEffect(.regular, in: .capsule)
+    } else {
+      self.background(.regularMaterial, in: Capsule())
+    }
+  }
+}
+struct BranchActions: View {
+  @EnvironmentObject private var store: Store
+  let repo: String
+  let branch: Branch
+  var dismissMenu: () -> Void = {}
+  var body: some View {
+    Button("完成支线", systemImage: "checkmark.circle") {
+      dismissMenu()
+      if branch.tasks.allSatisfy({ $0.status == 2 }) {
+        store.closeBranch(false, false, target: Selection(repoId: repo, branchId: branch.id))
+      } else {
+        store.panel = .close(repo: repo, branch: branch, deleting: false)
+      }
+    }
+    Button("删除支线…", systemImage: "trash", role: .destructive) {
+      dismissMenu()
+      store.panel = .close(repo: repo, branch: branch, deleting: true)
+    }.foregroundStyle(.red)
+  }
+}
+
+private struct WindowStyle: NSViewRepresentable {
+  func makeNSView(context: Context) -> NSView {
+    let view = NSView()
+    DispatchQueue.main.async { view.window?.titlebarSeparatorStyle = .none }
+    return view
+  }
+  func updateNSView(_ view: NSView, context: Context) {}
+}
+
+private struct FlatToolbarItem<Content: View>: ToolbarContent {
+  let placement: ToolbarItemPlacement
+  @ViewBuilder let content: () -> Content
+
+  var body: some ToolbarContent {
+    if #available(macOS 26, *) {
+      ToolbarItem(placement: placement) { content() }.sharedBackgroundVisibility(.hidden)
+    } else {
+      ToolbarItem(placement: placement) { content() }
+    }
+  }
+}
+
+struct ToolbarTarget: ViewModifier {
+  @State private var hovered = false
+
+  func body(content: Content) -> some View {
+    content.frame(minWidth: 30, minHeight: 30)
+      .contentShape(Rectangle())
+      .background(.primary.opacity(hovered ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 7))
+      .onHover { hovered = $0 }
+  }
+}
+
+private struct WorkspaceSurface: ViewModifier {
+  @Environment(\.colorScheme) private var scheme
+  func body(content: Content) -> some View {
+    let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+    if #available(macOS 26, *) {
+      content.clipShape(shape).glassEffect(.regular, in: shape)
+        .background {
+          shape.fill(
+            RadialGradient(
+              colors: [(scheme == .dark ? Color.yellow : Color.orange).opacity(0.10), .clear],
+              center: .topLeading, startRadius: 0, endRadius: 340))
+        }
+    } else {
+      content.clipShape(shape).background(.regularMaterial, in: shape)
+    }
+  }
+}

@@ -1,0 +1,219 @@
+import CryptoKit
+import Foundation
+
+struct Issue: LocalizedError {
+  let message: String
+  init(_ message: String) { self.message = message }
+  var errorDescription: String? { message }
+}
+
+struct GitHubRepository: Equatable {
+  let owner: String
+  let name: String
+  var path: String { "\(owner)/\(name)" }
+  var ssh: String { "git@github.com:\(path).git" }
+  var https: String { "https://github.com/\(path).git" }
+  var webURL: URL { URL(string: "https://github.com/\(path)")! }
+  var avatarURL: URL { URL(string: "https://github.com/\(owner).png?size=80")! }
+
+  init(_ input: String) throws {
+    let pattern =
+      #"^(?:https://github\.com/|git@github\.com:)?([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9_.-]{1,104})/?$"#
+    let input = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard
+      let match = try NSRegularExpression(pattern: pattern, options: [.caseInsensitive]).firstMatch(
+        in: input, range: NSRange(input.startIndex..., in: input)),
+      let owner = Range(match.range(at: 1), in: input),
+      let name = Range(match.range(at: 2), in: input)
+    else {
+      throw Issue("请输入「所有者/仓库名」或 GitHub 仓库地址，不要包含密码或令牌。")
+    }
+    var repo = String(input[name])
+    if repo.hasSuffix(".git") { repo.removeLast(4) }
+    guard !["", ".", ".."].contains(repo) else { throw Issue("仓库名称无效。") }
+    guard repo.count <= 100 else { throw Issue("仓库名称过长。") }
+    self.owner = String(input[owner])
+    self.name = repo
+  }
+}
+
+struct GitStore {
+  static let branch = "refs/heads/daypick-sync"
+  static let filename = "daypick.enc"
+  let folder: URL
+  let remote: String
+
+  static func address(_ input: String) throws -> String {
+    try GitHubRepository(input).ssh
+  }
+
+  // Prefer the existing SSH setup. HTTPS users can also use their Mac's Git credentials.
+  static func connect(root: URL, input: String) throws -> (address: String, needsPull: Bool) {
+    try connect(input: input) { try GitStore(root: root, address: $0) }
+  }
+
+  static func connect(input: String, open: (String) throws -> GitStore) throws
+    -> (address: String, needsPull: Bool)
+  {
+    let repo = try GitHubRepository(input)
+    var git = try open(repo.ssh)
+    let exists: Bool
+    do {
+      exists = try git.hasSnapshot()
+    } catch {
+      if input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("git@") {
+        throw error
+      }
+      git = try open(repo.https)
+      exists = try git.hasSnapshot()
+    }
+    if exists { _ = try git.readSnapshot() }
+    return (git.remote, exists)
+  }
+
+  init(root: URL, address: String) throws {
+    let repo = try GitHubRepository(address)
+    let url = address == repo.https ? repo.https : repo.ssh
+    let id = SHA256.hash(data: Data(url.utf8)).map { String(format: "%02x", $0) }.joined()
+    try self.init(folder: root.appendingPathComponent("GitCache/" + id), remote: url)
+  }
+  // The local transport is only available to the isolated integration tests.
+  init(folder: URL, remote: String) throws {
+    #if !DAYPICK_TEST
+      let repo = try GitHubRepository(remote)
+      guard remote == repo.ssh || remote == repo.https else { throw Issue("仓库地址无效。") }
+    #endif
+    self.folder = folder
+    self.remote = remote
+    try FileManager.default.createDirectory(
+      at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    if !FileManager.default.fileExists(atPath: folder.appendingPathComponent("HEAD").path) {
+      _ = try run(["init", "--bare", "--quiet", "--template="])
+    }
+  }
+  @discardableResult
+  private func run(_ args: [String], input: Data? = nil) throws -> Data {
+    let process = Process()
+    process.currentDirectoryURL = folder
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+    process.arguments = [
+      "-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never", "-c",
+      "protocol.ssh.allow=always",
+    ]
+    if remote.hasPrefix("https://github.com/") {
+      // Git may request "store" or "erase" after authentication. Never change existing credentials.
+      process.arguments?.append(contentsOf: [
+        "-c", "protocol.https.allow=always", "-c", "http.followRedirects=false",
+        "-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=30",
+        "-c", "credential.helper=",
+        "-c",
+        #"credential.helper=!f() { if test "$1" = get; then git credential-osxkeychain get; fi; }; f"#,
+      ])
+    }
+    #if DAYPICK_TEST
+      process.arguments?.append(contentsOf: ["-c", "protocol.file.allow=always"])
+    #endif
+    process.arguments?.append(contentsOf: args)
+    var env = [
+      "HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1",
+      "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0",
+      "GIT_SSH_COMMAND":
+        "/usr/bin/ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=12 -o ServerAliveInterval=12 -o ServerAliveCountMax=2",
+      "GIT_AUTHOR_NAME": "Daypick", "GIT_COMMITTER_NAME": "Daypick",
+      "GIT_AUTHOR_EMAIL": "sync@daypick.invalid", "GIT_COMMITTER_EMAIL": "sync@daypick.invalid",
+    ]
+    env["SSH_AUTH_SOCK"] = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"]
+    process.environment = env
+    let out = Pipe()
+    let err = Pipe()
+    let stdin = Pipe()
+    process.standardOutput = out
+    process.standardError = err
+    process.standardInput = input == nil ? FileHandle.nullDevice : stdin.fileHandleForReading
+    do { try process.run() } catch { throw Issue("请检查本机 Git 和命令行工具是否可用。") }
+    let errors = DispatchGroup()
+    errors.enter()
+    DispatchQueue.global().async {
+      _ = err.fileHandleForReading.readDataToEndOfFile()
+      errors.leave()
+    }
+    if let input {
+      try stdin.fileHandleForWriting.write(contentsOf: input)
+      try stdin.fileHandleForWriting.close()
+    }
+    let data = out.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    errors.wait()
+    guard process.terminationStatus == 0 else {
+      if args.first == "push" { throw Issue("推送失败。请检查写入权限或先拉取其他设备的更新。") }
+      throw Issue("无法读取仓库。请检查地址、网络和本机 GitHub 的 SSH 或 HTTPS 访问权限。")
+    }
+    return data
+  }
+  private func text(_ args: [String], input: Data? = nil) throws -> String {
+    String(decoding: try run(args, input: input), as: UTF8.self).trimmingCharacters(
+      in: .whitespacesAndNewlines)
+  }
+  static func envelope(_ bytes: Data) throws {
+    guard bytes.count > 48, bytes.count <= 32 * 1024 * 1024, bytes.starts(with: Data("DPK1".utf8))
+    else { throw Issue("仅支持 32 MB 以内的 Daypick 加密文件。") }
+  }
+  func remoteHead() throws -> String? {
+    let refs = try text(["ls-remote", "--refs", remote, Self.branch])
+    if refs.isEmpty { return nil }
+    let parts = refs.split(separator: "\t")
+    guard parts.count == 2, parts[1] == Self.branch,
+      parts[0].range(of: "^[0-9a-f]{40}$", options: .regularExpression) != nil
+    else { throw Issue("无法确认仓库版本。") }
+    return String(parts[0])
+  }
+  func hasSnapshot() throws -> Bool { try remoteHead() != nil }
+  func fetch() throws -> [String: String] {
+    guard try hasSnapshot() else { return ["head": ""] }
+    return try readSnapshot()
+  }
+  func readSnapshot() throws -> [String: String] {
+    try run(["fetch", "--quiet", "--no-tags", "--depth=1", remote, Self.branch])
+    let head = try text(["rev-parse", "--verify", "FETCH_HEAD^{commit}"])
+    let bytes = try snapshotData(at: head)
+    return ["head": head, "data": bytes.base64EncodedString()]
+  }
+
+  // A depth-one fetch may leave the previous snapshot only in the local object
+  // cache. Recover just that commit if needed, without disturbing FETCH_HEAD.
+  func baseSnapshot(_ head: String) throws -> Data {
+    guard head.range(of: "^[0-9a-f]{40}$", options: .regularExpression) != nil
+    else { throw Issue("上次同步的版本号无效。") }
+    if (try? run(["cat-file", "-e", head + "^{commit}"])) == nil {
+      try run(["fetch", "--quiet", "--no-tags", "--depth=1", "--no-write-fetch-head", remote, head])
+    }
+    return try snapshotData(at: head)
+  }
+
+  private func snapshotData(at head: String) throws -> Data {
+    let path = head + ":" + Self.filename
+    guard try text(["ls-tree", "--name-only", head]) == Self.filename,
+      let size = Int(try text(["cat-file", "-s", path])), size <= 32 * 1024 * 1024
+    else { throw Issue("远端分支包含其他文件或格式不匹配，已停止同步。") }
+    let bytes = try run(["cat-file", "blob", path])
+    try Self.envelope(bytes)
+    return bytes
+  }
+  func push(_ bytes: Data, base: String) throws -> String {
+    try Self.envelope(bytes)
+    if !base.isEmpty {
+      guard base.range(of: "^[0-9a-f]{40}$", options: .regularExpression) != nil,
+        try text(["rev-parse", "--verify", "FETCH_HEAD^{commit}"]) == base
+      else { throw Issue("远端已变化，请重新拉取。") }
+    }
+    let blob = try text(["hash-object", "-w", "--stdin"], input: bytes)
+    let tree = try text(["mktree"], input: Data("100644 blob \(blob)\t\(Self.filename)\n".utf8))
+    let head = try text(
+      ["commit-tree", tree] + (base.isEmpty ? [] : ["-p", base]) + ["-m", "Encrypted snapshot"])
+    try run([
+      "push", "--quiet", "--force-with-lease=" + Self.branch + ":" + base, remote,
+      head + ":" + Self.branch,
+    ])
+    return head
+  }
+}

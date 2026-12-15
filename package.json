@@ -1,0 +1,17 @@
+{
+  "name": "daypick",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm run build:mac",
+    "test": "node --test tests/model.test.mjs tests/vault.test.mjs tests/parallel.test.mjs tests/workspace-merge.test.mjs",
+    "build:mac": "bash macos/build.sh",
+    "dev:mac": "node macos/live.mjs",
+    "test:native": "bash macos/test-native.sh",
+    "test:sync": "bash macos/test.sh"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

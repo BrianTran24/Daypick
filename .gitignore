@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.DS_Store
+
+# Local workspaces, credentials and backup files
+.env
+.env.*
+!.env.example
+workspace.json
+collaboration.json
+Backups/
+*.enc
