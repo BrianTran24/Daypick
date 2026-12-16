@@ -54,7 +54,16 @@ enum Naming {
   case editLine(Space)
   case branch(Space)
 }
-enum SyncAction { case update, add, join(String), link(String), manage(String) }
+struct StoryTarget: Hashable {
+  let address, id: String
+}
+struct AppToast: Identifiable {
+  enum Kind { case progress, success, warning }
+  let id = UUID()
+  let text: String
+  let kind: Kind
+}
+enum SyncAction { case retry(StoryTarget, conversion: Bool), add, join(String), link(String), manage(String) }
 enum Panel: Identifiable {
   case create(Naming)
   case column(BoardColumn?)
@@ -63,7 +72,7 @@ enum Panel: Identifiable {
   case leaveStory(Story)
   case archive(Archive)
   case close(repo: String, branch: Branch, deleting: Bool)
-  case merge, backup, collaboration, collaborators, receivedInvitations, appUpdate
+  case merge, backup, collaboration, collaborators, receivedInvitations, githubLogin, appUpdate
   case sync(SyncAction? = nil)
   var id: String {
     switch self {
@@ -81,6 +90,7 @@ enum Panel: Identifiable {
     case .collaboration: "collaboration"
     case .collaborators: "collaborators"
     case .receivedInvitations: "receivedInvitations"
+    case .githubLogin: "githubLogin"
     }
   }
 }
@@ -94,6 +104,14 @@ func statusTint(_ id: Int) -> Color {
   default: return [.purple, .teal, .pink, .indigo, .cyan][(id - 3) % 5]
   }
 }
+struct AccountSignOut: Equatable {
+  let account: GitHubMember
+  let generation: UUID
+  let addresses: Set<String>
+  let storyIDs: Set<String>
+  let storyNames: [String]
+}
+
 @MainActor final class Store: ObservableObject {
   @Published var workspace: Workspace?
   @Published var page: Page = .board {
@@ -195,8 +213,33 @@ func statusTint(_ id: Int) -> Color {
   @Published var availableAppTag: String?
   var appUpdateTitle: String { availableAppTag.map { L("更新 Daypick 至 %1$@…", $0) } ?? L("检查应用更新…") }
   @Published var busy = false
+  @Published private(set) var updatingStory: StoryTarget?
+  @Published private(set) var toast: AppToast?
+  private var toastTimer: Task<Void, Never>?
+  private let syncDelay: Duration
+  private var idleTimer: Task<Void, Never>?
+  private var queuedStories = [StoryTarget]()
+  private var undoStories = Set<String>()
   @Published var checkError: String?
-  let syncService: SyncService
+  private let baseSyncService: SyncService
+  var syncService: SyncService {
+    guard let account = profile.browserAccount, let paths = profile.browserRepositories, !paths.isEmpty
+      else { return baseSyncService }
+    let open = baseSyncService.open, secrets = memberService.browserSecrets
+    var service = baseSyncService
+    service.open = { root, address in
+      var git = try open(root, address)
+      if let repo = try? GitHubRepository(address), address == repo.https,
+        paths.contains(repo.path.lowercased()), git.remote == address {
+        guard let token = try secrets.read(String(account.id)), token.hasPrefix("gho_") else {
+          throw Issue(L("GitHub 令牌无效或已过期，请重新验证。"))
+        }
+        git.browserToken = token
+      }
+      return git
+    }
+    return service
+  }
   private let poll: Duration
   private var monitor: Task<Void, Never>?
   private var pendingAddresses = Set<String>()
@@ -230,7 +273,6 @@ func statusTint(_ id: Int) -> Color {
   private var inspectorTimer: Task<Void, Never>?
   private let storage = WorkspaceStorage()
   private var json = ""
-  private var initialSampleHash: String?
   let root: URL
   var file: URL { root.appendingPathComponent("workspace.json") }
   var sync: SyncInfo { workspace?.currentConnection ?? SyncInfo() }
@@ -247,11 +289,12 @@ func statusTint(_ id: Int) -> Color {
     root: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("Daypick"),
     syncService: SyncService = SyncService(), poll: Duration = .seconds(60),
-    memberService: MemberService = MemberService()
+    memberService: MemberService = MemberService(), syncDelay: Duration = .seconds(30)
   ) {
+    self.syncDelay = syncDelay
     self.memberService = memberService
     self.inbox = InvitationInbox(service: memberService, poll: poll)
-    self.syncService = syncService
+    self.baseSyncService = syncService
     self.poll = poll
     self.root = root
     do {
@@ -261,13 +304,12 @@ func statusTint(_ id: Int) -> Color {
       let raw = exists ? try String(contentsOf: file, encoding: .utf8) : ""
       if exists && raw.clean.isEmpty { throw Issue(L("文件内容为空，原文件已保留")) }
       try apply(storage.run(raw, "load"), save: !exists)
-      if !exists { initialSampleHash = Vault.hash(try query("repos")) }
       profile = CollaborationProfile.load(from: root, workspace: workspace)
       inbox.configure(profile)
     } catch { self.error = error.localizedDescription }
   }
   private func apply(_ value: String, save: Bool = true, snapshot: Workspace? = nil,
-    draftCopies: [String: String] = [:]) throws {
+    draftCopies: [String: String] = [:], preparedProfile: CollaborationProfile? = nil) throws {
     let data = Data(value.utf8)
     let next = try snapshot ?? JSONDecoder().decode(Workspace.self, from: data)
     guard !next.repos.isEmpty, next.repos.allSatisfy({ !$0.branches.isEmpty }) else {
@@ -280,7 +322,7 @@ func statusTint(_ id: Int) -> Color {
       guard let ids = info.storyIDs else { continue }
       guard owned.isDisjoint(with: ids) else { throw Issue(L("同一故事不能同步到多个仓库。")) }
       owned.formUnion(ids)
-      if (info.visibleHash ?? info.hash) != Vault.hash(try storage.run(value, "shared", ["target": address])) {
+      if try info.hasEdits(storage.run(value, "shared", ["target": address])) {
         changed.insert(address)
       }
     }
@@ -301,8 +343,11 @@ func statusTint(_ id: Int) -> Color {
         newStory && next.lines.count > 1 && next.branch.id == "main"
         ? nil : next.selection
     }
-    if sync.repository != next.currentConnection?.repository ||
+    if let preparedProfile {
+      profile = preparedProfile
+    } else if sync.repository != next.currentConnection?.repository ||
       connections.map(\.address) != next.connections.map(\.address) {
+      let previousInvitations = profile.invitationConnections
       var updated = profile
       updated.align(with: next)
       let removed = profile.directories.filter { !paths.contains($0.path.lowercased()) }
@@ -310,7 +355,7 @@ func statusTint(_ id: Int) -> Color {
         draftAssignee = nil
       }
       profile = updated
-      if !removed.isEmpty {
+      if !removed.isEmpty || updated.invitationConnections != previousInvitations {
         do {
           try updated.save(to: root)
           for old in removed { try memberService.secrets.remove(old.path) }
@@ -320,6 +365,175 @@ func statusTint(_ id: Int) -> Color {
       }
     }
     workspace = next
+    queuedStories.removeAll { !isLinked($0) }
+  }
+
+  @Published var pendingSignOut: AccountSignOut?
+  var canSignOut: Bool { !busy && !loadingMembers && inbox.responding == nil && panel == nil }
+
+  func requestSignOut() {
+    guard canSignOut, flushInspector() else { return }
+    pendingSignOut = accountSignOut
+  }
+
+  var accountSignOut: AccountSignOut? {
+    guard let account = inbox.viewer, let workspace else { return nil }
+    let linked = connections.filter { profile.accountID(for: $0) == account.id }
+    let ids = Set(linked.flatMap { $0.storyIDs ?? [] })
+    let stories = workspace.stories.filter { ids.contains($0.id) }
+    return AccountSignOut(account: account, generation: inbox.generation,
+      addresses: Set(linked.compactMap(\.address)), storyIDs: ids, storyNames: stories.map(\.name))
+  }
+
+  // Confirmation covers a specific identity and local scope. No leave, Git or
+  // invitation request is sent, even for unpublished edits or the last story.
+  func signOutAccount(_ target: AccountSignOut) throws {
+    guard canSignOut, flushInspector(), accountSignOut == target, let workspace else {
+      throw Issue(L("账号或共享范围已变更，请重新确认。"))
+    }
+    let value = target.addresses.isEmpty ? json : try query("signOutAccount", ["addresses": target.addresses])
+    let next = try JSONDecoder().decode(Workspace.self, from: Data(value.utf8))
+    let key = String(target.account.id)
+    var updated = profile
+    var credentials = [(any SyncSecrets, String)]()
+    if updated.browserAccount?.id == target.account.id {
+      updated.browserAccount = nil
+      updated.browserRepositories = nil
+      credentials.append((memberService.browserSecrets, key))
+    }
+    if updated.invitationAccount?.id == target.account.id {
+      updated.invitationAccount = nil
+      credentials.append((memberService.invitationSecrets, key))
+    }
+    updated.joinedRepositories?[key] = nil
+    updated.invitationConnections = updated.invitationConnections?.filter { $0.value != target.account.id }
+    updated.align(with: next)
+    for address in target.addresses.sorted() {
+      credentials.append((baseSyncService.secrets, address))
+      if let info = connection(address), let directory = profile.members(for: info) {
+        credentials.append((memberService.secrets, directory.path))
+      }
+    }
+    // Keep rollback material in memory only. apply validates before its atomic
+    // workspace write. It must not repeat the regular detach credential cleanup.
+    var removed = [(any SyncSecrets, String, String)]()
+    try updated.save(to: root)
+    do {
+      for (secrets, name) in credentials {
+        guard let previous = try secrets.read(name) else { continue }
+        try secrets.remove(name)
+        removed.append((secrets, name, previous))
+      }
+      if target.addresses.isEmpty {
+        profile = updated
+        return
+      }
+      try apply(value, snapshot: next, preparedProfile: updated)
+    } catch {
+      var restored = true
+      for (secrets, name, previous) in removed.reversed() {
+        do { try secrets.write(previous, for: name) } catch { restored = false }
+      }
+      try profile.save(to: root)
+      if !restored { throw Issue(L("退出失败，故事已保留。部分凭据需重新验证。")) }
+      throw error
+    }
+    for id in target.storyIDs { storyDrafts[id] = nil }
+    if target.storyIDs.contains(workspace.space.storyID) { filter = -1 }
+    // Undo snapshots contain all stories and could resurrect a signed-out account.
+    timer?.cancel()
+    undoJSON = nil
+    undoStories.removeAll()
+    notice = nil
+    if let review = mergeReview, target.addresses.contains(review.address) { cancelReview() }
+    checkError = nil
+    if connections.isEmpty { monitor?.cancel() }
+  }
+
+  func showToast(_ text: String, kind: AppToast.Kind) {
+    toastTimer?.cancel()
+    toast = AppToast(text: text, kind: kind)
+    guard kind != .progress else { return }
+    toastTimer = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(kind == .warning ? 6 : 2)) } catch { return }
+      self?.toast = nil
+    }
+  }
+
+  var currentStoryTarget: StoryTarget? {
+    guard let id = workspace?.space.storyID, let info = workspace?.connection(for: id),
+      let address = info.address, info.shares(id), !info.paused else { return nil }
+    return StoryTarget(address: address, id: id)
+  }
+
+  private func isLinked(_ target: StoryTarget) -> Bool {
+    guard let info = connection(target.address) else { return false }
+    return info.shares(target.id) && !info.paused && info.needsPull != true
+  }
+
+  // Only successful local writes enter the queue. Navigation, polling and applying
+  // incoming data must never start another upload or retarget an existing one.
+  private func scheduleSync(_ ids: Set<String>) {
+    guard !ids.isEmpty else { return }
+    for id in ids.sorted() {
+      guard let info = workspace?.connection(for: id), let address = info.address,
+        info.shares(id), info.head != nil, info.needsPull != true else { continue }
+      let target = StoryTarget(address: address, id: id)
+      if !hasChanges(in: info) { queuedStories.removeAll { $0 == target } }
+      else if !queuedStories.contains(target) { queuedStories.append(target) }
+    }
+    guard !queuedStories.isEmpty else { return }
+    idleTimer?.cancel()
+    let delay = syncDelay
+    idleTimer = Task { [weak self] in
+      do {
+        try await Task.sleep(for: delay)
+        while let store = self, !store.queuedStories.isEmpty {
+          try Task.checkCancellation()
+          if store.busy || store.panel != nil || store.pendingSignOut != nil || store.inspectorEdit != nil {
+            try await Task.sleep(for: .milliseconds(250))
+            continue
+          }
+          // An edit while the network is active gets a fresh timer, never a
+          // cancellation of the in-flight lease or its local acknowledgement.
+          store.idleTimer = nil
+          let next = store.queuedStories.removeFirst()
+          if store.isLinked(next), store.hasPendingEdits(next) {
+            await store.updateStory(next, automatic: true)
+          }
+          if store.idleTimer != nil { return }
+        }
+      } catch { return }
+    }
+  }
+
+  private func hasPendingEdits(_ target: StoryTarget) -> Bool {
+    guard let info = connection(target.address), hasChanges(in: info) else { return false }
+    let id = info.remoteID(target.id)
+    guard let base = info.storyBases?[id] else { return true }
+    guard let rows = try? OrderedJSON(query("shared", ["target": target.address])).rows else { return false }
+    return base.hash != Vault.hash(OrderedJSON.array(rows.filter { $0.storyID == id }).json)
+  }
+
+  func updateStory(_ target: StoryTarget, automatic: Bool = false, password: String = "",
+    allowConversion: Bool = false) async {
+    guard !busy, flushInspector(), isLinked(target), let info = connection(target.address) else { return }
+    queuedStories.removeAll { $0 == target }
+    let name = workspace?.stories.first { $0.id == target.id }?.name ?? L("共享故事")
+    busy = true
+    updatingStory = target
+    showToast(L("更新中 · %1$@", name), kind: .progress)
+    defer { updatingStory = nil; busy = false }
+    do {
+      let changed = try await updateStories(info, password: password, allowConversion: allowConversion, only: target.id)
+      showToast((changed ? L("已更新") : L("已是最新")) + " · " + name, kind: .success)
+    } catch {
+      showToast(L("更新失败 · %1$@", name) + "\n" + error.localizedDescription, kind: .warning)
+      guard !automatic else { return }
+      if error is SyncService.NeedsPassword || error is LegacyConversion {
+        panel = .sync(.retry(target, conversion: error is LegacyConversion))
+      } else { self.error = error.localizedDescription }
+    }
   }
   func query(_ action: String, _ fields: [String: Any] = [:]) throws -> String {
     func encode<T: Encodable>(_ value: T) throws -> String {
@@ -344,6 +558,23 @@ func statusTint(_ id: Int) -> Color {
   func read<T: Decodable>(_ action: String, as type: T.Type) throws -> T {
     try JSONDecoder().decode(type, from: Data(query(action).utf8))
   }
+  func manageTag(_ change: TagChange) -> Bool {
+    if let tag = change.replacement, tag.id != change.target.tag.id, tags.contains(where: { $0.id == tag.id }) {
+      error = L("标签名称已存在")
+      return false
+    }
+    if change.target.uses.isEmpty && change.target.presets.isEmpty {
+      // A draft-only tag should not write the workspace or clear a pending undo.
+      guard let workspace else { return false }
+      do { try workspace.validateTagChange(change) }
+      catch { self.error = error.localizedDescription; return false }
+    } else if !self.change("manageTag", ["change": change]) {
+      return false
+    }
+    tags = change.applying(to: tags)
+    return true
+  }
+
   @discardableResult func change(
     _ action: String, _ fields: [String: Any] = [:], undo: String? = nil
   ) -> Bool {
@@ -352,6 +583,7 @@ func statusTint(_ id: Int) -> Color {
     do {
       let previous = json
       let selection = workspace?.selection
+      var edited = Set<String>()
       var request = fields
       if (action == "new" || action == "edit"),
         fields["assignees"] != nil || fields["assignee"] != nil
@@ -377,6 +609,10 @@ func statusTint(_ id: Int) -> Color {
         try commands.run(command, request)
         let value = try storage.commit(json, previous: workspace, commands: commands)
         try apply(value, snapshot: commands.state)
+        for line in commands.state.repos where commands.touched.contains(line.id) {
+          edited.insert(line.storyID)
+        }
+        if command == .deleteSpace, let id = fields["space"] as? String { edited.insert(id) }
       } else {
         try apply(query(action, request))
       }
@@ -388,6 +624,7 @@ func statusTint(_ id: Int) -> Color {
       if let undo {
         notice = undo
         undoJSON = previous
+        undoStories = edited
         timer?.cancel()
         timer = Task {
           try? await Task.sleep(for: .seconds(6))
@@ -397,6 +634,7 @@ func statusTint(_ id: Int) -> Color {
           }
         }
       }
+      if previous != json { scheduleSync(edited) }
       if ["moveBranch", "completed", "deleted"].contains(action) {
         if selection != workspace?.selection {
           filter = -1
@@ -424,7 +662,7 @@ func statusTint(_ id: Int) -> Color {
     return change("sync", ["sync": next.dictionary])
   }
   // Poll the ref first. Only a new head on a selective connection needs a
-  // directory comparison. Background checks never apply or publish changes.
+  // directory comparison. Polling never applies or publishes changes.
   func monitorRepository() {
     monitor?.cancel()
     guard connections.contains(where: { !$0.paused }) else { return }
@@ -439,15 +677,16 @@ func statusTint(_ id: Int) -> Color {
 
   func checkForUpdates() async {
     guard !busy else { return }
-    let root = root, service = syncService
+    let root = root, service = syncService, generation = inbox.generation
     var errors = [String]()
     for info in connections where !info.paused {
-      guard !busy, !Task.isCancelled, let address = info.address else { return }
+      guard !busy, !Task.isCancelled, generation == inbox.generation, let address = info.address else { return }
       do {
         let (head, changes) = try await Task.detached(priority: .utility) { () -> (String?, [String]?) in
           let git = try service.open(root, address)
           guard let head = try git.remoteHead() else { return (nil, nil) }
-          guard head != info.head, info.checksStories else { return (head, nil) }
+          if head == info.head { return (head, info.storyBases == nil ? nil : info.incomingStoryIDs) }
+          guard info.checksStories else { return (head, nil) }
           if head == info.ignoredHead { return (head, []) }
           if head == info.incomingHead, let changes = info.incomingStoryIDs { return (head, changes) }
           return (head, try service.changedStories(git: git, info: info, head: head))
@@ -459,18 +698,20 @@ func statusTint(_ id: Int) -> Color {
         try noteRemoteHead(head, address: address, changes: changes)
         if head == nil && info.head != nil { throw Issue(L("仓库中的同步分支已移除，请检查仓库。")) }
       } catch {
-        if !Task.isCancelled, !busy, connection(address)?.head == info.head {
+        if !Task.isCancelled, !busy, generation == inbox.generation, connection(address)?.head == info.head {
           errors.append((info.repository?.path ?? address) + " · " + error.localizedDescription)
         }
       }
     }
-    if !Task.isCancelled && !busy { checkError = errors.isEmpty ? nil : errors.joined(separator: "\n") }
+    if !Task.isCancelled && !busy && generation == inbox.generation {
+      checkError = errors.isEmpty ? nil : errors.joined(separator: "\n")
+    }
   }
 
   private func noteRemoteHead(_ head: String?, address: String, changes: [String]? = nil) throws {
     guard var next = connection(address) else { throw Issue(L("仓库状态已变更。")) }
     let ignored = changes?.isEmpty == true ? head : nil
-    let incoming = head == next.head || ignored != nil ? nil : head
+    let incoming = (head == next.head && changes == nil) || ignored != nil ? nil : head
     let ids = incoming == nil ? nil : changes
     guard next.incomingHead != incoming || next.ignoredHead != ignored || next.incomingStoryIDs != ids else { return }
     next.incomingHead = incoming
@@ -515,6 +756,7 @@ func statusTint(_ id: Int) -> Color {
     var next = info
     next.leftStoryIDs = (info.leftStoryIDs ?? []) + [info.remoteID(id)]
     next.storyIDs = info.storyIDs?.filter { $0 != id }
+    next.storyBases?.removeValue(forKey: info.remoteID(id))
     next.visibleHash = try visibleHash(base, excluding: next.leftStoryIDs)
     if info.selectedOnly == true {
       next.hash = next.visibleHash
@@ -561,6 +803,11 @@ func statusTint(_ id: Int) -> Color {
     monitor?.cancel()
     cancelReview()
     checkError = nil
+    if let path = try? GitHubRepository(address).path.lowercased(),
+      profile.browserRepositories?.contains(path) == true {
+      profile.browserRepositories?.removeAll { $0 == path }
+      do { try profile.save(to: root) } catch { self.error = error.localizedDescription }
+    }
     let secrets = syncService.secrets
     do { try await Task.detached { try secrets.remove(address) }.value } catch {
       self.error = error.localizedDescription
@@ -610,7 +857,7 @@ func statusTint(_ id: Int) -> Color {
     }
     let root = root, service = syncService
     let old = try query("repos")
-    let samplesOnly = connections.isEmpty && initialSampleHash == Vault.hash(old)
+    let samplesOnly = connections.isEmpty && workspace?.initialSampleHash == Vault.hash(old)
     var setup = info
     if remote == nil, info.needsPull != true, info.head == nil, let workspace {
       // A new repository starts with an explicit choice in the connection sheet.
@@ -695,10 +942,14 @@ func statusTint(_ id: Int) -> Color {
   private func finishConnection(_ path: String) {
     if let user = inbox.viewer, let joined = profile.joinedRepositories?[String(user.id)],
       joined.contains(where: { $0.lowercased() == path }) {
-      profile.joinedRepositories?[String(user.id)] = joined.filter { $0.lowercased() != path }
-      try? profile.save(to: root)
+      var updated = profile
+      var accepted = updated.invitationConnections ?? [:]
+      accepted[path] = user.id
+      updated.invitationConnections = accepted
+      updated.joinedRepositories?[String(user.id)] = joined.filter { $0.lowercased() != path }
+      profile = updated
+      do { try updated.save(to: root) } catch { self.error = error.localizedDescription }
     }
-    initialSampleHash = nil
     checkError = nil
     monitorRepository()
   }
@@ -707,7 +958,7 @@ func statusTint(_ id: Int) -> Color {
   // writer invalidates the lease. Recompute against their version, never force it.
   @discardableResult func updateStories(_ request: SyncInfo, adding: Set<String> = [],
     joining: Set<String> = [], password: String = "", expected: String? = nil,
-    allowConversion: Bool = false) async throws -> Bool {
+    allowConversion: Bool = false, only story: String? = nil) async throws -> Bool {
     guard flushInspector(), let address = request.address, let path = request.repository?.path.lowercased(),
       let workspace, !connections.contains(where: {
         $0.address != address && $0.repository?.path.lowercased() == path
@@ -717,9 +968,15 @@ func statusTint(_ id: Int) -> Color {
       try await restoreScope(password: password, for: existing)
       guard let restored = connection(address) else { throw Issue(L("仓库状态已变更。")) }
       return try await updateStories(restored, adding: adding, joining: joining, password: password,
-        expected: expected, allowConversion: allowConversion)
+        expected: expected, allowConversion: allowConversion, only: story)
     }
     let info = existing ?? SyncInfo(address: address, storyIDs: [])
+    if let story {
+      guard info.shares(story), adding.isEmpty, joining.isEmpty, info.needsPull != true else {
+        throw Issue(L("故事已变更，请重新选择"))
+      }
+    }
+    let target = story.map(info.remoteID)
     if !adding.isEmpty && connections.contains(where: { $0.address != address && $0.needsScope && $0.head != nil }) {
       throw Issue(L("请先更新旧连接，确认故事所属的仓库。"))
     }
@@ -731,10 +988,11 @@ func statusTint(_ id: Int) -> Color {
     if info.paused && adding.isEmpty && joining.isEmpty { return false }
     let old = json, previous = try query("repos")
     let root = root, service = syncService
-    if let head = info.head, !hasChanges(in: info), adding.isEmpty, joining.isEmpty,
+    if let head = info.head, !info.hasUpdate, !hasChanges(in: info), adding.isEmpty, joining.isEmpty,
       password.isEmpty, expected == nil {
       let latest = try await Task.detached { try service.open(root, address).remoteHead() }.value
-      guard old == json else { throw Issue(L("本机数据已变化，请重新更新。")) }
+      guard old == json || (story != nil && connection(address)?.head == head && !hasChanges(in: info))
+      else { throw Issue(L("本机数据已变化，请重新更新。")) }
       if head == latest {
         try noteRemoteHead(head, address: address)
         checkError = nil
@@ -746,44 +1004,68 @@ func statusTint(_ id: Int) -> Color {
     scope.storyIDs = (info.storyIDs ?? []) + adding.sorted()
     let staged = try query("putConnection", ["sync": scope.dictionary])
     let local = scope.storyIDs?.isEmpty == true ? "[]" : try storage.run(staged, "shared", ["target": address])
+    func selected(_ content: String) throws -> String {
+      guard let target else { return content }
+      return try OrderedJSON.array(OrderedJSON(content).rows.filter { $0.storyID == target }).json
+    }
+    let originalStory = try selected(local)
+    // Navigation and edits to other stories are allowed during a single-story
+    // transfer. Rebuild the candidate against the latest workspace in that case.
+    func checkLocal() throws {
+      let stale = Issue(L("本机数据已变化，请重新更新。"))
+      guard owner == info.isOwner(viewer(for: info)) else { throw stale }
+      if story != nil, inspectorEdit != nil, !flushInspector() { throw stale }
+      if json == old { return }
+      guard story != nil, let current = connection(address), current.head == info.head,
+        current.storyIDs == info.storyIDs, current.localIDs == info.localIDs, current.storyBases == info.storyBases,
+        try selected(query("shared", ["target": address])) == originalStory else { throw stale }
+    }
     var pending = Set(storyDrafts.keys)
     if hasTaskDraft { pending.insert(workspace.space.storyID) }
     let copies = Dictionary(uniqueKeysWithValues: pending.filter { workspace.connection(for: $0) == nil && !adding.contains($0) }
       .map { ($0, UUID().uuidString.lowercased()) })
-    let samplesOnly = connections.isEmpty && adding.isEmpty && pending.isEmpty && initialSampleHash == Vault.hash(previous)
+    let samplesOnly = connections.isEmpty && adding.isEmpty && pending.isEmpty
+      && workspace.initialSampleHash == Vault.hash(previous)
     for attempt in 0..<3 {
       let plan = try await Task.detached {
         try service.prepare(root: root, info: info, password: password, local: local, adding: adding,
-          joining: joining, owner: owner, expected: expected, allowConversion: allowConversion)
+          joining: joining, owner: owner, expected: expected, allowConversion: allowConversion, only: target)
       }.value
       try Task.checkCancellation()
-      guard json == old, owner == info.isOwner(viewer(for: info)) else { throw Issue(L("本机数据已变化，请重新更新。")) }
+      try checkLocal()
       var next = scope
       next.storyIDs = scope.storyIDs?.filter { plan.present.contains(info.remoteID($0)) }
       next.head = plan.head
-      next.hash = Vault.hash(plan.content)
+      next.storyBases = plan.bases
+      next.hash = story == nil || plan.bases == nil ? Vault.hash(plan.content) : nil
       next.visibleHash = nil
       next.selectedOnly = true
       next.time = Date.now.timeIntervalSince1970 * 1000
-      next.incomingHead = nil
-      next.incomingStoryIDs = nil
+      next.incomingHead = plan.unread.isEmpty ? nil : plan.head
+      next.incomingStoryIDs = plan.unread.isEmpty ? nil : plan.unread
       next.ignoredHead = nil
       next.needsPull = nil
       next.leftStoryIDs = plan.excluded.isEmpty ? nil : plan.excluded
       if plan.parent.isEmpty || owner { next.publishedHere = Set(info.publishedHere ?? []).union(adding).sorted() }
-      let replacing = local != plan.content || !joining.isEmpty
-      let value = replacing ? try query("acceptShared", ["content": plan.content, "sync": next.dictionary,
-        "dropSamples": samplesOnly, "draftCopies": copies.map { [$0.key, $0.value] }])
-        : try query("putConnection", ["sync": next.dictionary])
-      // Validate both the decoded models and the round trip through local aliases before a write.
-      let decoded = try JSONDecoder().decode(Workspace.self, from: Data(value.utf8))
-      guard try storage.run(value, "shared", ["target": address]) == plan.content else { throw OrderedJSON.invalid }
+      let replacing = originalStory != plan.content || !joining.isEmpty
+      var fields: [String: Any] = ["content": plan.content, "sync": next.dictionary,
+        "dropSamples": samplesOnly, "draftCopies": copies.map { [$0.key, $0.value] }]
+      fields["only"] = story
+      func candidate() throws -> (String, Workspace) {
+        let value = replacing ? try query("acceptShared", fields)
+          : try query("putConnection", ["sync": next.dictionary])
+        let decoded = try JSONDecoder().decode(Workspace.self, from: Data(value.utf8))
+        guard try selected(storage.run(value, "shared", ["target": address])) == plan.content else { throw OrderedJSON.invalid }
+        return (value, decoded)
+      }
+      let preparedFor = json
+      var (value, decoded) = try candidate()
       if replacing {
         try await Task.detached {
           try Self.backup(previous, root: root, password: service.password(address, typed: password))
         }.value
       }
-      guard json == old, owner == info.isOwner(viewer(for: info)) else { throw Issue(L("本机数据已变化，请重新更新。")) }
+      try checkLocal()
       let success = try await Task.detached {
         let git = try service.open(root, address)
         // A keychain failure must not leave a published story with no local association.
@@ -801,10 +1083,11 @@ func statusTint(_ id: Int) -> Color {
         if attempt < 2 { continue }
         throw Issue(L("仓库已变化，请再次更新。"))
       }
-      guard json == old else { throw Issue(L("本机数据已变化，请重新更新。")) }
+      try checkLocal()
+      if json != preparedFor { (value, decoded) = try candidate() }
       try apply(value, snapshot: decoded, draftCopies: copies)
       cancelReview()
-      if replacing || !adding.isEmpty {
+      if (replacing || !adding.isEmpty) && (story == nil || story == self.workspace?.space.storyID) {
         undoJSON = nil
         notice = nil
         if let target = taskTarget, self.workspace?.lines.contains(where: {
@@ -876,6 +1159,7 @@ func statusTint(_ id: Int) -> Color {
       throw Issue(L("请先载入仓库数据。"))
     }
     guard !info.needsScope else { throw Issue(L("请先确认共享范围，尚未提交任何数据。")) }
+    if info.storyBases != nil && info.hasUpdate { throw Issue(L("仓库有更新")) }
     var proposal = info
     if let story {
       guard target != nil, let workspace, workspace.stories.contains(where: { $0.id == story }),
@@ -955,6 +1239,7 @@ func statusTint(_ id: Int) -> Color {
     do {
       // A manual submission may have advanced the Git head since the undo snapshot.
       try apply(storage.run(undoJSON, "restoreConnections", ["current": json]))
+      scheduleSync(undoStories)
       self.undoJSON = nil
       notice = nil
     } catch { self.error = error.localizedDescription }

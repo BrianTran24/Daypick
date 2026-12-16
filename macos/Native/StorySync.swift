@@ -113,19 +113,62 @@ struct StoryUpdate {
   let excluded: [String]
   let present: Set<String>
   let changed: Bool
+  let bases: [String: StoryBase]?
+  let unread: [String]
   var publishing: Bool { parent != head }
 }
 
+extension SyncInfo {
+  func hasEdits(_ local: String) throws -> Bool {
+    guard let storyBases else { return (visibleHash ?? hash) != Vault.hash(local) }
+    let groups = Dictionary(grouping: try OrderedJSON(local).rows, by: \.storyID)
+    return remoteStoryIDs.contains { storyBases[$0]?.hash != Vault.hash(OrderedJSON.array(groups[$0] ?? []).json) }
+  }
+}
+
 extension SyncService {
+  // Read only the requested merge bases. A sibling may still be at an older
+  // directory head even after this device published the current one.
+  func appliedRows(_ bases: [String: StoryBase], ids: Set<String>, git: GitStore, password: String) throws -> [OrderedJSON] {
+    guard ids.isSubset(of: bases.keys) else { throw OrderedJSON.invalid }
+    var result = [OrderedJSON]()
+    for (head, members) in Dictionary(grouping: ids, by: { bases[$0]!.head }) {
+      let catalog = try RepositoryCatalog(git: git, head: head, password: password)
+      let rows = try catalog.content(Set(members), git: git, password: password).rows
+      let groups = Dictionary(grouping: rows, by: \.storyID)
+      for id in members where Vault.hash(OrderedJSON.array(groups[id] ?? []).json) != bases[id]?.hash {
+        throw Issue(L("无法确认上次同步的内容，已停止合并。"))
+      }
+      result += rows
+    }
+    return result
+  }
+
   // Compare with the last *applied* directory. An unrelated commit after an
   // unread edit must never clear the notification for that edit.
   func changedStories(git: GitStore, info: SyncInfo, head: String) throws -> [String] {
-    guard let address = info.address, let base = info.head else { return [] }
+    guard let address = info.address, info.head != nil else { return [] }
     let ids = info.remoteStoryIDs
     guard !ids.isEmpty else { return [] }
     let pass = try password(address)
-    let before = try RepositoryCatalog(git: git, head: base, password: pass)
     let after = try RepositoryCatalog(git: git, head: head, password: pass)
+    return try changedStories(git: git, info: info, ids: ids, after: after, password: pass)
+  }
+
+  private func changedStories(git: GitStore, info: SyncInfo, ids: Set<String>,
+    after: RepositoryCatalog, password pass: String) throws -> [String] {
+    guard let base = info.head else { return [] }
+    var changed = [String]()
+    for (head, group) in Dictionary(grouping: ids, by: { info.storyBases?[$0]?.head ?? base }) {
+      guard head != after.head else { continue }
+      let before = try RepositoryCatalog(git: git, head: head, password: pass)
+      changed += try differences(Set(group), before: before, after: after, git: git, password: pass)
+    }
+    return changed.sorted()
+  }
+
+  private func differences(_ ids: Set<String>, before: RepositoryCatalog, after: RepositoryCatalog,
+    git: GitStore, password pass: String) throws -> [String] {
     if before.isLegacy || after.isLegacy {
       // The monolithic format has no per-story revision. A format conversion
       // alone must not look like an edit to every story.
@@ -153,7 +196,7 @@ extension SyncService {
 
   func prepare(root: URL, info: SyncInfo, password typed: String, local: String,
     adding: Set<String>, joining: Set<String>, owner: Bool, expected: String?,
-    allowConversion: Bool) throws -> StoryUpdate {
+    allowConversion: Bool, only: String? = nil) throws -> StoryUpdate {
     guard let address = info.address else { throw Issue(L("请先连接仓库。")) }
     let git = try open(root, address)
     let pass = try password(address, typed: typed)
@@ -168,14 +211,19 @@ extension SyncService {
       throw Issue(L("仓库已更新，请重新选择故事。"))
     }
     if repo.head.isEmpty && info.head != nil { throw Issue(L("仓库中的同步分支已移除，请检查仓库。")) }
-    let active = info.remoteStoryIDs
+    let linked = info.remoteStoryIDs
+    let active = only.map { Set([$0]) } ?? linked
+    guard active.isSubset(of: linked), only == nil || (adding.isEmpty && joining.isEmpty) else {
+      throw Issue(L("故事已变更，请重新选择"))
+    }
     let ids = Set(repo.directory.stories.map(\.id))
     let selected = active.union(joining)
     guard joining.isSubset(of: ids), joining.isDisjoint(with: active),
       adding.isDisjoint(with: ids.union(active)), !selected.isEmpty || !adding.isEmpty
     else { throw Issue(L("此故事与仓库中已有的故事冲突，无法关联。")) }
     typealias Value = OrderedJSON
-    let myRows = try Value(local).rows
+    let allRows = try Value(local).rows
+    let myRows = allRows.filter { only == nil || $0.storyID == only }
     let mine = Dictionary(grouping: myRows, by: \.storyID)
     guard Set(mine.keys).isSubset(of: active.union(adding)), adding.isSubset(of: Set(mine.keys)) else {
       throw Issue(L("故事已变更，请重新选择"))
@@ -183,8 +231,21 @@ extension SyncService {
     let remote = try repo.content(selected, git: git, password: pass)
     let theirs = Dictionary(grouping: remote.rows, by: \.storyID)
     var base = [String: [Value]]()
+    var bases = info.storyBases ?? [:]
     if let head = info.head, !active.isEmpty {
-      if head == repo.head { base = theirs }
+      if let saved = info.storyBases {
+        base = Dictionary(grouping: try appliedRows(saved, ids: active, git: git, password: pass), by: \.storyID)
+      } else if only != nil {
+        // Upgrade a pre-existing shared hash once, using the verified old version,
+        // never this machine's unsent edits as the base for a sibling.
+        let previous = (info.visibleHash ?? info.hash) == Vault.hash(local) ? local :
+          try commonBase(root: root, info: info, password: pass)
+        base = Dictionary(grouping: try Value(previous).rows, by: \.storyID)
+        for id in linked {
+          guard let rows = base[id] else { throw OrderedJSON.invalid }
+          bases[id] = StoryBase(head: head, hash: Vault.hash(Value.array(rows).json))
+        }
+      } else if head == repo.head { base = theirs }
       else {
         let previous = try commonBase(root: root, info: info, password: pass)
         base = Dictionary(grouping: try Value(previous).rows, by: \.storyID)
@@ -222,10 +283,20 @@ extension SyncService {
     if repo.isLegacy && !changed.isEmpty && !allowConversion { throw LegacyConversion() }
     let (head, index) = try repo.stage(final, changing: changed, git: git, password: pass)
     let lines = final.byID
-    let content = Value.array(index.order.compactMap { lines[$0] }).json
-    let excluded = index.stories.map(\.id).filter { !selected.contains($0) && !adding.contains($0) }
+    let ordered = index.order.compactMap { lines[$0] }
+    let content = Value.array(ordered).json
+    let siblings = linked.subtracting(active)
+    let unread = try changedStories(git: git, info: info, ids: siblings, after: repo, password: pass)
+    let excluded = index.stories.map(\.id).filter { !linked.contains($0) && !joining.contains($0) && !adding.contains($0) }
+    let present = Set(final.map(\.storyID)).union(siblings)
+    bases = bases.filter { siblings.contains($0.key) }
+    if present.count > 1 || !siblings.isEmpty {
+      for (id, rows) in Dictionary(grouping: ordered, by: \.storyID) {
+        bases[id] = StoryBase(head: head, hash: Vault.hash(Value.array(rows).json))
+      }
+    } else { bases.removeAll() }
     return StoryUpdate(parent: repo.head, head: head, content: content, excluded: excluded,
-      present: Set(final.map(\.storyID)),
-      changed: local != content || !adding.isEmpty || !changed.isEmpty)
+      present: present, changed: Value.array(myRows).json != content || !adding.isEmpty || !changed.isEmpty,
+      bases: bases.isEmpty ? nil : bases, unread: unread)
   }
 }

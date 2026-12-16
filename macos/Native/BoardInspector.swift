@@ -267,7 +267,7 @@ private struct InspectorContent: View {
     }.buttonStyle(MenuRow())
       .accessibilityLabel(L("标签，") + (tags.isEmpty ? L("未设置") : tags.map(\.name).joined(separator: L("、"))))
       .popover(isPresented: $tagsOpen) {
-        TagPanel(tags: field(\.selectedTags), saved: store.workspace?.tagOptions ?? [])
+        TagPanel(tags: field(\.selectedTags))
       }
   }
 }

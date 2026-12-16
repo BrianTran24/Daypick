@@ -224,6 +224,7 @@ extension RepositorySyncTests {
     precondition(retry.draft == "private draft" && retry.sync.address == address)
     let restored = open()
     precondition(restored.awaitingConnection.isEmpty && restored.connection(invited)?.head == head)
+    precondition(restored.accountSignOut?.addresses == [invited])
     let final = try git.remoteHead()
     let writes = await server.writes
     precondition(final == head && writes == ["DELETE 42", "PATCH 41"])

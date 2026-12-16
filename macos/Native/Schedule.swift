@@ -35,11 +35,11 @@ struct Schedule: View {
 
   private func cellFill(today: Bool, inMonth: Bool = true) -> Color {
     let base = scheme == .dark ? Color.white : Color.black
-      return base.opacity(scheme == .dark ? (today ? 0.22 : inMonth ? 0.17 : 0.11) : (today ? 0.20 : inMonth ? 0.15 : 0.09))
+      return base.opacity(scheme == .dark ? (today ? 0.22 : inMonth ? 0.17 : 0.11) : (today ? 0.17 : inMonth ? 0.12 : 0.07))
   }
 
   private var todayLabel: Color {
-    scheme == .dark ? Color(red: 1, green: 0.83, blue: 0.46) : Color(red: 0.51, green: 0.20, blue: 0)
+    scheme == .dark ? Color(red: 0.93, green: 0.75, blue: 0.39) : Color.orange
   }
 
   private func periodTitle(_ range: ScheduleRange) -> String {

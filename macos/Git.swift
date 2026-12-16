@@ -79,6 +79,7 @@ struct GitStore {
   static let filename = "daypick.enc"
   let folder: URL
   let remote: String
+  var browserToken: String?
 
   static func address(_ input: String) throws -> String {
     try GitHubRepository(input).ssh
@@ -144,6 +145,14 @@ struct GitStore {
       }
     }
   }
+  // Keep authorization out of argv, git config, URLs and the system credential helper.
+  func browserAuthorization(for args: [String]) -> (option: String, header: String)? {
+    guard let browserToken, remote.hasPrefix("https://github.com/"), args.contains(remote),
+      let operation = args.first, ["ls-remote", "fetch", "push"].contains(operation) else { return nil }
+    let value = Data("x-access-token:\(browserToken)".utf8).base64EncodedString()
+    return ("--config-env=http.\(remote).extraHeader=DAYPICK_GIT_AUTH", "Authorization: Basic " + value)
+  }
+
   @discardableResult
   private func run(_ args: [String], input: Data? = nil) throws -> Data {
     let process = Process()
@@ -159,14 +168,15 @@ struct GitStore {
         "-c", "protocol.https.allow=always", "-c", "http.followRedirects=false",
         "-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=30",
         "-c", "credential.helper=",
-        "-c",
-        #"credential.helper=!f() { if test "$1" = get; then git credential-osxkeychain get; fi; }; f"#,
       ])
+      if browserToken == nil {
+        process.arguments?.append(contentsOf: ["-c",
+          #"credential.helper=!f() { if test "$1" = get; then git credential-osxkeychain get; fi; }; f"#])
+      }
     }
     #if DAYPICK_TEST
       process.arguments?.append(contentsOf: ["-c", "protocol.file.allow=always"])
     #endif
-    process.arguments?.append(contentsOf: args)
     var env = [
       "HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1",
       "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0",
@@ -176,6 +186,11 @@ struct GitStore {
       "GIT_AUTHOR_EMAIL": "sync@daypick.invalid", "GIT_COMMITTER_EMAIL": "sync@daypick.invalid",
     ]
     env["SSH_AUTH_SOCK"] = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"]
+    if let authorization = browserAuthorization(for: args) {
+      env["DAYPICK_GIT_AUTH"] = authorization.header
+      process.arguments?.append(authorization.option)
+    }
+    process.arguments?.append(contentsOf: args)
     process.environment = env
     let out = Pipe()
     let err = Pipe()

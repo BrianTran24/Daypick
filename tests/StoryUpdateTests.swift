@@ -5,12 +5,12 @@ extension RepositorySyncTests {
     let address = "git@github.com:Example/Separate.git", pass = UUID().uuidString
     let remote = root.appendingPathComponent("stories.git")
     let keys = RepositoryKeys()
-    func client(_ name: String) -> Store {
+    func client(_ name: String, delay: Duration = .seconds(30)) -> Store {
       let service = SyncService(secrets: keys) { dir, input in
         precondition(input == address)
         return try GitStore(folder: dir.appendingPathComponent("objects.git"), remote: remote.path)
       }
-      return Store(root: root.appendingPathComponent("separate-" + name), syncService: service)
+      return Store(root: root.appendingPathComponent("separate-" + name), syncService: service, syncDelay: delay)
     }
     func add(_ store: Store, _ name: String) -> String {
       precondition(store.change("project", ["name": name]))
@@ -155,6 +155,108 @@ extension RepositorySyncTests {
     precondition(!migrated.isLegacy && oldClient.sync.storyIDs == [localE])
     let restored = try migrated.content([c], git: original, password: pass)
     precondition(restored.json == raw)
+    // Two stories in one repository must keep independent local edits, unread
+    // remote changes and merge bases, including across a restart.
+    let editor = client("editor", delay: .seconds(120))
+    let left = add(editor, "Left"), right = add(editor, "Right")
+    let privateStory = add(editor, "Private")
+    try await editor.updateStories(SyncInfo(address: address), adding: [left, right], password: pass)
+    precondition(editor.currentStoryTarget == nil)
+    let peer = client("peer", delay: .seconds(120))
+    try await peer.updateStories(SyncInfo(address: address), joining: [left, right], password: pass)
+    peer.select(left)
+    task(peer, "incoming left")
+    try await peer.updateStories(peer.sync, only: left)
+    let leftRevision = try catalog(peer).directory.stories.first { $0.id == left }!.revision
+    editor.select(left)
+    task(editor, "unsent left")
+    editor.select(right)
+    task(editor, "manual right")
+    await editor.updateStory(editor.currentStoryTarget!)
+    let notFetched = try !has(editor, leftRevision)
+    let saved = try peer.syncService.load(root: peer.root, address: address, password: pass)
+    let beforeLeft = try editor.query("repos")
+    precondition(notFetched && !beforeLeft.contains("incoming left") && beforeLeft.contains("unsent left"))
+    precondition(saved.content.contains("manual right") && !saved.content.contains("unsent left"))
+    precondition(editor.hasLocalChanges && editor.hasSyncUpdate && editor.sync.incomingStoryIDs == [left])
+    precondition(editor.updatingStory == nil && !editor.busy && editor.toast?.kind == .success)
+    let reboot = client("editor", delay: .seconds(120))
+    await reboot.checkForUpdates()
+    precondition(reboot.hasSyncUpdate && reboot.hasLocalChanges)
+    reboot.select(left)
+    await reboot.updateStory(reboot.currentStoryTarget!)
+    let afterLeft = try reboot.query("repos")
+    precondition(afterLeft.contains("incoming left") && afterLeft.contains("unsent left"))
+    precondition(!reboot.hasLocalChanges && !reboot.hasSyncUpdate && reboot.error == nil)
+
+    let idle = client("editor", delay: .milliseconds(800))
+    let start = idle.sync.head
+    task(idle, "first edit")
+    try await Task.sleep(for: .milliseconds(500))
+    task(idle, "last edit")
+    idle.select(right)
+    try await Task.sleep(for: .milliseconds(500))
+    precondition(!idle.busy && idle.sync.head == start && idle.hasLocalChanges)
+    let limit = ContinuousClock.now.advanced(by: .seconds(15))
+    while !idle.busy && idle.hasLocalChanges && ContinuousClock.now < limit {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    precondition(idle.updatingStory?.id == left && idle.toast?.kind == .progress)
+    while idle.busy && ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(20)) }
+    precondition(!idle.busy && !idle.hasLocalChanges && idle.sync.head != start && idle.workspace?.space.storyID == right)
+    let resultAfterIdle = try peer.syncService.load(root: peer.root, address: address, password: pass)
+    precondition(resultAfterIdle.content.contains("first edit") && resultAfterIdle.content.contains("last edit"))
+    idle.select(privateStory)
+    task(idle, "private edit")
+    try await Task.sleep(for: .milliseconds(950))
+    let still = try catalog(peer)
+    precondition(idle.currentStoryTarget == nil && still.head == resultAfterIdle.head && !idle.busy)
+    idle.select(right)
+    keys.remove(address)
+    task(idle, "locked pending change")
+    let timeout = ContinuousClock.now.advanced(by: .seconds(5))
+    while idle.toast?.kind != .warning && ContinuousClock.now < timeout {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    let locked = try catalog(peer)
+    precondition(idle.toast?.kind == .warning && idle.error == nil && idle.panel == nil && !idle.busy)
+    precondition(idle.hasLocalChanges && locked.head == still.head)
+    await idle.updateStory(idle.currentStoryTarget!, password: pass)
+    precondition(!idle.hasLocalChanges && keys.read(address) == pass && idle.toast?.kind == .success)
+    // Both clients use a temporary encrypted repository. Change an unrelated field
+    // on the receiving client before merging a story-wide tag edit.
+    let writer = client("editor", delay: .seconds(120))
+    writer.select(right)
+    peer.select(right)
+    let preset = writer.workspace!.tagChoices().first { $0.name == L("工作") }!
+    let keep = TaskTag(name: "Retain", color: "pink")
+    let rename = TaskTag(name: "Shared review", color: "teal")
+    precondition(writer.change("new", [
+      "name": "Shared card", "day": "2027-01-01", "tags": [preset.fields, keep.fields],
+    ]))
+    let taskID = writer.workspace!.space.tasks[0].id
+    try await writer.updateStories(writer.sync, only: right)
+    try await peer.updateStories(peer.sync, only: right)
+    var card = peer.workspace!.space.tasks.first { $0.id == taskID }!
+    card.notes = "From the other client"
+    precondition(peer.saveTask(card))
+    precondition(writer.manageTag(TagChange(target: writer.workspace!.tagTarget(preset), replacement: rename)))
+    precondition(writer.hasLocalChanges)
+    try await writer.updateStories(writer.sync, only: right)
+    try await peer.updateStories(peer.sync, only: right)
+    let mergedCard = peer.workspace!.space.tasks.first { $0.id == taskID }!
+    precondition(mergedCard.tags == [rename, keep] && mergedCard.notes == card.notes)
+    precondition(!peer.workspace!.tagChoices().contains(preset))
+    precondition(peer.manageTag(TagChange(target: peer.workspace!.tagTarget(rename), replacement: nil)))
+    try await peer.updateStories(peer.sync, only: right)
+    try await writer.updateStories(writer.sync, only: right)
+    let received = writer.workspace!.space.tasks.first { $0.id == taskID }!
+    precondition(received.tags == [keep] && received.notes == card.notes && !writer.hasLocalChanges)
+    precondition(!writer.workspace!.tagChoices().contains(rename) && !writer.workspace!.tagChoices().contains(preset))
+    writer.select(left)
+    precondition(writer.workspace!.tagChoices().contains(preset))
+    print("Encrypted story tag updates and removal preserve concurrent notes and unrelated tasks")
+    print("Current-story update, independent bases and badges, idle coalescing, switching and private isolation passed")
     print("Story notifications ignore unrelated revisions, retain unread edits and follow exits across restarts")
     print("Selective Git transfers, local association, single-action merge, leave, rejoin and legacy migration passed")
   }

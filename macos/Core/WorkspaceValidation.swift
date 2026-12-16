@@ -48,10 +48,15 @@ enum WorkspaceValidation {
       try check(t["tags"].isArray)
       var names = Set<String>()
       for tag in t["tags"].rows {
-        guard let name = tag["name"].text?.clean, !name.isEmpty, names.insert(name.lowercased()).inserted,
-          let color = tag["color"].text, TaskTag.colors.contains(color) else { throw Value.invalid }
+        try check(names.insert(try tagID(tag)).inserted)
       }
     }
+  }
+
+  private static func tagID(_ tag: Value) throws -> String {
+    guard let name = tag["name"].text?.clean, !name.isEmpty,
+      let color = tag["color"].text, TaskTag.colors.contains(color) else { throw Value.invalid }
+    return name.lowercased()
   }
 
   private static func columns(_ line: Value) throws -> Set<Int> {
@@ -97,6 +102,13 @@ enum WorkspaceValidation {
       stories[story] = name
       try check(titles[story, default: []].insert(line["lineName"].text ?? "默认主线").inserted)
       let statuses = try columns(line)
+      if line["tagPresets"] != .missing {
+        guard case .object(let presets) = line["tagPresets"] else { throw Value.invalid }
+        for override in presets {
+          try check(override.value["tagChangedAt"].positiveTime)
+          if override.value["tag"] != .missing { _ = try tagID(override.value["tag"]) }
+        }
+      }
       let branches = try unique(line["branches"])
       let archives = try unique(line["history"])
       let ids = Set((branches + archives).map(\.id))

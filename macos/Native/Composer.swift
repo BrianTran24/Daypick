@@ -301,7 +301,7 @@ private struct Composer: View {
       }
     case .tags:
       TagPanel(
-        tags: $store.tags, saved: workspace.tagOptions, finish: flow == .guided ? submit : nil,
+        tags: $store.tags, finish: flow == .guided ? submit : nil,
         close: { self.field = nil })
     }
   }

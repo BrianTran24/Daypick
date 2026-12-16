@@ -102,7 +102,9 @@ struct ReceivedInvitationsPanel: View {
         Divider()
       }
 
-      if let account = store.profile.invitationAccount {
+      if store.profile.browserAccount != nil {
+        Text(L("已通过 GitHub 浏览器授权登录。")).foregroundStyle(.secondary)
+      } else if let account = store.profile.invitationAccount {
         Button(L("移除 %1$@ 的邀请令牌", account.label)) {
           do { try store.removeInvitationAccount(); issue = nil }
           catch { issue = error.localizedDescription }
@@ -114,7 +116,10 @@ struct ReceivedInvitationsPanel: View {
           issue = nil
         }.buttonStyle(.link).disabled(writing)
       }
-      if inbox.viewer == nil || editing {
+      if inbox.viewer == nil {
+        Button(L("登录 GitHub")) { store.panel = .githubLogin }.buttonStyle(.borderedProminent)
+        DisclosureGroup(L("使用单独的邀请令牌…")) { credentials.padding(.top, 8) }
+      } else if editing && store.profile.browserAccount == nil {
         credentials
       }
       if let issue { Text(issue).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }

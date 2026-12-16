@@ -3,7 +3,7 @@ import Foundation
 struct TaskTag: Codable, Hashable, Identifiable {
   static let colors = ["red","orange","yellow","green","teal","blue","purple","pink"]
   let name, color: String
-  var id: String { name.lowercased() }
+  var id: String { name.clean.lowercased() }
   var fields: [String: String] { ["name": name, "color": color] }
 }
 
@@ -113,6 +113,7 @@ struct Archive: Codable, Identifiable {
 }
 // A repository is one main line. Old files have a single repository per story.
 struct Space: Codable, Identifiable {
+  var tagPresets: [String: TagPreset]?
   var columns: [BoardColumn]?
   var columnOrder: [Int]?
   var columnOrderChangedAt: Int64?
@@ -163,6 +164,10 @@ struct Story: Identifiable {
   var taskCount: Int { lines.reduce(0) { $0 + $1.taskCount } }
 }
 struct Selection: Codable, Hashable { let repoId, branchId: String }
+// Local, authenticated merge points for stories updated independently in one repository.
+struct StoryBase: Codable, Equatable {
+  let head, hash: String
+}
 struct SyncInfo: Codable {
   var address, head, hash: String?
   var time: Double?
@@ -183,11 +188,13 @@ struct SyncInfo: Codable {
   var selectedOnly: Bool?
   // Only collisions with another connected repository need a local ID.
   var localIDs: [String: String]?
+  var storyBases: [String: StoryBase]?
   func remoteID(_ id: String) -> String { localIDs?.first { $0.value == id }?.key ?? id }
   var checksStories: Bool { selectedOnly == true || leftStoryIDs?.isEmpty == false }
   var remoteStoryIDs: Set<String> { Set((storyIDs ?? []).map(remoteID)) }
   var hasUpdate: Bool {
-    guard !paused, address != nil, incomingHead != nil, incomingHead != head else { return false }
+    guard !paused, address != nil, incomingHead != nil,
+      incomingHead != head || storyBases != nil else { return false }
     guard checksStories else { return true }
     return !remoteStoryIDs.isDisjoint(with: incomingStoryIDs ?? [])
   }
@@ -235,12 +242,14 @@ struct SyncInfo: Codable {
     result["visibleHash"] = visibleHash
     result["selectedOnly"] = selectedOnly
     result["localIDs"] = localIDs
+    result["storyBases"] = storyBases?.mapValues { ["head": $0.head, "hash": $0.hash] }
     return result
   }
 }
 struct Workspace: Decodable {
   var repos: [Space], selection: Selection
   var theme: String?
+  var initialSampleHash: String?
   let sync: SyncInfo?
   // Keep the original slot for existing installations. All other connections are local metadata.
   var otherSyncs: [SyncInfo]? = nil
@@ -254,7 +263,7 @@ struct Workspace: Decodable {
   var sharingCurrentStory: Bool { connection(for: space.storyID)?.shares(space.storyID) == true }
   var tagOptions: [TaskTag] {
     var seen = Set<String>()
-    return lines.flatMap(\.branches).flatMap(\.tasks).flatMap { $0.tags ?? [] }
+    return lines.flatMap(\.branches).flatMap(\.ownTasks).flatMap { $0.tags ?? [] }
       .filter { seen.insert($0.id).inserted }
   }
   var stories: [Story] {

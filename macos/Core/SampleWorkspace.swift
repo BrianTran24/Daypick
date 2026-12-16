@@ -13,46 +13,28 @@ enum SampleWorkspace {
 
   static func make(today: String = Clock.today) -> [Space] {
     let date = Clock.date(today, 720)
-    let monday = Clock.add(date, -((Clock.calendar.component(.weekday, from: date) + 5) % 7))
     let now = Int64(Date().timeIntervalSince1970 * 1000)
-    func item(_ title: String, _ day: Int, _ hour: Int, _ priority: Int = 1,
-      status: Int = 0, rank: Double = 0, notes: String = "") -> Item {
-      Item(id: id(), createdAt: now, title: L(title), notes: notes.isEmpty ? "" : L(notes),
-        day: Clock.key(Clock.add(monday, day)), due: hour * 60, priority: priority, status: status, rank: rank)
+    let practice = TaskTag(name: L("练习"), color: "teal")
+    let teamwork = TaskTag(name: L("协作"), color: "blue")
+    func card(_ title: String, _ notes: String, day: Int = 0, status: Int = 0,
+      rank: Double = 0, tag: TaskTag? = nil) -> Item {
+      Item(id: id(), createdAt: now, tags: tag.map { [$0] }, title: title, notes: notes,
+        day: Clock.key(Clock.add(date, day)), due: 1439, priority: 1, status: status, rank: rank)
     }
-    var studio = blank(L("设计工作室"), tasks: [
-      item("梳理版本需求", 0, 10, status: 2, rank: 1),
-      item("整理用户访谈", 0, 11, 0, status: 2),
-      item("首页改版评审", 0, 15, 0, status: 1, notes: "对比两版布局，确认首屏信息层级"),
-      item("设计交接", 2, 17, rank: 2),
+    var story = blank(L("快速上手"), tasks: [
+      card(L("把这张卡片拖到「进行中」"), L("试着在看板上拖动卡片。完成后，把它移到「已完成」。"), tag: practice),
+      card(L("给任务换个标签"), L("点开卡片，在详情里选择标签。也可以新建标签，挑一个喜欢的颜色。"),
+        day: 1, rank: 1, tag: practice),
+      card(L("看看「加入协作」支线"), L("在左侧栏选择支线，只看它的任务。选回主线，就能看到所有进行中的支线。"),
+        status: 1, tag: teamwork),
+      card(L("打开 Daypick 看板"), L("点任意一列的「＋」，创建自己的第一张卡片。"), status: 2),
     ])
-    func record(_ task: Item, on index: Int = 0, kind: String = "新增") {
-      let branch = studio.branches[index].id
-      studio.branches[index].tasks.removeAll { $0.id == task.id }
-      studio.branches[index].tasks.insert(task, at: 0)
-      studio.events.append(LogEntry(id: id(), title: task.title, branch: branch, kind: kind, task: task))
-    }
-    func fork(_ name: String) {
-      let branch = Branch(base: [], id: id(), name: L(name), tasks: [], parallel: true, colorSlot: studio.branches.count)
-      studio.branches.append(branch)
-      studio.events.append(LogEntry(id: id(), title: "创建支线「" + branch.name + "」", branch: branch.id, kind: "fork"))
-    }
-    var motion = item("编写交互动效规范", 2, 16, rank: 1)
-    record(motion)
-    motion.status = 1
-    record(motion, kind: "移至进行中")
-    fork("首页探索")
-    record(item("对比两版首屏", 3, 14, 0), on: 1)
-    record(item("确认印刷样张", 1, 16, rank: 1))
-    fork("品牌升级")
-    record(item("制作品牌色板", 3, 10), on: 2)
-    record(item("收集试用反馈", 4, 15, rank: -1), on: 1)
-    record(item("更新组件库", 1, 11, 0, notes: "补全表单组件的深色样式"))
-    record(item("导出品牌图标", 4, 17, 2, rank: -1), on: 2)
-    record(item("写周报", 4, 18, 2, rank: -1))
-    let travel = blank(L("旅行计划"), tasks: [
-      item("比较往返车票", 5, 16), item("预订民宿", 6, 14, 0, rank: 1),
-    ])
-    return [studio, travel]
+    let invite = card(L("从邀请加入故事"), L("点右上角头像登录 GitHub，在「收到的邀请」里接受邀请。输入邀请人提供的加密口令，勾选要加入的故事。只在本机使用时可跳过。"),
+      day: 2, tag: teamwork)
+    let branch = Branch(base: [], id: id(), name: L("加入协作"), tasks: [invite], parallel: true, colorSlot: 1)
+    story.branches.append(branch)
+    story.events.append(LogEntry(id: id(), title: "创建支线「" + branch.name + "」", branch: branch.id, kind: "fork"))
+    story.events.append(LogEntry(id: id(), title: invite.title, branch: branch.id, kind: "新增", task: invite))
+    return [story]
   }
 }

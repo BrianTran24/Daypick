@@ -4,7 +4,7 @@ import Foundation
 enum LocalAction: String {
   case select, theme, project, renameSpace, deleteSpace, newLine, renameLine
   case branch, linkBranch, moveBranch, completed, deleted, merge
-  case saveColumn, moveColumn, new, edit, remove, move, schedule
+  case saveColumn, moveColumn, new, edit, remove, move, schedule, manageTag
 }
 
 struct LocalCommands {
@@ -18,6 +18,7 @@ struct LocalCommands {
   // Source identities let storage retain fields unknown to this version.
   var movedBranch: Selection?
   var integratedFrom = [String: String]()
+  var tagChange: TagChange?
 
   init(_ state: Workspace, author: ChangeAuthor, verifiedViewer: GitHubMember? = nil, today: String = Clock.today,
     now: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
@@ -65,6 +66,7 @@ struct LocalCommands {
     case .branch, .linkBranch, .moveBranch, .completed, .deleted, .merge: try branch(action, fields)
     case .saveColumn, .moveColumn: try column(action, fields)
     case .new: try createTask(fields)
+    case .manageTag: try manageTag(fields.required("change"))
     case .edit, .remove, .move, .schedule: try updateTask(action, fields)
     }
   }

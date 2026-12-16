@@ -15,8 +15,9 @@ git init --quiet --bare "$temp/leave.git"
 git init --quiet --bare "$temp/multi-A.git"
 git init --quiet --bare "$temp/stories.git"
 git init --quiet --bare "$temp/invited.git"
+git init --quiet --bare "$temp/oauth.git"
 git init --quiet --bare "$temp/multi-B.git"
-xcrun swiftc -swift-version 5 -D DAYPICK_TEST macos/Core/*.swift macos/WorkspaceStorage.swift macos/Git.swift macos/Native/Store.swift macos/Native/RepositorySync.swift macos/Native/StorySync.swift macos/Native/RepositoryPeople.swift macos/Native/InvitationInbox.swift macos/Native/Vault.swift tests/RepositorySyncTests.swift tests/InvitationInboxTests.swift tests/MultiRepositoryTests.swift tests/StoryUpdateTests.swift -o "$temp/repository-sync"
+xcrun swiftc -swift-version 5 -D DAYPICK_TEST macos/Core/*.swift macos/WorkspaceStorage.swift macos/Git.swift macos/Native/Store.swift macos/Native/RepositorySync.swift macos/Native/StorySync.swift macos/Native/RepositoryPeople.swift macos/Native/InvitationInbox.swift macos/Native/Vault.swift tests/RepositorySyncTests.swift tests/InvitationInboxTests.swift tests/GitHubOAuthTests.swift tests/MultiRepositoryTests.swift tests/StoryUpdateTests.swift -o "$temp/repository-sync"
 "$temp/repository-sync" "$temp"
 test "$(git --git-dir="$temp/sync.git" ls-tree --name-only daypick-sync)" = daypick.enc
 

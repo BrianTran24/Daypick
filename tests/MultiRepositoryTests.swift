@@ -165,6 +165,16 @@ extension RepositorySyncTests {
     precondition(scopedB.content.contains("B via alias") && !scopedB.content.contains("A via original"))
     precondition(scopedB.content.contains("personal task") && !scopedB.content.contains(alias))
     precondition(!scoped.workspace!.stories.contains { $0.id == privateID })
+    task(scoped, "Keep A local")
+    scoped.select(alias)
+    task(scoped, "Only B from toolbar")
+    let selected = scoped.currentStoryTarget!
+    precondition(selected.address == second && selected.id == alias)
+    await scoped.updateStory(selected)
+    let untouchedA = try snapshot(a, first), toolbarB = try snapshot(b, second)
+    precondition(untouchedA.head == scopedA.head && scoped.hasChanges(in: scoped.connection(first)!))
+    precondition(!scoped.hasChanges(in: scoped.connection(second)!) && toolbarB.content.contains("Only B from toolbar"))
+    precondition(!toolbarB.content.contains("Keep A local") && !toolbarB.content.contains(alias))
     print("Selective update with overlapping story IDs across repositories passed")
   }
 }

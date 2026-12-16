@@ -51,9 +51,29 @@ import Foundation
     precondition(BoardColumn(id: 12, name: "今天", icon: "clock").displayName == "今天")
 
     let storage = WorkspaceStorage()
+    // Opening a saved workspace must not replace either of the previous sample stories.
+    do {
+      let old = [SampleWorkspace.blank(L("设计工作室")), SampleWorkspace.blank(L("旅行计划"))]
+      let saved: OrderedJSON = ["repos": try OrderedJSON(encoding: old)]
+      let loaded = try storage.run(saved.json, "load")
+      let workspace = try JSONDecoder().decode(Workspace.self, from: Data(loaded.utf8))
+      precondition(workspace.space.name == "Design Studio")
+      precondition(workspace.initialSampleHash == nil)
+      precondition(workspace.stories.map(\.id) == old.map(\.id))
+      let unchanged = try storage.run(loaded, "repos")
+      precondition(unchanged == saved["repos"].json)
+    }
     let json = try storage.run("", "load")
     let workspace = try JSONDecoder().decode(Workspace.self, from: Data(json.utf8))
-    precondition(workspace.space.name == "Design Studio")
+    precondition(workspace.space.name == "Quick Start" && workspace.stories.count == 1)
+    precondition(workspace.connections.isEmpty && workspace.space.branches.count == 2)
+    let branchTasks = workspace.space.branches[1].ownTasks
+    precondition(branchTasks.count == 1 && branchTasks[0].notes.contains("GitHub"))
+    precondition(workspace.space.branches[1].name == "Join a Team")
+    precondition(Set(workspace.tagOptions.map(\.name)) == ["Practice", "Teamwork"])
+    precondition(workspace.taskScope.tasks.count == 5 && workspace.space.tasks.count == 4)
+    precondition(Set(workspace.space.tasks.map(\.status)) == [0, 1, 2])
+    precondition(workspace.taskScope.tasks.allSatisfy { !$0.notes.isEmpty && $0.assignees.isEmpty })
     let task = workspace.space.tasks[0]
     let history = LogEntry(id: "event", title: "编辑", branch: "main", kind: "编辑", task: task)
     precondition(history.displayKind([]) == "Edit" && history.displayTitle == "编辑")
@@ -61,9 +81,13 @@ import Foundation
     precondition(branch.displayTitle == "Created branch “100% @ %@ 测试”")
     let before = try storage.run(json, "repos")
     language.choice = .traditional
+    let sample = SampleWorkspace.make(today: "2026-12-31")
+    precondition(sample[0].branches[1].name == "加入協作")
+    precondition(sample[0].branches[1].ownTasks[0].day == "2027-01-02")
     precondition(workspace.space.displayLineTitle == "預設主線")
     precondition(original.displayName == "待處理")
     language.choice = .simplified
+    precondition(SampleWorkspace.make().map(\.name) == ["快速上手"])
     precondition(workspace.space.displayLineTitle == "默认主线")
     let reopened = try storage.run(json, "load")
     let after = try storage.run(reopened, "repos")

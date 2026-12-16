@@ -251,8 +251,9 @@ struct CollaborationPanel: View {
           }
         }
       } else {
-        Text(L("连接 GitHub 仓库后，可验证协作身份并读取参与者列表。"))
-        Button(L("连接 GitHub 仓库…")) { store.panel = .sync() }
+        Text(L("加入别人的故事可先登录 GitHub 查看邀请。管理协作者时再连接仓库。"))
+          .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        GitHubJoinButton()
       }
       if directory == nil {
         Divider()

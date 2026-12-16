@@ -578,6 +578,7 @@ private actor InvitationServer {
       precondition(store.change("new", ["name": title, "day": "2026-12-16", "due": 950]))
     }
     let host = device("hosting")
+    precondition(host.change("project", ["name": "Keep when leaving"]))
     let initial = host.workspace!.stories.map(\.id)
     let left = initial[0], kept = initial[1]
     precondition(host.change("newLine", ["space": left, "name": "第二主线"]))
@@ -698,6 +699,8 @@ private actor InvitationServer {
     try await checkInvitations(root, address: address)
     try await checkInbox(root, address: address)
     try await checkInvitationJoin(root, address: address)
+    try await checkBrowserLogin(root)
+    try checkAccountSignOut(root)
     try await checkStoryUpdates(root)
     try await checkMultipleRepositories(root)
     try await checkStoryIsolation(root)
@@ -727,7 +730,9 @@ private actor InvitationServer {
     }
     let a = device("one", keys: keysA)
     precondition(!a.hasSyncUpdate)
-    let fresh = SyncInfo(address: address, needsPull: false)
+    precondition(a.change("project", ["name": "Second shared story"]))
+    a.select(a.workspace!.repos[0].id)
+    let fresh = SyncInfo(address: address, needsPull: false, storyIDs: a.workspace!.stories.map(\.id))
     try await a.enableSync(fresh, password: password)
     await a.checkForUpdates()
     let git = try a.syncService.open(a.root, address)

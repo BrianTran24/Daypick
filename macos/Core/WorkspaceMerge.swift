@@ -154,6 +154,10 @@ final class WorkspaceMerge {
 
   private func mergeLine(_ b: Value, _ l: Value, _ r: Value) throws -> Value {
     var line = try winner(b, l, r, "lineName")
+    let presetKeys = Set((r["tagPresets"].members + l["tagPresets"].members).map(\.key))
+    for key in presetKeys.sorted() {
+      line["tagPresets"][key] = try winner(b["tagPresets"][key], l["tagPresets"][key], r["tagPresets"][key], "tag")
+    }
     let order = try winner(b, l, r, "columnOrder")
     if order["columnOrder"] != .missing {
       line["columnOrder"] = order["columnOrder"]

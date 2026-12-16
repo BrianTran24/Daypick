@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Immutable log entries, fork bases and closed snapshots stay in their original
@@ -15,6 +16,7 @@ private struct WorkspaceWrite {
   let updates: [Update]
   let movedBranch: Selection?
   let integratedFrom: [String: String]
+  let tagChange: TagChange?
   let now: Int64
 
   init(previous: Workspace, commands: LocalCommands) {
@@ -25,6 +27,7 @@ private struct WorkspaceWrite {
     now = commands.now
     movedBranch = commands.movedBranch
     integratedFrom = commands.integratedFrom
+    tagChange = commands.tagChange
     updates = next.repos.filter { commands.touched.contains($0.id) }.map { line in
       var update = Update(line: line)
       guard let old = previous.repos.first(where: { $0.id == line.id }) else { return update }
@@ -56,7 +59,7 @@ struct WorkspaceStorage {
   private typealias Value = OrderedJSON
 
   // Overlay edits on the original record, preserving fields we do not own.
-  private func task(_ value: Value, old: Value?) -> Value {
+  private func task(_ value: Value, old: Value?, change: TagChange? = nil) -> Value {
     guard let old else { return value }
     var next = old.overlay(value)
     // Preserve existing decimal spelling so a title edit cannot stamp a position change.
@@ -77,7 +80,12 @@ struct WorkspaceStorage {
     if value["tags"].isArray {
       let tags = old["tags"].rows
       next["tags"] = .array(value["tags"].rows.map { tag in
-        tags.first(where: { $0["name"] == tag["name"] })?.overlay(tag) ?? tag
+        if let original = tags.first(where: { $0["name"] == tag["name"] }) { return original.overlay(tag) }
+        if let change, change.replacement?.name == tag["name"].text,
+          let prior = tags.first(where: { $0["name"].text?.clean.lowercased() == change.target.tag.id }) {
+          return prior.overlay(tag)
+        }
+        return tag
       })
     }
     return next
@@ -90,6 +98,14 @@ struct WorkspaceStorage {
     let reused = Set(update.reuseTasks)
     let previous = branches.filter { !reused.contains($0.key) }.mapValues { $0["tasks"].rows.byID }
     var next = old.overlay(line)
+    if old["tagPresets"] != .missing { next["tagPresets"] = old["tagPresets"] }
+    for entry in line["tagPresets"].members {
+      let original = old["tagPresets"][entry.key]
+      var override = original.overlay(entry.value)
+      let tag = entry.value["tag"]
+      override["tag"] = tag == .missing ? .missing : original["tag"].overlay(tag)
+      next["tagPresets"][entry.key] = override
+    }
     if line["columns"].isArray {
       let columns = old["columns"].rows.byID
       next["columns"] = .array(line["columns"].rows.map { columns[$0.id]?.overlay($0) ?? $0 })
@@ -108,7 +124,7 @@ struct WorkspaceStorage {
       }
       branch["tasks"] = .array(value["tasks"].rows.map { item in
         let source = value.id == "main" ? patch.integratedFrom[item.id] : nil
-        return task(item, old: source.map { previous[$0]?[item.id] } ?? originals[item.id])
+        return task(item, old: source.map { previous[$0]?[item.id] } ?? originals[item.id], change: patch.tagChange)
       })
       if let before = branches[value.id] { WorkspaceMerge.stamp(&branch, previous: before, now: patch.now) }
       return branch
@@ -130,7 +146,7 @@ struct WorkspaceStorage {
       let appended = line["events"].rows.map { event in
         var entry = event
         if let branch = event["branch"].text, event["task"] != .missing {
-          entry["task"] = task(event["task"], old: previous[branch]?[event["task"].id])
+          entry["task"] = task(event["task"], old: previous[branch]?[event["task"].id], change: patch.tagChange)
         }
         return entry
       }
@@ -169,6 +185,7 @@ struct WorkspaceStorage {
   }
 
   private func saveConnections(_ rows: [Value], in workspace: inout Value) {
+    workspace["initialSampleHash"] = .missing
     workspace["sync"] = rows.first ?? [:]
     workspace["otherSyncs"] = rows.count > 1 ? .array(Array(rows.dropFirst())) : .missing
   }
@@ -226,7 +243,7 @@ struct WorkspaceStorage {
   }
 
   private func accept(_ incoming: Value, sync: Value, workspace: inout Value,
-    dropSamples: Bool, drafts: [[String]]) throws {
+    dropSamples: Bool, drafts: [[String]], only: String? = nil) throws {
     let left = Set(sync["leftStoryIDs"].rows.compactMap(\.text))
     let empty = incoming == .array([]) && sync["selectedOnly"] == .bool(true)
     let raw = empty ? [] : try WorkspaceValidation.validate(incoming).filter { !left.contains($0.storyID) }
@@ -235,8 +252,13 @@ struct WorkspaceStorage {
     var linked = Set(original["storyIDs"].rows.compactMap(\.text))
     // Explicitly linked local stories are already present in the result.
     if sync["selectedOnly"] == .bool(true) { linked.formUnion(sync["storyIDs"].rows.compactMap(\.text)) }
-    let other = Set(stored.filter { $0["address"] != sync["address"] }
+    var other = Set(stored.filter { $0["address"] != sync["address"] }
       .flatMap { $0["storyIDs"].rows.compactMap(\.text) })
+    if let only {
+      guard linked.contains(only) else { throw Value.invalid }
+      other.formUnion(linked.subtracting([only]))
+      linked = [only]
+    }
     let reserved = other.union(workspace["repos"].rows.filter { other.contains($0.storyID) }.map(\.id))
     var aliases = [String: String]()
     for field in original["localIDs"].members { aliases[field.key] = field.value.text }
@@ -246,6 +268,7 @@ struct WorkspaceStorage {
       }
     }
     let remote = raw.map { translate($0, using: aliases) }
+    if let only, !remote.allSatisfy({ $0.storyID == only }) { throw Value.invalid }
     guard remote.allSatisfy({ !reserved.contains($0.storyID) && !reserved.contains($0.id) })
     else { throw Value.invalid }
     let personal = dropSamples ? [] : workspace["repos"].rows.filter { !linked.contains($0.storyID) }
@@ -273,9 +296,15 @@ struct WorkspaceStorage {
       result.append(line)
     }
     if result.isEmpty { result.append(try Value(encoding: SampleWorkspace.blank(L("我的故事")))) }
+    if let only {
+      // Preserve the order and selection of unrelated stories while updating in place.
+      let before = workspace["repos"].rows.prefix { $0.storyID != only }.count
+      result.removeFirst(remote.count)
+      result.insert(contentsOf: remote, at: min(before, result.count))
+    }
     workspace["repos"] = .array(result)
     var info = sync
-    info["storyIDs"] = .array(ids.map(Value.string))
+    if only == nil { info["storyIDs"] = .array(ids.map(Value.string)) }
     if !aliases.isEmpty { info["localIDs"] = try Value(encoding: aliases) }
     put(info, in: &workspace)
   }
@@ -302,7 +331,11 @@ struct WorkspaceStorage {
     }
     var workspace: Value
     if json.isEmpty && action == "load" {
-      workspace = ["repos": try Value(encoding: SampleWorkspace.make()), "theme": .string("system"), "sync": [:]]
+      let sample = try Value(encoding: SampleWorkspace.make())
+      // Only mark a brand-new sample. Never infer this from a story title or
+      // backfill the marker on an existing workspace or an imported backup.
+      let digest = Data(SHA256.hash(data: Data(sample.json.utf8))).base64EncodedString()
+      workspace = ["repos": sample, "initialSampleHash": .string(digest), "theme": .string("system"), "sync": [:]]
     } else {
       workspace = try Value(json)
     }
@@ -334,17 +367,35 @@ struct WorkspaceStorage {
     case "detach":
       saveConnections(connections(workspace).filter { $0["address"] != target["address"] }, in: &workspace)
       return workspace.json
+    case "signOutAccount":
+      let addresses: Set<String> = try fields.required("addresses")
+      let rows = connections(workspace)
+      let removing = rows.filter { addresses.contains($0["address"].text ?? "") }
+      let kept = rows.filter { !addresses.contains($0["address"].text ?? "") }
+      // storyIDs are local. Remote IDs, left stories and legacy unscoped
+      // connections must never cause an unrelated local line to be removed.
+      let ids = Set(removing.flatMap { $0["storyIDs"].rows.compactMap(\.text) })
+      guard !addresses.isEmpty, removing.count == addresses.count,
+        kept.allSatisfy({ ids.isDisjoint(with: $0["storyIDs"].rows.compactMap(\.text)) })
+      else { throw Issue(L("仓库状态已变更。")) }
+      var lines = workspace["repos"].rows.filter { !ids.contains($0.storyID) }
+      if lines.isEmpty { lines = [try Value(encoding: SampleWorkspace.blank(L("我的故事")))] }
+      workspace["repos"] = .array(lines)
+      saveConnections(kept, in: &workspace)
     case "restoreConnections":
       let saved = try input("current")
       saveConnections(connections(saved), in: &workspace)
       return workspace.json
     case "sync":
+      workspace["initialSampleHash"] = .missing
       workspace["sync"] = try syncInfo()
       return workspace.json
     case "acceptShared":
       try accept(input("content"), sync: syncInfo(), workspace: &workspace,
-        dropSamples: fields["dropSamples"] as? Bool == true, drafts: fields["draftCopies"] as? [[String]] ?? [])
+        dropSamples: fields["dropSamples"] as? Bool == true, drafts: fields["draftCopies"] as? [[String]] ?? [],
+        only: fields["only"] as? String)
     case "replace":
+      workspace["initialSampleHash"] = .missing
       workspace["otherSyncs"] = .missing
       workspace["repos"] = try input("content")
       workspace["sync"] = try syncInfo()

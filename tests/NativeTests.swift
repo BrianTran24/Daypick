@@ -211,8 +211,10 @@ import Foundation
     precondition(offline.sync.time == nil && offline.sync.needsPull == false)
     print("Full workspace encryption, repository settings, disconnect and reconnect passed")
     try testComposer(root: root)
+    try testTagManagement(root: root)
     testBoardCreation(root: root)
     let drafts = Store(root: root.appendingPathComponent("update-drafts"))
+    precondition(drafts.change("project", ["name": "草稿隔离"]))
     let stories = drafts.workspace!.stories
     precondition(stories.count >= 2 && !drafts.hasAnyTaskDraft)
     let initialLine = drafts.workspace!.space.id
@@ -801,9 +803,92 @@ import Foundation
     precondition(store.taskTarget == Selection(repoId: first.id, branchId: target.branchId))
   }
 
+  @MainActor static func testTagManagement(root: URL) throws {
+    let folder = root.appendingPathComponent("tag-management")
+    let store = Store(root: folder)
+    let old = TaskTag(name: "Review", color: "red")
+    let other = TaskTag(name: "Keep", color: "blue")
+    let updated = TaskTag(name: "Final", color: "purple")
+    func add(_ title: String, _ tags: [TaskTag]) {
+      precondition(store.change("new", ["name": title, "day": "2028-03-01", "tags": tags.map(\.fields)]))
+    }
+    func change(_ from: TaskTag, _ to: TaskTag?) -> Bool {
+      store.manageTag(TagChange(target: store.workspace!.tagTarget(from), replacement: to))
+    }
+    precondition(store.change("project", ["name": "Other story"]))
+    let foreign = store.workspace!.space.id
+    add("Foreign", [old])
+    precondition(store.change("project", ["name": "Tag scope"]))
+    let story = store.workspace!.space.id
+    store.tags = [old]
+    let draftOnly = try Data(contentsOf: store.file)
+    precondition(change(old, updated) && store.tags == [updated])
+    precondition(change(updated, nil) && store.tags.isEmpty)
+    let afterDraft = try Data(contentsOf: store.file)
+    precondition(afterDraft == draftOnly)
+    add("Main", [other, old])
+    let main = store.workspace!.space.tasks[0]
+    precondition(store.change("branch", ["name": "Fork", "parentTaskId": main.id]))
+    add("Fork task", [TaskTag(name: "REVIEW", color: "green")])
+    let stale = store.workspace!.tagTarget(old)
+    precondition(stale.uses.count == 2)
+    precondition(store.change("newLine", ["space": story, "name": "Second line"]))
+    add("Second", [old, other])
+    precondition(store.change("branch", ["name": "Archived"]))
+    add("Closed", [old])
+    precondition(store.change("completed", ["all": true]))
+    let selection = store.workspace!.selection
+    let before = try OrderedJSON(store.query("repos")).rows.byID
+    store.draft = "Unsubmitted"
+    store.tags = [old, other]
+    precondition(!store.manageTag(TagChange(target: stale, replacement: nil)))
+    precondition(!change(old, TaskTag(name: "kEeP", color: "pink")))
+    precondition(!change(old, TaskTag(name: "  ", color: "pink")))
+    precondition(!change(old, TaskTag(name: "Valid", color: "invalid")))
+    let unchanged = try OrderedJSON(store.query("repos")).rows.byID
+    precondition(before == unchanged && store.tags == [old, other])
+    store.error = nil
+    precondition(change(old, updated))
+    precondition(store.workspace!.selection == selection && store.tags == [updated, other])
+    let lines = store.workspace!.lines
+    var expected = main
+    expected.selectedTags = [other, updated]
+    precondition(lines[0].tasks == [expected])
+    let branch = lines[0].branches[1]
+    precondition(branch.ownTasks[0].tags == [updated] && branch.base == [main] && branch.tasks.last == main)
+    precondition(lines[1].tasks[0].tags == [updated, other] && lines[1].history[0].tasks![0].tags == [old])
+    let after = try OrderedJSON(store.query("repos")).rows.byID
+    precondition(before[foreign] == after[foreign])
+    let previous = before[story]!["events"].rows
+    precondition(Array(after[story]!["events"].rows.prefix(previous.count)) == previous)
+    let clocks = after[story]!["branches"].rows[0]["taskEdits"][main.id]
+    precondition(clocks["tags"].positiveTime && clocks["title"] == .missing && clocks["position"] == .missing)
+    let recolored = TaskTag(name: updated.name, color: "teal")
+    precondition(change(updated, recolored))
+    precondition(store.workspace!.tagTarget(recolored).uses.map(\.tag) == Array(repeating: recolored, count: 3))
+    precondition(change(recolored, nil))
+    precondition(store.draft == "Unsubmitted" && store.tags == [other])
+    let preset = store.workspace!.tagChoices().first { $0.name == L("工作") }!
+    precondition(change(preset, updated))
+    let reload = Store(root: folder)
+    precondition(reload.workspace!.tagChoices().contains(updated) && !reload.workspace!.tagChoices().contains(preset))
+    precondition(reload.manageTag(TagChange(target: reload.workspace!.tagTarget(updated), replacement: nil)))
+    let saved = Store(root: folder).workspace!
+    precondition(!saved.tagChoices().contains(preset) && !saved.tagChoices().contains(updated))
+    precondition(saved.tagOptions == [other] && saved.lines[0].tasks[0].tags == [other])
+    precondition(saved.lines[0].branches[1].ownTasks[0].tags == nil && saved.lines[1].tasks[0].tags == [other])
+    precondition(saved.lines[1].history[0].tasks![0].tags == [old])
+    precondition(saved.repos.first { $0.id == foreign }!.tasks[0].tags == [old])
+    print("Story tag edits, safe removal, drafts, fork and archive isolation, clocks and preset persistence passed")
+  }
+
   @MainActor static func testComposer(root: URL) throws {
     let folder = root.appendingPathComponent("composer")
     let store = Store(root: folder)
+    // Two untagged stories keep the composer isolation checks independent of onboarding.
+    precondition(store.change("project", ["name": "Foreign"]))
+    precondition(store.change("project", ["name": "Composer"]))
+    precondition(store.change("new", ["name": "Existing", "day": "2028-02-28", "due": 600]))
     let first = store.workspace!.space
     let foreign = store.workspace!.repos[1]
     precondition(store.change("newLine", ["space": first.storyID, "name": "主线二"]))

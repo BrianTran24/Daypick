@@ -1,0 +1,326 @@
+import Foundation
+
+private actor DeviceServer {
+  var waits = [Int]()
+  var requests = 0
+  var accepted = false
+  private var scope = ""
+  private var replies = [String]()
+  private var differentAccount = false
+  private var verification = "https://github.com/login/device"
+
+  func record(_ seconds: Int) { waits.append(seconds) }
+  func prepare(_ replies: [String] = [], other: Bool = false, unsafe: Bool = false) {
+    self.replies = replies
+    differentAccount = other
+    verification = unsafe ? "https://example.invalid/login/device" : "https://github.com/login/device"
+    waits = []
+  }
+
+  func fetch(_ request: URLRequest) throws -> (Data, URLResponse) {
+    requests += 1
+    let url = request.url!
+    let auth = request.value(forHTTPHeaderField: "Authorization")
+    precondition(url.scheme == "https" && !url.absoluteString.contains("gho_"))
+    var status = 200
+    let response: String
+    if url.host == "github.com" {
+      precondition(request.httpMethod == "POST" && auth == nil && url.query == nil)
+      precondition(request.value(forHTTPHeaderField: "Accept") == "application/json")
+      let body = String(decoding: request.httpBody!, as: UTF8.self)
+      let fields = Dictionary(uniqueKeysWithValues: URLComponents(string: "?\(body)")!.queryItems!.map { ($0.name, $0.value!) })
+      precondition(fields["client_id"] == "Ov23li1234567890abcd" && fields["client_secret"] == nil)
+      if url.path == "/login/device/code" {
+        scope = fields["scope"]!
+        precondition(fields.count == 2 && ["repo:invite", "repo"].contains(scope))
+        response = #"{"user_code":"AB12-CD34","device_code":"private+device","interval":5,"expires_in":900,"verification_uri":"\#(verification)"}"#
+      } else {
+        precondition(url.path == "/login/oauth/access_token" && fields["device_code"] == "private+device")
+        precondition(fields["grant_type"] == "urn:ietf:params:oauth:grant-type:device_code" && fields.count == 3)
+        if !replies.isEmpty {
+          response = replies.removeFirst()
+        } else {
+          let token = scope == "repo" ? "gho_repository" : "gho_login"
+          response = #"{"access_token":"\#(token)","token_type":"bearer","scope":"\#(scope)"}"#
+        }
+      }
+    } else {
+      precondition(url.host == "api.github.com" && request.httpBody == nil)
+      precondition(auth == "Bearer gho_login" || auth == "Bearer gho_repository")
+      switch (request.httpMethod!, url.path) {
+      case ("GET", "/user"):
+        response = differentAccount ? #"{"login":"wrong","id":31}"# : #"{"login":"guest","id":30}"#
+      case ("GET", "/user/repository_invitations"):
+        response = accepted ? "[]" : #"[{"id":91,"repository":{"full_name":"Example/Invited"},"invitee":{"id":30,"login":"guest"}}]"#
+      case ("PATCH", "/user/repository_invitations/91"):
+        precondition(!accepted && auth == "Bearer gho_login")
+        accepted = true
+        status = 204
+        response = ""
+      default: fatalError("Unexpected browser login route")
+      }
+    }
+    return (Data(response.utf8), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
+  }
+}
+
+extension RepositorySyncTests {
+  static func checkBrowserLogin(_ root: URL) async throws {
+    let server = DeviceServer(), secrets = TestSecrets(), passwords = TestSecrets()
+    let member = MemberService(browserSecrets: secrets, secrets: TestSecrets(), invitationSecrets: TestSecrets()) {
+      try await server.fetch($0)
+    }
+    let folder = root.appendingPathComponent("oauth-local"), remote = root.appendingPathComponent("oauth.git")
+    let repo = try GitHubRepository("Example/Invited")
+    let service = SyncService(secrets: passwords) { dir, address in
+      precondition(address == repo.https)
+      return try GitStore(folder: dir.appendingPathComponent("objects.git"), remote: remote.path)
+    }
+    func client() -> Store { Store(root: folder, syncService: service, memberService: member) }
+    let id = "Ov23li1234567890abcd"
+    func oauth(_ access: GitHubOAuth.Access) -> GitHubOAuth {
+      GitHubOAuth(clientID: id, access: access, fetch: member.fetch, wait: { await server.record($0) })
+    }
+    let local = client()
+    let before = try Data(contentsOf: local.file)
+    let requests = await server.requests
+    precondition(requests == 0 && local.connections.isEmpty && local.inbox.viewer == nil)
+    precondition(!GitHubOAuth.validID("") && !GitHubOAuth.validID("ghp_private_secret") && GitHubOAuth.validID(id))
+    let login = oauth(.invitations)
+    for reply in [#"{"error":"expired_token"}"#, #"{"error":"access_denied"}"#,
+      #"{"error":"device_flow_disabled"}"#, #"{"access_token":"gho_wrong","token_type":"bearer","scope":"user"}"#] {
+      await server.prepare([reply])
+      do {
+        try await local.authorizeGitHub(login) { _ in }
+        fatalError("Invalid browser authorization succeeded")
+      } catch { precondition(secrets.read("30") == nil && local.inbox.viewer == nil) }
+    }
+    await server.prepare(unsafe: true)
+    do {
+      try await local.authorizeGitHub(login) { _ in fatalError("Untrusted verification URL") }
+      fatalError("Bad verification origin")
+    } catch { precondition(local.inbox.viewer == nil) }
+    await server.prepare()
+    var canceled = login
+    canceled.wait = { _ in throw CancellationError() }
+    do {
+      try await local.authorizeGitHub(canceled) { _ in }
+      fatalError("Cancelled login persisted")
+    } catch is CancellationError {}
+    precondition(secrets.read("30") == nil)
+    await server.prepare([#"{"error":"authorization_pending"}"#, #"{"error":"slow_down","interval":12}"#])
+    try await local.authorizeGitHub(login) { precondition($0 == "AB12-CD34") }
+    let waits = await server.waits
+    precondition(waits == [5,5,12] && secrets.read("30") == "gho_login")
+    let guest = client()
+    let after = try Data(contentsOf: guest.file)
+    precondition(before == after && guest.inbox.viewer?.id == 30 && guest.connections.isEmpty)
+    precondition(guest.profile.browserClientID == id && guest.verifiedViewer == nil && guest.profile.author.github == nil)
+    await guest.inbox.refresh()
+    precondition(guest.hasAvatarNotification && guest.inbox.items.count == 1)
+    guest.panel = .receivedInvitations
+    await guest.respondToInvitation(.accept, to: guest.inbox.items[0])
+    guard case .sync(.join(let path)) = guest.panel else { fatalError("Missing join sheet") }
+    precondition(path == repo.path && guest.connections.isEmpty && guest.awaitingConnection == [path])
+    let access = oauth(.repository)
+    await server.prepare(other: true)
+    do {
+      try await guest.authorizeGitHub(access, repository: path) { _ in }
+      fatalError("Account switched during authorization")
+    } catch { precondition(secrets.read("30") == "gho_login" && !guest.profile.usesBrowser(for: repo.https)) }
+    await server.prepare()
+    try await guest.authorizeGitHub(access, repository: path) { _ in }
+    precondition(guest.profile.usesBrowser(for: repo.https) && !guest.profile.usesBrowser(for: repo.ssh))
+    precondition(!guest.profile.usesBrowser(for: "https://github.com/Example/Other.git"))
+    // Prepare the production HTTPS configuration without running any network command.
+    let transport = Store(root: folder, syncService: SyncService(secrets: passwords), memberService: member)
+    let https = try transport.syncService.open(folder, repo.https)
+    let unrelated = try transport.syncService.open(folder, "https://github.com/Example/Other.git")
+    precondition(unrelated.browserToken == nil)
+    precondition(https.browserAuthorization(for: ["fetch", repo.ssh]) == nil)
+    precondition(https.browserAuthorization(for: ["rev-parse", "HEAD"]) == nil)
+    for action in ["ls-remote", "fetch", "push"] {
+      let auth = https.browserAuthorization(for: [action, repo.https])!
+      precondition(auth.option == "--config-env=http.\(repo.https).extraHeader=DAYPICK_GIT_AUTH")
+      precondition(auth.header == "Authorization: Basic " + Data("x-access-token:gho_repository".utf8).base64EncodedString())
+    }
+    let first = SampleWorkspace.blank("First"), second = SampleWorkspace.blank("Second")
+    let pass = UUID().uuidString, payload = try OrderedJSON(encoding: [first, second]).json
+    let git = try service.open(root, repo.https)
+    let head = try git.push(Vault.seal(payload, password: pass), base: "")
+    let result = try await guest.probeInvitation(path)
+    precondition(result.address == repo.https && result.exists)
+    let info = SyncInfo(address: result.address, needsPull: true)
+    let catalog = try service.catalog(root: folder, address: repo.https, password: pass)
+    precondition(catalog.directory.stories.map(\.id) == [first.id, second.id])
+    for scenario in ["edited", "draft"] {
+      let dir = root.appendingPathComponent("tutorial-" + scenario)
+      let seed = Store(root: dir, syncService: service, memberService: member)
+      let tutorial = seed.workspace!.space.id
+      if scenario == "edited" {
+        precondition(seed.change("new", ["name": "keep me", "day": "2027-01-01"]))
+      }
+      let local = Store(root: dir, syncService: service, memberService: member)
+      if scenario == "draft" { local.draft = "preserve my draft" }
+      try await local.updateStories(info, joining: [first.id], password: pass, expected: head)
+      precondition(local.workspace!.initialSampleHash == nil)
+      precondition(Set(local.workspace!.stories.map(\.id)) == [first.id, tutorial])
+      local.select(tutorial)
+      if scenario == "edited" { precondition(local.workspace!.space.tasks[0].title == "keep me") }
+      else { precondition(local.draft == "preserve my draft") }
+    }
+    try await guest.updateStories(info, joining: [first.id], password: pass, expected: head)
+    precondition(guest.workspace!.stories.map(\.id) == [first.id])
+    let finalHead = try git.remoteHead()
+    precondition(finalHead == head && guest.connections.count == 1 && guest.awaitingConnection.isEmpty)
+    precondition(guest.workspace!.stories.contains { $0.id == first.id })
+    precondition(!guest.workspace!.stories.contains { $0.id == second.id })
+    let account = guest.inbox.viewer!
+    precondition(guest.accountSignOut?.storyIDs == [first.id])
+    let shared = try Data(contentsOf: guest.file)
+    let profile = try Data(contentsOf: folder.appendingPathComponent("collaboration.json"))
+    for data in [shared, profile] {
+      let text = String(decoding: data, as: UTF8.self)
+      precondition(!text.contains("gho_") && !text.contains("private+device") && !text.contains("AB12-CD34"))
+    }
+    try guest.signOutGitHub()
+    let reopened = client(), saved = try Data(contentsOf: guest.file)
+    precondition(saved == shared && reopened.connections.count == 1 && passwords.read(repo.https) == pass)
+    precondition(reopened.inbox.viewer == nil && secrets.read("30") == nil && reopened.profile.browserRepositories == nil)
+    // A new session can still identify this invitation when OAuth isn't the Git transport.
+    reopened.profile.browserAccount = account
+    secrets.write("gho_login", for: "30")
+    reopened.draft = "shared draft"
+    try reopened.signOutAccount(reopened.accountSignOut!)
+    let localOnly = client()
+    precondition(localOnly.connections.isEmpty && localOnly.inbox.viewer == nil)
+    precondition(localOnly.workspace!.stories.count == 1 && localOnly.workspace!.space.name == L("我的故事"))
+    precondition(localOnly.workspace!.taskScope.tasks.isEmpty && !reopened.hasAnyTaskDraft)
+    precondition(passwords.read(repo.https) == nil && secrets.read("30") == nil)
+    let remoteAfterLogout = try git.remoteHead()
+    precondition(remoteAfterLogout == head)
+    print("Browser login, device flow, throttling, cancellation, account checks, selective join and logout passed")
+  }
+
+  static func checkAccountSignOut(_ root: URL) throws {
+    let alice = GitHubMember(id: 31, login: "alice"), bob = GitHubMember(id: 32, login: "bob")
+    let passwords = RepositoryKeys(), tokens = RepositoryKeys()
+    let browsers = RepositoryKeys(), invitations = RepositoryKeys()
+    let folder = root.appendingPathComponent("sign-out")
+    func client(_ secrets: any SyncSecrets = tokens) -> Store {
+      let members = MemberService(browserSecrets: browsers, secrets: secrets, invitationSecrets: invitations) { _ in
+        fatalError("Sign out must not call GitHub")
+      }
+      let sync = SyncService(secrets: passwords) { _, _ in fatalError("Sign out must not open Git") }
+      return Store(root: folder, syncService: sync, memberService: members)
+    }
+    let seed = client()
+    let personal = seed.workspace!.space.id
+    precondition(seed.accountSignOut == nil)
+    func story(_ name: String) -> String {
+      precondition(seed.change("project", ["name": name]))
+      return seed.workspace!.space.id
+    }
+    let a = story("Alice"), b = story("Bob"), c = story("Browser"), unknown = story("Legacy")
+    precondition(seed.change("newLine", ["space": a, "name": "Second line"]))
+    precondition(seed.change("branch", ["name": "Private to Alice"]))
+    let selection = seed.workspace!.selection
+    let first = "git@github.com:Host/Team.git", second = "https://github.com/Host/Bob.git"
+    let third = "https://github.com/Host/Browser.git", old = "git@github.com:alice/Legacy.git"
+    for info in [
+      SyncInfo(address: first, storyIDs: [a], leftStoryIDs: [personal], localIDs: [b: a]),
+      SyncInfo(address: second, storyIDs: [b]), SyncInfo(address: third, storyIDs: [c]),
+      SyncInfo(address: old, storyIDs: [unknown]),
+    ] {
+      precondition(seed.change("putConnection", ["sync": info.dictionary]))
+      passwords.write("pass", for: info.address!)
+    }
+    seed.profile.browserAccount = alice
+    seed.profile.browserRepositories = ["host/browser", "host/bob"]
+    seed.profile.invitationAccount = alice
+    seed.profile.joinedRepositories = ["31": ["Host/Pending"], "32": ["Host/Other"]]
+    seed.profile.directory = MemberDirectory(path: "Host/Team", viewer: alice, members: [alice], fetched: Date())
+    seed.profile.otherDirectories = [MemberDirectory(path: "Host/Bob", viewer: bob, members: [bob], fetched: Date())]
+    try seed.profile.save(to: folder)
+    browsers.write("browser", for: "31")
+    invitations.write("invite", for: "31")
+    invitations.write("other", for: "32")
+    tokens.write("member", for: "Host/Team")
+    tokens.write("other", for: "Host/Bob")
+    let before = try Data(contentsOf: seed.file)
+    struct RejectRemoval: SyncSecrets {
+      func read(_ address: String) -> String? { "protected" }
+      func write(_ password: String, for address: String) {}
+      func remove(_ address: String) throws { throw Issue("mock failure") }
+    }
+    let failed = client(RejectRemoval())
+    do {
+      try failed.signOutAccount(failed.accountSignOut!)
+      fatalError("Keychain failure ignored")
+    } catch { precondition(error.localizedDescription == "mock failure") }
+    let store = client()
+    precondition(store.inbox.viewer == alice && store.connections.count == 4)
+    precondition(browsers.read("31") == "browser" && invitations.read("31") == "invite" && passwords.read(first) == "pass")
+    store.requestSignOut()
+    let stale = store.pendingSignOut!
+    store.pendingSignOut = nil
+    precondition(store.connections.count == 4 && browsers.read("31") == "browser")
+    store.profile.browserAccount = bob
+    precondition((try? store.signOutAccount(stale)) == nil)
+    store.profile.browserAccount = alice
+    precondition((try? store.signOutAccount(stale)) == nil)
+    let unchanged = try Data(contentsOf: store.file)
+    precondition(before == unchanged)
+    store.select(personal)
+    store.draft = "local draft"
+    store.tags = [TaskTag(name: "Local", color: "blue")]
+    store.select(b)
+    store.draft = "other draft"
+    store.draftAssignees = [bob]
+    store.select(c)
+    store.draft = "browser draft"
+    store.select(selection.repoId, selection.branchId)
+    precondition(store.change("new", ["name": "unsynced", "day": "2027-01-01"], undo: "Undo"))
+    store.draft = "active draft"
+    let expected = try OrderedJSON(store.query("repos")).rows.filter { ![a, c].contains($0.storyID) }
+    let target = store.accountSignOut!
+    precondition(target.account == alice && target.addresses == [first, third] && target.storyIDs == [a, c])
+    precondition(target.storyNames == ["Alice", "Browser"])
+    store.busy = true
+    precondition((try? store.signOutAccount(target)) == nil)
+    store.busy = false
+    try store.signOutAccount(target)
+    store.undo()
+    let kept = try OrderedJSON(store.query("repos")).rows
+    precondition(kept == expected && store.notice == nil && store.workspace!.space.id == personal)
+    precondition(store.draft == "local draft" && store.tags.first?.name == "Local")
+    precondition(store.inbox.viewer == bob && store.profile.browserAccount == nil && store.profile.invitationAccount == nil)
+    precondition(store.profile.joinedRepositories == ["32": ["Host/Other"]])
+    precondition(store.connections.compactMap(\.address) == [second, old])
+    precondition(passwords.read(first) == nil && passwords.read(third) == nil)
+    precondition(passwords.read(second) == "pass" && passwords.read(old) == "pass")
+    precondition(browsers.read("31") == nil && invitations.read("31") == nil && tokens.read("Host/Team") == nil)
+    precondition(invitations.read("32") == "other" && tokens.read("Host/Bob") == "other")
+    store.draft = ""
+    store.tags = []
+    store.select(b)
+    precondition(store.draft == "other draft" && store.draftAssignees == [bob])
+    store.draft = ""
+    store.draftAssignees = []
+    precondition(!store.hasAnyTaskDraft)
+    let restarted = client()
+    let saved = try OrderedJSON(restarted.query("repos")).rows
+    precondition(saved == expected && restarted.accountSignOut?.addresses == [second])
+    try restarted.signOutAccount(restarted.accountSignOut!)
+    precondition(restarted.connections.compactMap(\.address) == [old] && restarted.inbox.viewer == nil)
+    precondition(restarted.workspace!.stories.map(\.id) == [personal, unknown])
+    restarted.profile.invitationAccount = alice
+    invitations.write("invite", for: "31")
+    restarted.draft = "keep"
+    let local = try Data(contentsOf: restarted.file)
+    try restarted.signOutAccount(restarted.accountSignOut!)
+    let after = try Data(contentsOf: restarted.file)
+    precondition(local == after && restarted.draft == "keep" && invitations.read("31") == nil)
+    print("Account sign-out, stale confirmation, rollback, aliases, private and cross-account drafts passed")
+  }
+}

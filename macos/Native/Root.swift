@@ -50,6 +50,8 @@ struct Root: View {
             case .collaboration: CollaborationPanel()
             case .collaborators: CollaboratorsPanel()
             case .receivedInvitations: ReceivedInvitationsPanel()
+            case .githubLogin:
+              GitHubLoginPanel(cancel: { store.panel = nil }, completed: { store.panel = .receivedInvitations })
             case .appUpdate:
               AppUpdatePanel { update in
                 pendingUpdate = update
@@ -79,11 +81,23 @@ struct Root: View {
     } message: {
       Text(L("断开后会移除本机的同步口令、GitHub 协作令牌和参与者列表。任务、变更记录和仓库里的加密快照都会保留。"))
     }
+    .confirmationDialog(L("退出账号 %1$@？", store.pendingSignOut?.account.label ?? ""),
+      isPresented: Binding(get: { store.pendingSignOut != nil }, set: { if !$0 { store.pendingSignOut = nil } }),
+      titleVisibility: .visible, presenting: store.pendingSignOut
+    ) { target in
+      Button(L("退出账号"), role: .destructive) {
+        do { try store.signOutAccount(target) } catch { store.error = error.localizedDescription }
+      }
+      Button(L("取消"), role: .cancel) {}
+    } message: { target in
+      Text(verbatim: signOutMessage(target))
+    }
     .task(id: store.inbox.generation) { await store.inbox.monitor() }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { Task { await store.inbox.refresh() } }
     }
     .background(WindowStyle())
+    .overlay(alignment: .topTrailing) { ToastOverlay(message: store.toast) }
     .font(DaypickStyle.body)
     .fontDesign(.rounded)
     .tint(scheme == .dark ? Color(red: 0.93, green: 0.75, blue: 0.39) : Color.orange)
@@ -98,6 +112,21 @@ struct Root: View {
       Text(store.error ?? "")
     }
   }
+
+  private func signOutMessage(_ target: AccountSignOut) -> String {
+    var message = L("将清除这个账号在本机的登录凭据。")
+    if !target.addresses.isEmpty {
+      message += "\n" + L("将从本机移除 %1$@ 个共享故事和 %2$@ 个仓库连接。",
+        target.storyNames.count, target.addresses.count)
+      if !target.storyNames.isEmpty {
+        message += "\n" + target.storyNames.prefix(3).joined(separator: " · ")
+        if target.storyNames.count > 3 { message += "…" }
+        message += "\n" + L("这些故事的草稿和未同步修改将丢失，无法撤销。")
+      }
+    }
+    return message + "\n\n" + L("私人故事、其他账号及其草稿都会保留。GitHub 远端内容不变。是否继续？")
+  }
+
   // Terminating from the install button while its sheet is attached is vetoed by AppKit.
   private func finishUpdate() {
     guard let update = pendingUpdate else { return }
@@ -115,7 +144,8 @@ struct Root: View {
 
   private var repositoryLabel: String {
     let viewer = store.inbox.viewer.map { $0.label + " · " } ?? ""
-    let repository = store.sync.repository.map { L("GitHub 仓库 %1$@", $0.path) } ?? L("连接 GitHub 仓库")
+    let repository = store.sync.repository.map { L("GitHub 仓库 %1$@", $0.path) }
+      ?? (store.inbox.viewer == nil ? L("登录 GitHub") : L("收到的邀请"))
     let filtered = store.filter >= 0 && (store.page == .board || store.page == .heat)
     return viewer + repository + L("与更多操作") + (store.sync.repository == nil ? "" : L("，") + store.syncTitle)
       + (store.inbox.items.isEmpty ? "" : L("，") + store.inbox.title)
@@ -219,16 +249,18 @@ struct Root: View {
           L($0.rawValue)
         }
       }
-      if store.sync.repository != nil {
+      if store.currentStoryTarget != nil || store.updatingStory != nil {
         FlatToolbarItem(placement: .primaryAction) {
-          Button { store.panel = .sync(.update) } label: {
-            Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 15, weight: .medium))
-              .modifier(ToolbarTarget())
+          Button {
+            guard let target = store.currentStoryTarget else { return }
+            Task { await store.updateStory(target) }
+          } label: {
+            UpdateIcon(active: store.updatingStory != nil).modifier(ToolbarTarget())
           }
           .buttonStyle(.plain)
-          .accessibilityLabel(L("更新"))
-          .help(L("更新"))
-          .disabled(store.busy || store.connections.allSatisfy(\.paused))
+          .accessibilityLabel(store.updatingStory == nil ? L("更新当前故事") : L("更新中"))
+          .help(store.updatingStory == nil ? L("更新当前故事") : L("更新中"))
+          .allowsHitTesting(!store.busy)
         }
       }
       if store.page.supportsInspector {
@@ -245,6 +277,12 @@ struct Root: View {
       }
       FlatToolbarItem(placement: .primaryAction) {
         Menu {
+          if let account = store.inbox.viewer {
+            Text(verbatim: account.label)
+          }
+          if store.profile.browserAccount == nil {
+            Button(L("登录 GitHub"), systemImage: "person.crop.circle") { store.panel = .githubLogin }
+          }
           InvitationMenu()
           if !w.sharingCurrentStory && !store.connections.isEmpty {
             Button(L("关联仓库…"), systemImage: "link") {
@@ -278,6 +316,11 @@ struct Root: View {
           }
           Button(L("协作者管理…"), systemImage: "person.2") { store.panel = .collaborators }
           Button(L("协作与署名…"), systemImage: "person.text.rectangle") { store.panel = .collaboration }
+          if store.inbox.viewer != nil {
+            Button(L("退出账号"), systemImage: "rectangle.portrait.and.arrow.right") {
+              store.requestSignOut()
+            }.disabled(!store.canSignOut)
+          }
           Button(L("本地备份…"), systemImage: "externaldrive") { store.panel = .backup }
           if Bundle.main.bundleIdentifier == "app.daypick.desktop" {
             Button(store.appUpdateTitle, systemImage: "arrow.down.app") { store.panel = .appUpdate }
@@ -391,6 +434,53 @@ private struct FlatToolbarItem<Content: View>: ToolbarContent {
     } else {
       ToolbarItem(placement: placement) { content() }
     }
+  }
+}
+
+private struct UpdateIcon: View {
+  let active: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    let icon = Image(systemName: "arrow.triangle.2.circlepath")
+      .font(.system(size: 15, weight: .medium))
+    if active && !reduceMotion {
+      TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+        icon.foregroundStyle(.yellow)
+          .rotationEffect(.degrees(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360))
+      }
+    } else {
+      icon.foregroundStyle(active ? Color.yellow : Color.primary)
+    }
+  }
+}
+
+struct ToastOverlay: View {
+  let message: AppToast?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    ZStack(alignment: .topTrailing) {
+      if let message {
+        HStack(spacing: 8) {
+          switch message.kind {
+          case .progress: ProgressView().controlSize(.small)
+          case .success: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+          case .warning: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+          }
+          Text(message.text).font(DaypickStyle.heading).lineLimit(3).truncationMode(.middle)
+        }
+        .padding(.vertical, 10).padding(.horizontal, 14)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
+        .accessibilityElement(children: .combine)
+        .id(message.id)
+        .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+      }
+    }
+    .frame(maxWidth: 300, alignment: .trailing).padding(16)
+    .allowsHitTesting(false)
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: message?.id)
   }
 }
 

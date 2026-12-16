@@ -15,6 +15,23 @@ struct CollaborationProfile: Codable {
   var directory: MemberDirectory?
   var otherDirectories: [MemberDirectory]?
   var joinedRepositories: [String: [String]]?
+  // Local invitation provenance survives connecting via system Git. Never use
+  // it to grant authorship, repository permissions or story ownership.
+  var invitationConnections: [String: Int64]?
+  // Browser identity is independent of each repository's verified roster.
+  var browserAccount: GitHubMember?
+  var browserClientID: String?
+  var browserRepositories: [String]?
+
+  var loginClientID: String {
+    GitHubOAuth.bundledID.isEmpty ? browserClientID ?? "" : GitHubOAuth.bundledID
+  }
+
+  func usesBrowser(for address: String) -> Bool {
+    guard browserAccount != nil, let repo = try? GitHubRepository(address),
+      address == repo.https else { return false }
+    return browserRepositories?.contains(repo.path.lowercased()) == true
+  }
 
   var directories: [MemberDirectory] { [directory].compactMap { $0 } + (otherDirectories ?? []) }
 
@@ -23,7 +40,18 @@ struct CollaborationProfile: Codable {
     return directories.first { $0.path.lowercased() == path }
   }
 
+  func accountID(for info: SyncInfo) -> Int64? {
+    guard let path = info.repository?.path.lowercased() else { return nil }
+    if let viewer = members(for: info)?.viewer { return viewer.id }
+    if let id = invitationConnections?[path] { return id }
+    if let address = info.address, usesBrowser(for: address) { return browserAccount?.id }
+    // A legacy SSH/HTTPS connection alone does not identify a GitHub user.
+    return nil
+  }
+
   mutating func align(with workspace: Workspace) {
+    let paths = Set(workspace.connections.compactMap { $0.repository?.path.lowercased() })
+    invitationConnections = invitationConnections?.filter { paths.contains($0.key) }
     let kept = workspace.connections.compactMap { members(for: $0) }
     let path = workspace.currentConnection?.repository?.path.lowercased()
     directory = kept.first { $0.path.lowercased() == path }
@@ -48,6 +76,10 @@ struct CollaborationProfile: Codable {
     profile.otherDirectories = valid
     if let workspace { profile.align(with: workspace) }
     if profile.invitationAccount?.valid != true { profile.invitationAccount = nil }
+    if profile.browserAccount?.valid != true {
+      profile.browserAccount = nil
+      profile.browserRepositories = nil
+    }
     return profile
   }
 }
@@ -152,6 +184,8 @@ enum CollaborationTokenKind: CaseIterable {
 }
 
 struct MemberService: Sendable {
+  var browserSecrets: any SyncSecrets = SyncKeychain(
+    service: (Bundle.main.bundleIdentifier ?? "app.daypick.desktop") + ".github-oauth", scope: .account)
   var secrets: any SyncSecrets = SyncKeychain(
     service: (Bundle.main.bundleIdentifier ?? "app.daypick.desktop") + ".github-members")
   var invitationSecrets: any SyncSecrets = SyncKeychain(
@@ -163,7 +197,7 @@ struct MemberService: Sendable {
   func request(
     _ path: String, token: String, method: String = "GET", accepting: [Int] = [200]
   ) async throws -> (data: Data, status: Int, more: Bool) {
-    guard token.hasPrefix("github_pat_") || token.hasPrefix("ghp_"),
+    guard token.hasPrefix("github_pat_") || token.hasPrefix("ghp_") || token.hasPrefix("gho_"),
       !token.contains(where: \.isWhitespace)
     else { throw Issue(L("请输入 GitHub 个人访问令牌。工作区加密口令不能用于此处。")) }
     try Task.checkCancellation()

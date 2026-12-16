@@ -124,19 +124,22 @@ struct SyncService: Sendable {
   }
 
   func commonBase(root: URL, info: SyncInfo, password typed: String) throws -> String {
-    guard let address = info.address, let head = info.head, let hash = info.hash else {
+    guard let address = info.address, let head = info.head else {
       throw Issue(L("没有共同的同步版本，请先导出本机备份。两份数据均已保留。"))
     }
     let git = try open(root, address)
     let pass = try password(address, typed: typed)
     let base: String
     do {
+      if let bases = info.storyBases {
+        return try OrderedJSON.array(appliedRows(bases, ids: info.remoteStoryIDs, git: git, password: pass)).json
+      }
       let catalog = try RepositoryCatalog(git: git, head: head, password: pass)
       let selected = info.selectedOnly == true ? Set((info.storyIDs ?? []).map(info.remoteID)) : nil
       base = try catalog.content(selected, git: git, password: pass).json
     }
     catch is Vault.AuthenticationFailure where typed.isEmpty { throw NeedsPassword() }
-    guard Vault.hash(base) == hash else {
+    guard Vault.hash(base) == info.hash else {
       throw Issue(L("无法确认上次同步的内容，已停止合并。"))
     }
     return base
@@ -175,7 +178,7 @@ struct SyncService: Sendable {
     }
   }
 
-  // Only a manual submission can write. A reviewed conflict must still match its preview.
+  // The legacy submission path must still match its reviewed preview.
   func submit(root: URL, address: String, content: String, base: String?,
     canManageStories: Bool = false, adding story: String? = nil) throws -> Submission {
     let pass = try password(address)

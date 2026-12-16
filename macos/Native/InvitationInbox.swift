@@ -37,6 +37,7 @@ extension MemberService {
   private struct Source: Equatable {
     let viewer: GitHubMember
     let repository: String?
+    var browser = false
   }
 
   private let service: MemberService
@@ -59,7 +60,9 @@ extension MemberService {
   func configure(_ profile: CollaborationProfile) {
     let next: Source?
     let directory = profile.directory ?? profile.otherDirectories?.first
-    if let account = profile.invitationAccount,
+    if let account = profile.browserAccount {
+      next = Source(viewer: account, repository: nil, browser: true)
+    } else if let account = profile.invitationAccount,
       directory == nil || directory?.viewer.id == account.id {
       next = Source(viewer: account, repository: nil)
     } else {
@@ -85,7 +88,8 @@ extension MemberService {
   }
 
   private func credential(_ source: Source) async throws -> String {
-    let secrets = source.repository == nil ? service.invitationSecrets : service.secrets
+    let secrets = source.browser ? service.browserSecrets :
+      (source.repository == nil ? service.invitationSecrets : service.secrets)
     let key = source.repository ?? String(source.viewer.id)
     let saved: String?
     do { saved = try await Task.detached { try secrets.read(key) }.value }
@@ -147,6 +151,61 @@ extension MemberService {
 }
 
 extension Store {
+  func authorizeGitHub(_ oauth: GitHubOAuth, repository path: String? = nil,
+    showCode: @MainActor (String) -> Void) async throws {
+    let current = profile.browserAccount
+    let generation = inbox.generation
+    if let path {
+      let repo = try GitHubRepository(path)
+      guard oauth.access == .repository, current != nil, oauth.clientID == profile.loginClientID, path == repo.path,
+        awaitingConnection.contains(path) || connection(repo.https) != nil
+      else { throw Issue(L("邀请已变更或失效，请检查最新列表。")) }
+    } else if oauth.access != .invitations || current != nil {
+      throw Issue(L("GitHub 账号已变更，请重新验证。"))
+    }
+    let token = try await oauth.authorize(showCode: showCode)
+    let account = try await memberService.viewer(token: token)
+    if let current, current.id != account.id { throw Issue(L("请使用 %1$@ 的 GitHub 账号授权。", current.label)) }
+    _ = try await memberService.received(by: account, token: token)
+    try Task.checkCancellation()
+    guard generation == inbox.generation, profile.browserAccount == current else {
+      throw Issue(L("GitHub 账号已变更，请重新验证。"))
+    }
+    var next = profile
+    next.browserAccount = account
+    next.browserClientID = oauth.clientID
+    if let path {
+      let repo = try GitHubRepository(path)
+      guard awaitingConnection.contains(path) || connection(repo.https) != nil else {
+        throw Issue(L("邀请已变更或失效，请检查最新列表。"))
+      }
+      next.browserRepositories = Set((next.browserRepositories ?? []) + [path.lowercased()]).sorted()
+    }
+    let key = String(account.id), secrets = memberService.browserSecrets
+    let previous = try secrets.read(key)
+    try secrets.write(token, for: key)
+    do { try next.save(to: root) }
+    catch {
+      if let previous { try secrets.write(previous, for: key) } else { try secrets.remove(key) }
+      throw error
+    }
+    profile = next
+  }
+
+  func signOutGitHub() throws {
+    guard let account = profile.browserAccount else { return }
+    var next = profile
+    next.browserAccount = nil
+    next.browserRepositories = nil
+    try next.save(to: root)
+    do { try memberService.browserSecrets.remove(String(account.id)) }
+    catch {
+      try profile.save(to: root)
+      throw Issue(L("无法移除本机钥匙串中的 GitHub 令牌。"))
+    }
+    profile = next
+  }
+
   var awaitingConnection: [String] {
     guard let id = inbox.viewer?.id else { return [] }
     let known = Set(connections.compactMap { $0.repository?.path.lowercased() })
@@ -175,6 +234,24 @@ extension Store {
     if case .receivedInvitations = panel, !Task.isCancelled {
       panel = .sync(.join(existing ?? invite.path))
     }
+  }
+
+  func probeInvitation(_ path: String) async throws -> (address: String, exists: Bool) {
+    guard let account = inbox.viewer, awaitingConnection.contains(path) else {
+      throw Issue(L("邀请已变更或失效，请检查最新列表。"))
+    }
+    let https = try GitHubRepository(path).https
+    let browser = profile.usesBrowser(for: https)
+    let root = root, service = syncService
+    let result = try await Task.detached {
+      if browser { return (https, try service.open(root, https).hasSnapshot()) }
+      let found = try GitStore.probe(input: path) { try service.open(root, $0) }
+      return (found.address, found.exists)
+    }.value
+    guard inbox.viewer == account, awaitingConnection.contains(path) else {
+      throw Issue(L("邀请已变更或失效，请检查最新列表。"))
+    }
+    return result
   }
 
   func loadInvitation(_ path: String, password: String) async throws {

@@ -45,8 +45,9 @@ struct CollaboratorsPanel: View {
           Button(L("验证 GitHub 身份…")) { store.panel = .collaboration }
         }
       } else {
-        Text(L("连接 GitHub 仓库后，即可管理仓库协作者。")).foregroundStyle(.secondary)
-        Button(L("连接 GitHub 仓库…")) { store.panel = .sync() }
+        Text(L("加入别人的故事可先登录 GitHub 查看邀请。管理协作者时再连接仓库。"))
+          .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        GitHubJoinButton()
       }
     }
   }

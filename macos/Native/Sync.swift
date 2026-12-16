@@ -18,13 +18,13 @@ struct SyncPanel: View {
   @State private var catalog: RepositoryCatalog?
   @State private var adding = Set<String>()
   @State private var joining = Set<String>()
-  @State private var reports = [RepositoryReport]()
   @State private var destination = ""
   @Environment(\.scenePhase) private var scenePhase
   @State private var gitAvailable: Bool?
   @State private var checkID = 0
   @State private var requestingInstall = false
   @State private var started = false
+  @State private var authorizing: String?
 
   let local: Bool
   let action: SyncAction?
@@ -36,7 +36,10 @@ struct SyncPanel: View {
 
   private var invitation: String? { if case .join(let path) = action { return path }; return nil }
   private var linking: String? { if case .link(let id) = action { return id }; return nil }
-  private var connection: SyncInfo { candidate ?? SyncInfo() }
+  private var connection: SyncInfo {
+    if case .retry(let target, _) = action, let info = store.connection(target.address) { return info }
+    return candidate ?? SyncInfo()
+  }
   private var creating: Bool { candidate != nil && connection.head == nil && connection.needsPull != true }
   private var personalStories: [Story] {
     store.workspace?.stories.filter { store.workspace?.connection(for: $0.id) == nil } ?? []
@@ -44,16 +47,27 @@ struct SyncPanel: View {
   private var showConnections: Bool {
     guard !store.connections.isEmpty else { return false }
     switch action {
-    case nil, .update, .manage: return true
+    case nil, .manage: return true
     default: return false
     }
   }
 
   var body: some View {
+    if let path = authorizing {
+      GitHubLoginPanel(repository: path, cancel: { authorizing = nil }) {
+        authorizing = nil
+        notice = L("已授权仓库同步。")
+      }
+    } else {
+      content
+    }
+  }
+
+  private var content: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack {
         Text(local ? L("本地备份") : catalog != nil ? L("选择故事") :
-          showConnections && candidate == nil ? L("更新") : L("关联仓库")).font(DaypickStyle.panelTitle)
+          showConnections && candidate == nil ? L("选择故事") : panelTitle).font(DaypickStyle.panelTitle)
         Spacer()
         Button { store.panel = nil } label: { Image(systemName: "xmark.circle.fill") }
           .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel(L("关闭"))
@@ -79,8 +93,24 @@ struct SyncPanel: View {
         ProgressView(L("正在检查系统 Git…")).controlSize(.small)
       } else if gitAvailable == false {
         gitSetup
+      } else if case .retry(let target, let conversion) = action {
+        if let repo = store.connection(target.address)?.repository { repositoryDetails(repo) }
+        if conversion {
+          Text(LegacyConversion().localizedDescription).fixedSize(horizontal: false, vertical: true)
+        } else {
+          Text(L("请重新输入工作区加密口令。"))
+        }
+        SecureField(L("工作区加密口令，至少 12 个字符"), text: $password)
+        Button(conversion ? L("转换并更新") : L("解锁")) {
+          let pass = password
+          store.panel = nil
+          Task { await store.updateStory(target, password: pass, allowConversion: conversion) }
+        }
+        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+        .disabled((!conversion || !password.isEmpty) && password.clean.utf16.count < 12)
       } else if let repo = connection.repository {
         repositoryDetails(repo)
+        if catalog == nil && connection.address == repo.https { browserAccess(repo) }
         if let catalog {
           storyPicker(catalog)
         } else {
@@ -97,6 +127,7 @@ struct SyncPanel: View {
         updateList
       } else if let path = invitation {
         Label(path, systemImage: "lock.fill").font(DaypickStyle.heading)
+        if let repo = try? GitHubRepository(path) { browserAccess(repo) }
         passwordFields
         HStack {
           Spacer()
@@ -127,9 +158,28 @@ struct SyncPanel: View {
       guard available, !started else { return }
       started = true
       notice = ""
-      if case .update = action { update() }
       if case .manage(let address) = action, let info = store.connection(address) {
         run { try await choose(info) }
+      }
+    }
+  }
+
+  private var panelTitle: String {
+    if case .retry = action { return L("更新当前故事") }
+    if invitation != nil { return L("加入故事") }
+    return L("关联仓库")
+  }
+
+  @ViewBuilder private func browserAccess(_ repo: GitHubRepository) -> some View {
+    if store.profile.browserAccount != nil {
+      if store.profile.usesBrowser(for: repo.https) {
+        Button(L("重新授权仓库同步…")) { authorizing = repo.path }.buttonStyle(.link)
+      } else {
+        VStack(alignment: .leading, spacing: 6) {
+          Text(L("已有 Git 凭据可直接继续。首次使用这台 Mac，可通过浏览器授权同步。"))
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          Button(L("授权仓库同步…")) { authorizing = repo.path }.buttonStyle(.link)
+        }
       }
     }
   }
@@ -139,7 +189,6 @@ struct SyncPanel: View {
       FadingScrollView {
         VStack(alignment: .leading, spacing: 12) {
           ForEach(store.connections, id: \.address) { info in
-            let report = reports.first { $0.info.address == info.address }
             let names = store.workspace?.stories(in: info).map(\.name).joined(separator: L("、")) ?? ""
             VStack(alignment: .leading, spacing: 6) {
               HStack {
@@ -149,13 +198,7 @@ struct SyncPanel: View {
                 Button(L("选择故事")) { run { try await choose(info) } }.buttonStyle(.link)
               }
               if !names.isEmpty { Text(names).foregroundStyle(.secondary).lineLimit(2).help(names) }
-              if let report {
-                Text(report.message).foregroundStyle(report.failed ? Color.orange : Color.secondary)
-                  .fixedSize(horizontal: false, vertical: true)
-                if report.needsPassword {
-                  Button(L("解锁")) { candidate = info; password = "" }.buttonStyle(.link)
-                }
-              } else if info.paused {
+              if info.paused {
                 Text(L("已退出全部共享故事")).foregroundStyle(.secondary)
               } else if info.hasUpdate || store.hasChanges(in: info) {
                 Text(info.hasUpdate ? L("仓库有更新") : L("本机有待更新的修改")).foregroundStyle(.secondary)
@@ -166,23 +209,7 @@ struct SyncPanel: View {
           }
         }
       }.frame(height: min(280, CGFloat(store.connections.count) * 108))
-      Text(L("只更新已关联的故事。不同字段的修改会合并，同一字段保留较新的修改。"))
-        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-      HStack {
-        Spacer()
-        if !reports.isEmpty && reports.allSatisfy({ !$0.failed }) {
-          Button(L("完成")) { store.panel = nil }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
-        } else {
-          Button(reports.contains(where: \.needsConversion) ? L("转换并更新") : L("更新")) { update() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
-            .disabled(store.connections.allSatisfy(\.paused))
-        }
-      }
     }
-  }
-
-  private func update() {
-    let converting = Set(reports.filter(\.needsConversion).map(\.id))
-    run { reports = await store.synchronizeAll(.update, converting: converting) }
   }
 
   private var connectionForm: some View {
@@ -239,12 +266,14 @@ struct SyncPanel: View {
           if localRows.isEmpty && available.isEmpty { Text(L("已是最新")) }
         }.toggleStyle(.checkbox).frame(maxWidth: .infinity, alignment: .leading)
       }.frame(height: min(235, CGFloat(localRows.count + available.count) * 26 + 56))
-      Text(L("勾选的本机故事将对仓库协作者可见。未选的仓库故事不会加入本机。"))
+      Text(invitation == nil ? L("勾选的本机故事将对仓库协作者可见。未选的仓库故事不会加入本机。") :
+        L("仅加入勾选的故事。本机故事不会上传。"))
         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack {
         Button(L("返回")) { reset() }
         Spacer()
-        Button(repo.isLegacy && (!adding.isEmpty || store.hasChanges(in: connection)) ? L("转换并更新") : L("更新")) {
+        Button(invitation != nil ? L("加入故事") :
+          repo.isLegacy && (!adding.isEmpty || store.hasChanges(in: connection)) ? L("转换并更新") : L("更新")) {
           applyChoices(repo)
         }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
           .disabled(adding.isEmpty && joining.isEmpty && active.isEmpty)
@@ -266,7 +295,6 @@ struct SyncPanel: View {
     password = ""
     repeatPass = ""
     notice = ""
-    reports = []
   }
 
   private func connect(_ input: String) {
@@ -275,9 +303,15 @@ struct SyncPanel: View {
       let path = try GitHubRepository(input).path.lowercased()
       guard !store.connections.contains(where: { $0.repository?.path.lowercased() == path })
       else { throw Issue(L("此仓库已连接。")) }
-      let result = try await Task.detached {
-        try GitStore.probe(input: input) { try service.open(root, $0) }
-      }.value
+      let result: (address: String, exists: Bool)
+      if invitation != nil {
+        result = try await store.probeInvitation(input)
+      } else {
+        result = try await Task.detached {
+          let found = try GitStore.probe(input: input) { try service.open(root, $0) }
+          return (found.address, found.exists)
+        }.value
+      }
       if !result.exists {
         if invitation != nil { throw Issue(L("仓库里没有可载入的数据。")) }
         if personalStories.isEmpty { throw Issue(L("请先新建本机故事，再连接空仓库。")) }

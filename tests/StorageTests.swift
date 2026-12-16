@@ -6,8 +6,28 @@ enum StorageTests {
     try CommandReplayTests.run(root)
     try merges(root)
     try validate()
+    try tagMetadata()
     try rankAndDates()
     try backup(root)
+  }
+
+  static func tagMetadata() throws {
+    let storage = WorkspaceStorage()
+    var data = try OrderedJSON(storage.run("", "load"))
+    var lines = data["repos"].rows, branches = lines[0]["branches"].rows, tasks = branches[0]["tasks"].rows
+    tasks[0]["tags"] = try OrderedJSON(#"[{"name":"Alpha","color":"red","extra":{"v":5}}]"#)
+    branches[0]["tasks"] = .array(tasks)
+    lines[0]["branches"] = .array(branches)
+    data["repos"] = .array(lines)
+    let state = try JSONDecoder().decode(Workspace.self, from: Data(data.json.utf8))
+    let target = state.tagTarget(TaskTag(name: "Alpha", color: "red"))
+    var command = LocalCommands(state, author: ChangeAuthor(github: nil, localName: "Local"))
+    try command.manageTag(TagChange(target: target, replacement: TaskTag(name: "Beta", color: "green")))
+    let result = try OrderedJSON(storage.commit(data.json, previous: state, commands: command))
+    let updated = result["repos"].rows[0]
+    let tag = updated["branches"].rows[0]["tasks"].rows[0]["tags"].rows[0]
+    precondition(tag["name"].text == "Beta" && tag["extra"]["v"].integer == 5)
+    precondition(updated["events"].rows.last!["task"]["tags"].rows[0] == tag)
   }
 
   static func merges(_ root: URL) throws {
@@ -49,6 +69,11 @@ enum StorageTests {
     func reject(_ line: Value) {
       precondition((try? WorkspaceValidation.validate(.array([line]))) == nil)
     }
+    var invalidPreset = repo
+    invalidPreset["tagPresets"] = ["work": ["tagChangedAt": .number("0")]]
+    reject(invalidPreset)
+    invalidPreset["tagPresets"] = try Value(#"{"work":{"tagChangedAt":1,"tag":{"name":"A","color":"bad"}}}"#)
+    reject(invalidPreset)
     for invalid in ["{}", "[]", "[1]", #"[{"id":"a"}]"#] {
       precondition((try? WorkspaceValidation.validate(Value(invalid))) == nil)
     }
