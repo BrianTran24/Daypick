@@ -250,16 +250,26 @@ struct Root: View {
         }
       }
       if store.currentStoryTarget != nil || store.updatingStory != nil {
+        let updating = store.updatingStory != nil
+        let hasUpdate = store.currentStoryHasUpdate
+        let label = updating ? L("更新中") : (hasUpdate ? L("当前故事有更新") : L("更新当前故事"))
         FlatToolbarItem(placement: .primaryAction) {
           Button {
             guard let target = store.currentStoryTarget else { return }
             Task { await store.updateStory(target) }
           } label: {
-            UpdateIcon(active: store.updatingStory != nil).modifier(ToolbarTarget())
+            UpdateIcon(active: updating).modifier(ToolbarTarget())
+              .overlay(alignment: .topTrailing) {
+                if hasUpdate {
+                  Circle().fill(.red).frame(width: 8, height: 8)
+                    .overlay { Circle().stroke(.background, lineWidth: 1.5) }
+                    .padding(1).allowsHitTesting(false).accessibilityHidden(true)
+                }
+              }
           }
           .buttonStyle(.plain)
-          .accessibilityLabel(store.updatingStory == nil ? L("更新当前故事") : L("更新中"))
-          .help(store.updatingStory == nil ? L("更新当前故事") : L("更新中"))
+          .accessibilityLabel(label)
+          .help(label)
           .allowsHitTesting(!store.busy)
         }
       }

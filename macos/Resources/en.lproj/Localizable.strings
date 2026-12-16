@@ -748,6 +748,7 @@
 "请先更新旧连接，确认故事所属的仓库。" = "Update existing connections first to verify which repository each story belongs to.";
 "接受后，输入邀请人提供的加密口令并按回车，选择要加入的故事。" = "After accepting, enter the passphrase from the person who invited you and press Return to choose stories to join.";
 "更新当前故事" = "Update current story";
+"当前故事有更新" = "Update available for this story";
 "更新中" = "Updating";
 "更新中 · %1$@" = "Updating · %1$@";
 "更新失败 · %1$@" = "Update failed · %1$@";

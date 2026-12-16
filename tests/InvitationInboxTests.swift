@@ -138,9 +138,14 @@ extension RepositorySyncTests {
     var sync = store.sync
     sync.incomingHead = String(repeating: "1", count: 40)
     precondition(store.change("sync", ["sync": sync.dictionary]))
-    precondition(store.hasSyncUpdate && store.hasAvatarNotification)
+    precondition(store.hasSyncUpdate && store.currentStoryHasUpdate && store.hasAvatarNotification)
+    var checked = sync
+    checked.incomingHead = nil
+    precondition(store.change("sync", ["sync": checked.dictionary]))
+    precondition(store.hasAvatarNotification && !store.hasSyncUpdate && !store.currentStoryHasUpdate)
+    precondition(store.change("sync", ["sync": sync.dictionary]))
     await inbox.respond(.decline, to: b)
-    precondition(inbox.items.isEmpty && store.hasAvatarNotification && store.hasSyncUpdate)
+    precondition(inbox.items.isEmpty && !store.hasAvatarNotification && store.hasSyncUpdate && store.currentStoryHasUpdate)
     precondition(store.sync.address == address && inbox.error == nil)
     precondition(inbox.response?.decision == .decline && inbox.response?.path == b.path)
     let sent = await server.writes

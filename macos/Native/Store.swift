@@ -140,7 +140,7 @@ struct AccountSignOut: Equatable {
     set { draftAssignees = newValue.map { [$0] } ?? [] }
   }
   let inbox: InvitationInbox
-  var hasAvatarNotification: Bool { hasSyncUpdate || !inbox.items.isEmpty }
+  var hasAvatarNotification: Bool { !inbox.items.isEmpty }
   @Published var profile = CollaborationProfile() {
     didSet { inbox.configure(profile) }
   }
@@ -262,7 +262,6 @@ struct AccountSignOut: Equatable {
   var syncTitle: String {
     if sync.paused { return L("已退出全部共享故事") }
     if sync.needsScope { return L("待确认共享范围") }
-    if hasSyncUpdate { return hasLocalChanges ? L("本机和仓库都有改动") : L("仓库有更新") }
     if hasLocalChanges { return L("本机有待更新的修改") }
     if checkError != nil { return L("暂时无法检查仓库") }
     return L("已同步")
@@ -464,6 +463,14 @@ struct AccountSignOut: Equatable {
     guard let id = workspace?.space.storyID, let info = workspace?.connection(for: id),
       let address = info.address, info.shares(id), !info.paused else { return nil }
     return StoryTarget(address: address, id: id)
+  }
+
+  var currentStoryHasUpdate: Bool {
+    guard let target = currentStoryTarget, let info = connection(target.address), info.hasUpdate else {
+      return false
+    }
+    // Legacy snapshots can report an incoming repository revision without story IDs.
+    return info.incomingStoryIDs?.contains(info.remoteID(target.id)) ?? !info.checksStories
   }
 
   private func isLinked(_ target: StoryTarget) -> Bool {
