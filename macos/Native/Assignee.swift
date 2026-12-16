@@ -131,10 +131,10 @@ struct MemberPicker: View {
         Text(L("只有共享故事可以指派给仓库协作者。")).foregroundStyle(.secondary)
       } else if directory == nil {
         let connected = store.sync.repository != nil
-        Text(connected ? L("在「协作与署名」验证 GitHub 身份后即可指派任务。") : L("连接 GitHub 仓库后可选择协作者。"))
+        Text(connected ? L("验证当前仓库的协作权限后即可指派任务。") : L("连接 GitHub 仓库后可选择协作者。"))
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         if store.panel == nil {
-          Button(connected ? L("协作与署名…") : L("连接 GitHub 仓库…")) {
+          Button(connected ? L("署名与仓库权限…") : L("连接 GitHub 仓库…")) {
             store.panel = connected ? .collaboration : .sync()
           }.buttonStyle(.link)
         }
@@ -177,7 +177,7 @@ private struct CollaborationTokenGuide: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 9) {
-      Text(L("令牌用于验证本人、读取协作者、指派任务和记录更新人。同步仍使用 Git 凭据。"))
+      Text(L("仓库令牌用于验证此仓库的协作权限。查看成员和指派任务只需名单读取权限。"))
       Text(L("请登录自己的 GitHub 账号。读取名单需仓库写入或更高权限。组织仓库还要求组织成员身份，外部协作者即使用 classic 也无法读取名单。"))
         .foregroundStyle(.secondary)
       Switcher(title: L("GitHub 个人访问令牌"), options: CollaborationTokenKind.allCases,
@@ -210,13 +210,25 @@ struct CollaborationPanel: View {
   @State private var token = ""
   @State private var name = ""
   @State private var message: String?
-  @State private var replacing = false
+  @State private var showToken = false
+  @State private var upgrading: GitHubRepository?
   private var directory: MemberDirectory? { store.profile.directory }
 
   var body: some View {
+    if let repo = upgrading {
+      GitHubLoginPanel(upgradeCollaboration: true, cancel: { upgrading = nil }) {
+        upgrading = nil
+        if store.sync.repository == repo { verify(usingBrowserAuthorization: true) }
+      }
+    } else {
+      settings
+    }
+  }
+
+  private var settings: some View {
     VStack(alignment: .leading, spacing: 14) {
       HStack {
-        Text(L("协作与署名")).font(DaypickStyle.panelTitle)
+        Text(L("署名与仓库权限")).font(DaypickStyle.panelTitle)
         Spacer()
         Button { store.panel = nil } label: { Image(systemName: "xmark.circle.fill") }
           .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel(L("关闭"))
@@ -234,18 +246,27 @@ struct CollaborationPanel: View {
           }
           Text(L("新记录使用此账号署名。上次更新 %1$@", directory.fetched.formatted(.dateTime.locale(Localization.shared.locale).year().month().day().hour().minute())))
             .foregroundStyle(.secondary)
-          HStack {
-            Button(replacing ? L("取消更换") : L("更换账号")) { replacing.toggle(); token = ""; message = nil }
-            Button(L("移除本机令牌")) {
-              do { try store.clearMembers(); message = nil; token = ""; replacing = false }
-              catch { message = error.localizedDescription }
-            }
+          Text(directory.usesBrowserAuthorization == true ? L("凭据来源：GitHub 登录") : L("凭据来源：仓库令牌"))
+            .foregroundStyle(.secondary)
+          Button(L("移除此仓库的协作授权")) {
+            do { try store.clearMembers(); message = nil; token = ""; showToken = false }
+            catch { message = error.localizedDescription }
+          }.buttonStyle(.link)
+        } else {
+          Text(L("验证后可查看此仓库的协作者、指派任务，并用验证的账号记录更新人。"))
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          if let account = store.browserAccountForCollaboration {
+            Button(L("使用 %1$@ 的 GitHub 授权", account.label)) { verify(usingBrowserAuthorization: true) }
+              .buttonStyle(.borderedProminent)
+          } else if store.profile.browserAccount != nil {
+            Button(L("授权仓库同步与协作…")) { upgrading = repo }.buttonStyle(.borderedProminent)
           }
         }
-        if directory == nil || replacing {
+        DisclosureGroup(directory == nil ? L("使用仓库令牌") : L("更换仓库令牌"), isExpanded: $showToken) {
           CollaborationTokenGuide(repo: repo)
+            .padding(.top, 8)
           HStack {
-            SecureField(L("GitHub 个人访问令牌"), text: $token).textFieldStyle(.roundedBorder)
+            SecureField(L("仓库协作令牌"), text: $token).textFieldStyle(.roundedBorder)
             Button(L("验证并保存")) { verify(token) }.disabled(token.clean.isEmpty)
               .buttonStyle(.borderedProminent)
           }
@@ -274,11 +295,14 @@ struct CollaborationPanel: View {
       .onAppear { name = store.profile.localName }
   }
 
-  private func verify(_ credential: String = "") {
+  private func verify(_ credential: String = "", usingBrowserAuthorization: Bool = false) {
     token = ""
     message = nil
     Task {
-      do { try await store.refreshMembers(token: credential); replacing = false }
+      do {
+        try await store.refreshMembers(token: credential, usingBrowserAuthorization: usingBrowserAuthorization)
+        showToken = false
+      }
       catch { message = error.localizedDescription }
     }
   }

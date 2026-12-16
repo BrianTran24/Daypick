@@ -48,9 +48,11 @@ extension MemberService {
   private(set) var refreshing = false
   private(set) var responding: Int64?
   private(set) var error: String?
+  private(set) var needsBrowserReauthorization = false
   private(set) var response: (decision: InvitationDecision, path: String)?
   func clearResult() { response = nil }
   var viewer: GitHubMember? { source?.viewer }
+  var usesRepositoryToken: Bool { source?.repository != nil }
 
   init(service: MemberService, poll: Duration) {
     self.service = service
@@ -59,7 +61,7 @@ extension MemberService {
 
   func configure(_ profile: CollaborationProfile) {
     let next: Source?
-    let directory = profile.directory ?? profile.otherDirectories?.first
+    let directory = profile.directories.first { $0.usesBrowserAuthorization != true }
     if let account = profile.browserAccount {
       next = Source(viewer: account, repository: nil, browser: true)
     } else if let account = profile.invitationAccount,
@@ -73,6 +75,7 @@ extension MemberService {
     generation = UUID()
     items = []
     error = nil
+    needsBrowserReauthorization = false
     response = nil
     refreshing = false
     responding = nil
@@ -82,37 +85,44 @@ extension MemberService {
   func monitor() async {
     let current = generation
     while source != nil && current == generation && !Task.isCancelled {
-      await refresh()
+      await refresh(allowingKeychainInteraction: false)
       do { try await Task.sleep(for: poll) } catch { return }
     }
   }
 
-  private func credential(_ source: Source) async throws -> String {
+  private func credential(_ source: Source, allowingKeychainInteraction: Bool) async throws -> String {
     let secrets = source.browser ? service.browserSecrets :
       (source.repository == nil ? service.invitationSecrets : service.secrets)
     let key = source.repository ?? String(source.viewer.id)
     let saved: String?
-    do { saved = try await Task.detached { try secrets.read(key) }.value }
+    do {
+      saved = try await Task.detached {
+        try secrets.read(key, allowingInteraction: allowingKeychainInteraction)
+      }.value
+    }
     catch { throw Issue(L("无法从本机钥匙串读取 GitHub 令牌。")) }
+    if source.browser && saved?.hasPrefix("gho_") != true { throw MemberService.InvalidCredential() }
     guard let saved else { throw Issue(L("请先验证 GitHub 身份。")) }
     return saved
   }
 
-  func refresh() async {
+  func refresh(allowingKeychainInteraction: Bool = true) async {
     guard let source, !refreshing, responding == nil else { return }
     let current = generation
     refreshing = true
     defer { if current == generation { refreshing = false } }
     do {
-      let token = try await credential(source)
+      let token = try await credential(source, allowingKeychainInteraction: allowingKeychainInteraction)
       let list = try await service.received(by: source.viewer, token: token)
       guard current == generation, !Task.isCancelled else { return }
       items = list
       error = nil
+      needsBrowserReauthorization = false
     } catch {
       // Offline checks must not silently dismiss known invitations.
       guard current == generation, !Task.isCancelled else { return }
       self.error = error.localizedDescription
+      needsBrowserReauthorization = source.browser && error is MemberService.InvalidCredential
     }
   }
 
@@ -131,7 +141,7 @@ extension MemberService {
     error = nil
     defer { if current == generation { responding = nil } }
     do {
-      let token = try await credential(source)
+      let token = try await credential(source, allowingKeychainInteraction: true)
       guard try await service.viewer(token: token).id == source.viewer.id else {
         throw Issue(L("GitHub 账号已变更，请重新验证。"))
       }
@@ -143,45 +153,89 @@ extension MemberService {
       guard generation == current else { return }
       items.removeAll { $0.id == invite.id }
       response = (decision, invite.path)
+      needsBrowserReauthorization = false
     } catch {
       guard generation == current else { return }
       self.error = error.localizedDescription
+      needsBrowserReauthorization = source.browser && error is MemberService.InvalidCredential
     }
   }
 }
 
 extension Store {
-  func authorizeGitHub(_ oauth: GitHubOAuth, repository path: String? = nil,
+  func authorizeGitHub(_ oauth: GitHubOAuth, repository path: String? = nil, renew: Bool = false,
     showCode: @MainActor (String) -> Void) async throws {
     let current = profile.browserAccount
     let generation = inbox.generation
-    if let path {
-      let repo = try GitHubRepository(path)
-      guard oauth.access == .repository, current != nil, oauth.clientID == profile.loginClientID, path == repo.path,
-        awaitingConnection.contains(path) || connection(repo.https) != nil
-      else { throw Issue(L("邀请已变更或失效，请检查最新列表。")) }
-    } else if oauth.access != .invitations || current != nil {
-      throw Issue(L("GitHub 账号已变更，请重新验证。"))
+    let repository = try path.map(GitHubRepository.init)
+    func canAuthorize(_ repo: GitHubRepository) -> Bool {
+      awaitingConnection.contains(where: { $0.caseInsensitiveCompare(repo.path) == .orderedSame }) ||
+        connections.contains(where: { $0.repository?.path.lowercased() == repo.path.lowercased() })
+    }
+    func checkCurrentAccount() throws {
+      try Task.checkCancellation()
+      guard generation == inbox.generation, profile.browserAccount == current else {
+        throw Issue(L("GitHub 账号已变更，请重新验证。"))
+      }
+    }
+    let secrets = memberService.browserSecrets
+    if let repo = repository {
+      guard oauth.access != .invitations, let current, oauth.clientID == profile.loginClientID,
+        canAuthorize(repo) else { throw Issue(L("邀请已变更或失效，请检查最新列表。")) }
+      if !renew && oauth.access == profile.browserAccess {
+        let key = String(current.id)
+        let saved = try await Task.detached { try secrets.read(key) }.value
+        if let saved, saved.hasPrefix("gho_") {
+          do {
+            let verified = try await memberService.viewer(token: saved)
+            guard verified.id == current.id else {
+              throw Issue(L("请使用 %1$@ 的 GitHub 账号授权。", current.label))
+            }
+            try await memberService.verifyAccess(to: repo, token: saved)
+            try checkCurrentAccount()
+            guard canAuthorize(repo) else { throw Issue(L("邀请已变更或失效，请检查最新列表。")) }
+            var next = profile
+            next.allowBrowser(for: repo)
+            try next.save(to: root)
+            profile = next
+            return
+          } catch is MemberService.InvalidCredential {
+            try checkCurrentAccount()
+          }
+        }
+      }
+    } else if renew {
+      guard current != nil, oauth.access == profile.browserAccess, oauth.clientID == profile.loginClientID else {
+        throw Issue(L("GitHub 账号已变更，请重新验证。"))
+      }
+    } else if current != nil {
+      guard oauth.access == .collaboration, profile.browserAccess != .collaboration,
+        oauth.clientID == profile.loginClientID, sync.repository != nil else {
+        throw Issue(L("GitHub 账号已变更，请重新验证。"))
+      }
+    }
+    try checkCurrentAccount()
+    if let repository, !canAuthorize(repository) {
+      throw Issue(L("邀请已变更或失效，请检查最新列表。"))
     }
     let token = try await oauth.authorize(showCode: showCode)
     let account = try await memberService.viewer(token: token)
     if let current, current.id != account.id { throw Issue(L("请使用 %1$@ 的 GitHub 账号授权。", current.label)) }
     _ = try await memberService.received(by: account, token: token)
-    try Task.checkCancellation()
-    guard generation == inbox.generation, profile.browserAccount == current else {
-      throw Issue(L("GitHub 账号已变更，请重新验证。"))
-    }
+    if let repository { try await memberService.verifyAccess(to: repository, token: token) }
+    try checkCurrentAccount()
     var next = profile
     next.browserAccount = account
     next.browserClientID = oauth.clientID
-    if let path {
-      let repo = try GitHubRepository(path)
-      guard awaitingConnection.contains(path) || connection(repo.https) != nil else {
+    next.browserRepositoryAccess = oauth.access != .invitations
+    next.browserCollaborationAccess = oauth.access == .collaboration
+    if let repository {
+      guard canAuthorize(repository) else {
         throw Issue(L("邀请已变更或失效，请检查最新列表。"))
       }
-      next.browserRepositories = Set((next.browserRepositories ?? []) + [path.lowercased()]).sorted()
+      next.allowBrowser(for: repository)
     }
-    let key = String(account.id), secrets = memberService.browserSecrets
+    let key = String(account.id)
     let previous = try secrets.read(key)
     try secrets.write(token, for: key)
     do { try next.save(to: root) }
@@ -197,6 +251,8 @@ extension Store {
     var next = profile
     next.browserAccount = nil
     next.browserRepositories = nil
+    next.browserRepositoryAccess = nil
+    next.browserCollaborationAccess = nil
     try next.save(to: root)
     do { try memberService.browserSecrets.remove(String(account.id)) }
     catch {

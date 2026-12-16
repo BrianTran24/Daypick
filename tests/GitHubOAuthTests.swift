@@ -3,13 +3,18 @@ import Foundation
 private actor DeviceServer {
   var waits = [Int]()
   var requests = 0
+  var deviceRequests = 0
   var accepted = false
   private var scope = ""
   private var replies = [String]()
   private var differentAccount = false
+  private var rejectNextViewer = false
+  private var denyRoster = false
   private var verification = "https://github.com/login/device"
 
   func record(_ seconds: Int) { waits.append(seconds) }
+  func expireCredential() { rejectNextViewer = true }
+  func denyCollaboratorList() { denyRoster = true }
   func prepare(_ replies: [String] = [], other: Bool = false, unsafe: Bool = false) {
     self.replies = replies
     differentAccount = other
@@ -31,8 +36,9 @@ private actor DeviceServer {
       let fields = Dictionary(uniqueKeysWithValues: URLComponents(string: "?\(body)")!.queryItems!.map { ($0.name, $0.value!) })
       precondition(fields["client_id"] == "Ov23li1234567890abcd" && fields["client_secret"] == nil)
       if url.path == "/login/device/code" {
+        deviceRequests += 1
         scope = fields["scope"]!
-        precondition(fields.count == 2 && ["repo:invite", "repo"].contains(scope))
+        precondition(fields.count == 2 && ["repo:invite", "repo", "repo read:org"].contains(scope))
         response = #"{"user_code":"AB12-CD34","device_code":"private+device","interval":5,"expires_in":900,"verification_uri":"\#(verification)"}"#
       } else {
         precondition(url.path == "/login/oauth/access_token" && fields["device_code"] == "private+device")
@@ -40,8 +46,9 @@ private actor DeviceServer {
         if !replies.isEmpty {
           response = replies.removeFirst()
         } else {
-          let token = scope == "repo" ? "gho_repository" : "gho_login"
-          response = #"{"access_token":"\#(token)","token_type":"bearer","scope":"\#(scope)"}"#
+          let token = scope == "repo:invite" ? "gho_login" : "gho_repository"
+          let granted = scope == "repo read:org" ? "read:org,repo" : scope
+          response = #"{"access_token":"\#(token)","token_type":"bearer","scope":"\#(granted)"}"#
         }
       }
     } else {
@@ -49,14 +56,31 @@ private actor DeviceServer {
       precondition(auth == "Bearer gho_login" || auth == "Bearer gho_repository")
       switch (request.httpMethod!, url.path) {
       case ("GET", "/user"):
-        response = differentAccount ? #"{"login":"wrong","id":31}"# : #"{"login":"guest","id":30}"#
+        if rejectNextViewer {
+          rejectNextViewer = false
+          status = 401
+          response = "{}"
+        } else {
+          response = differentAccount ? #"{"login":"wrong","id":31}"# : #"{"login":"guest","id":30}"#
+        }
       case ("GET", "/user/repository_invitations"):
         response = accepted ? "[]" : #"[{"id":91,"repository":{"full_name":"Example/Invited"},"invitee":{"id":30,"login":"guest"}}]"#
       case ("PATCH", "/user/repository_invitations/91"):
-        precondition(!accepted && auth == "Bearer gho_login")
+        precondition(!accepted)
         accepted = true
         status = 204
         response = ""
+      case ("GET", "/repos/Example/Invited"), ("GET", "/repos/Example/Second"):
+        precondition(auth == "Bearer gho_repository")
+        response = "{}"
+      case ("GET", "/repos/Example/Invited/collaborators"):
+        precondition(auth == "Bearer gho_repository")
+        status = denyRoster || scope != "repo read:org" ? 403 : 200
+        response = status == 403 ? "{}" : #"[{"id":30,"login":"guest","permissions":{"push":true}}]"#
+      case ("GET", "/repos/Example/Invited/invitations"):
+        precondition(auth == "Bearer gho_repository")
+        status = 403
+        response = "{}"
       default: fatalError("Unexpected browser login route")
       }
     }
@@ -86,6 +110,9 @@ extension RepositorySyncTests {
     let requests = await server.requests
     precondition(requests == 0 && local.connections.isEmpty && local.inbox.viewer == nil)
     precondition(!GitHubOAuth.validID("") && !GitHubOAuth.validID("ghp_private_secret") && GitHubOAuth.validID(id))
+    precondition(GitHubOAuth.Access.collaboration.isGranted(by: "repo read:org"))
+    precondition(!GitHubOAuth.Access.collaboration.isGranted(by: "repo:invite,read:org"))
+    precondition(!GitHubOAuth.Access.collaboration.isGranted(by: "repo"))
     let login = oauth(.invitations)
     for reply in [#"{"error":"expired_token"}"#, #"{"error":"access_denied"}"#,
       #"{"error":"device_flow_disabled"}"#, #"{"access_token":"gho_wrong","token_type":"bearer","scope":"user"}"#] {
@@ -131,6 +158,8 @@ extension RepositorySyncTests {
     await server.prepare()
     try await guest.authorizeGitHub(access, repository: path) { _ in }
     precondition(guest.profile.usesBrowser(for: repo.https) && !guest.profile.usesBrowser(for: repo.ssh))
+    precondition(guest.profile.hasBrowserRepositoryAccess)
+    precondition(guest.browserAccountForCollaboration == nil)
     precondition(!guest.profile.usesBrowser(for: "https://github.com/Example/Other.git"))
     // Prepare the production HTTPS configuration without running any network command.
     let transport = Store(root: folder, syncService: SyncService(secrets: passwords), memberService: member)
@@ -177,6 +206,17 @@ extension RepositorySyncTests {
     precondition(!guest.workspace!.stories.contains { $0.id == second.id })
     let account = guest.inbox.viewer!
     precondition(guest.accountSignOut?.storyIDs == [first.id])
+    // An older sync grant can be upgraded explicitly, without losing sync if GitHub grants only repo.
+    let collaboration = oauth(.collaboration)
+    await server.prepare([#"{"access_token":"gho_incomplete","token_type":"bearer","scope":"repo"}"#])
+    do {
+      try await guest.authorizeGitHub(collaboration) { _ in }
+      fatalError("Missing read:org scope accepted")
+    } catch {
+      precondition(guest.browserAccountForCollaboration == nil && secrets.read("30") == "gho_repository")
+    }
+    try await guest.authorizeGitHub(collaboration) { _ in }
+    precondition(guest.browserAccountForCollaboration == account && guest.profile.usesBrowser(for: repo.https))
     let shared = try Data(contentsOf: guest.file)
     let profile = try Data(contentsOf: folder.appendingPathComponent("collaboration.json"))
     for data in [shared, profile] {
@@ -199,6 +239,88 @@ extension RepositorySyncTests {
     precondition(passwords.read(repo.https) == nil && secrets.read("30") == nil)
     let remoteAfterLogout = try git.remoteHead()
     precondition(remoteAfterLogout == head)
+
+    // Signing in with explicit sync consent needs just one device authorization.
+    let combinedServer = DeviceServer(), combinedSecrets = RepositoryKeys(), memberSecrets = TestSecrets()
+    let combinedMember = MemberService(browserSecrets: combinedSecrets, secrets: memberSecrets,
+      invitationSecrets: TestSecrets()) { try await combinedServer.fetch($0) }
+    let combinedFolder = root.appendingPathComponent("oauth-combined")
+    let combined = Store(root: combinedFolder, syncService: service, memberService: combinedMember)
+    let combinedAccess = GitHubOAuth(clientID: id, access: .collaboration, fetch: combinedMember.fetch,
+      wait: { await combinedServer.record($0) })
+    try await combined.authorizeGitHub(combinedAccess) { precondition($0 == "AB12-CD34") }
+    precondition(combined.profile.hasBrowserRepositoryAccess && combined.profile.browserRepositories == nil)
+    let combinedRestarted = Store(root: combinedFolder, syncService: service, memberService: combinedMember)
+    await combinedRestarted.inbox.refresh()
+    precondition(combinedRestarted.inbox.items.count == 1)
+    await combinedRestarted.respondToInvitation(.accept, to: combinedRestarted.inbox.items[0])
+    try await combinedRestarted.authorizeGitHub(combinedAccess, repository: repo.path) { _ in
+      fatalError("Joining prompted for a second device code")
+    }
+    let unrelatedRepo = try GitHubRepository("Example/Second")
+    precondition(combinedRestarted.profile.usesBrowser(for: repo.https))
+    precondition(!combinedRestarted.profile.usesBrowser(for: unrelatedRepo.https))
+    do {
+      try await combinedRestarted.authorizeGitHub(combinedAccess, repository: unrelatedRepo.path) { _ in }
+      fatalError("Authorized a repository outside the confirmed connection")
+    } catch {}
+    combinedRestarted.profile.joinedRepositories = ["30": [repo.path, unrelatedRepo.path]]
+    try await combinedRestarted.authorizeGitHub(combinedAccess, repository: unrelatedRepo.path) { _ in
+      fatalError("A second repository prompted for another device code")
+    }
+    precondition(combinedRestarted.profile.usesBrowser(for: unrelatedRepo.https))
+    precondition(combinedRestarted.profile.directory == nil)
+    try await combinedRestarted.updateStories(info, joining: [first.id], password: pass, expected: head,
+      verifyCollaboration: true)
+    combinedRestarted.select(first.id)
+    precondition(combinedRestarted.profile.directory?.usesBrowserAuthorization == true)
+    let deviceRequests = await combinedServer.deviceRequests
+    precondition(deviceRequests == 1 && combinedSecrets.read("30") == "gho_repository")
+    await combinedServer.expireCredential()
+    try await combinedRestarted.authorizeGitHub(combinedAccess, repository: unrelatedRepo.path) {
+      precondition($0 == "AB12-CD34")
+    }
+    let renewedRequests = await combinedServer.deviceRequests
+    precondition(renewedRequests == 2 && combinedRestarted.profile.usesBrowser(for: repo.https))
+
+    let collaborationRestarted = Store(root: combinedFolder, syncService: service, memberService: combinedMember)
+    precondition(collaborationRestarted.profile.directory?.usesBrowserAuthorization == true)
+    let memberToken = try await collaborationRestarted.memberToken(for: repo)
+    precondition(memberToken == "gho_repository" && memberSecrets.readCount == 0)
+    try await collaborationRestarted.refreshMembers()
+    await combinedServer.prepare(other: true)
+    do {
+      try await collaborationRestarted.refreshMembers()
+      fatalError("An unexpected account replaced the verified collaborator")
+    } catch {
+      precondition(collaborationRestarted.verifiedViewer?.id == 30)
+    }
+    await combinedServer.prepare()
+    do {
+      _ = try await combinedMember.pending(repo, token: memberToken)
+      fatalError("Reported outgoing invitation access for a non-admin")
+    } catch is MemberService.OutgoingInvitationsUnavailable {}
+    precondition(collaborationRestarted.profile.directory?.viewer.id == 30)
+
+    await combinedServer.expireCredential()
+    await collaborationRestarted.inbox.refresh()
+    precondition(collaborationRestarted.inbox.needsBrowserReauthorization)
+    try await collaborationRestarted.authorizeGitHub(combinedAccess, renew: true) { _ in }
+    await collaborationRestarted.inbox.refresh()
+    precondition(!collaborationRestarted.inbox.needsBrowserReauthorization)
+    try await collaborationRestarted.refreshMembers()
+    try collaborationRestarted.clearMembers()
+    precondition(collaborationRestarted.profile.directory == nil && collaborationRestarted.profile.usesBrowser(for: repo.https))
+    precondition(combinedSecrets.read("30") == "gho_repository" && memberSecrets.readCount == 0)
+    do {
+      try await collaborationRestarted.refreshMembers()
+      fatalError("Used browser credentials without collaboration consent")
+    } catch {}
+    await combinedServer.denyCollaboratorList()
+    try await collaborationRestarted.updateStories(collaborationRestarted.sync, joining: [second.id], expected: head,
+      verifyCollaboration: true)
+    precondition(collaborationRestarted.workspace!.stories.contains { $0.id == second.id })
+    precondition(collaborationRestarted.profile.directory == nil)
     print("Browser login, device flow, throttling, cancellation, account checks, selective join and logout passed")
   }
 

@@ -12,6 +12,7 @@ struct CollaboratorsPanel: View {
   @State private var writing = false
   @State private var status: String?
   @State private var error: String?
+  @State private var outgoingError: String?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
@@ -38,11 +39,24 @@ struct CollaboratorsPanel: View {
           management(repo, directory)
             .disabled(busy)
             .task(id: repo.path) { await refresh(repo) }
-            .alert(item: $confirmation) { action in alert(for: action, repo: repo) }
+            .alert(item: $confirmation) { action in alert(for: action, repo: repo, viewer: directory.viewer) }
         } else {
-          Text(L("先验证 GitHub 身份，即可查看此仓库的协作者。管理邀请还需要仓库管理权限。"))
+          Text(L("查看此仓库的成员需要协作权限。发送或撤销邀请还需要仓库管理权限。"))
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-          Button(L("验证 GitHub 身份…")) { store.panel = .collaboration }
+          HStack {
+            if let account = store.browserAccountForCollaboration {
+              Button(L("使用 %1$@ 的 GitHub 授权", account.label)) {
+                Task { await refresh(repo, usingBrowserAuthorization: true) }
+              }.buttonStyle(.borderedProminent)
+            }
+            Button(L("署名与仓库权限…")) { store.panel = .collaboration }
+          }.disabled(busy || store.loadingMembers)
+        }
+        if let error {
+          Text(error).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          if store.profile.directory != nil {
+            Button(L("署名与仓库权限…")) { store.panel = .collaboration }.buttonStyle(.link)
+          }
         }
       } else {
         Text(L("加入别人的故事可先登录 GitHub 查看邀请。管理协作者时再连接仓库。"))
@@ -53,7 +67,11 @@ struct CollaboratorsPanel: View {
   }
 
   @ViewBuilder private func management(_ repo: GitHubRepository, _ directory: MemberDirectory) -> some View {
-    if pending != nil {
+    Switcher(title: L("协作者管理"), options: [false, true], selection: $showingPending, expand: true) { waiting in
+      if waiting { return pending.map { L("已发出的邀请 · %1$@", $0.count) } ?? L("已发出的邀请") }
+      return L("协作者 · %1$@", directory.members.count)
+    }
+    if showingPending && pending != nil {
       HStack(spacing: 8) {
         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
         TextField(L("输入完整的 GitHub 用户名"), text: $username)
@@ -77,14 +95,12 @@ struct CollaboratorsPanel: View {
         }.padding(.horizontal, 6)
       }
     }
-    Switcher(title: L("仓库成员"), options: [false, true], selection: $showingPending, expand: true) { waiting in
-      if waiting { return pending.map { L("已发出 · %1$@", $0.count) } ?? L("已发出") }
-      return L("协作者 · %1$@", directory.members.count)
-    }
-    FadingScrollView {
-      LazyVStack(spacing: 4) {
-        if showingPending {
-          if let pending {
+    if showingPending, let outgoingError {
+      Text(outgoingError).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    } else {
+      FadingScrollView {
+        LazyVStack(spacing: 4) {
+          if showingPending, let pending {
             if pending.isEmpty { empty(L("暂无待接受的邀请")) }
             ForEach(pending) { invite in
               HStack(spacing: 8) {
@@ -96,25 +112,21 @@ struct CollaboratorsPanel: View {
                   .accessibilityLabel(L("撤销给 %1$@ 的邀请", invite.label))
               }.frame(height: 32)
             }
-          } else if !busy { empty(L("暂时无法查看邀请")) }
-        } else {
-          if directory.members.isEmpty { empty(L("暂无协作者")) }
-          ForEach(directory.members) { member in
-            HStack(spacing: 8) {
-              account(member)
-              if member.id == directory.viewer.id { Text(L("我")).foregroundStyle(.secondary) }
-              Spacer()
-              role(directory.roles?[String(member.id)])
-            }.frame(height: 32)
+          } else if !showingPending {
+            if directory.members.isEmpty { empty(L("暂无协作者")) }
+            ForEach(directory.members) { member in
+              HStack(spacing: 8) {
+                account(member)
+                if member.id == directory.viewer.id { Text(L("我")).foregroundStyle(.secondary) }
+                Spacer()
+                role(directory.roles?[String(member.id)])
+              }.frame(height: 32)
+            }
           }
-        }
-      }.padding(.horizontal, 6)
-    }.frame(height: 176)
-    if let status { Text(status).fixedSize(horizontal: false, vertical: true) }
-    if let error {
-      Text(error).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-      Button(L("协作与署名…")) { store.panel = .collaboration }.buttonStyle(.link)
+        }.padding(.horizontal, 6)
+      }.frame(height: 176)
     }
+    if let status { Text(status).fixedSize(horizontal: false, vertical: true) }
   }
 
   private func account(_ user: GitHubMember) -> some View {
@@ -133,18 +145,18 @@ struct CollaboratorsPanel: View {
     Text(title).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 144)
   }
 
-  private func alert(for action: InvitationAction, repo: GitHubRepository) -> Alert {
-    let perform: () -> Void = { Task { await update(action, repo: repo) } }
+  private func alert(for action: InvitationAction, repo: GitHubRepository, viewer: GitHubMember) -> Alert {
+    let perform: () -> Void = { Task { await update(action, repo: repo, viewer: viewer) } }
     switch action {
     case .send(let user):
       return Alert(
         title: Text(L("邀请 %1$@？", user.label)),
-        message: Text(L("将授予 %1$@ 整个仓库的读写权限。GitHub 可能通知对方。工作区加密口令不会随邀请发送。", repo.path)),
+        message: Text(L("将以 %1$@ 的身份邀请对方读写整个 %2$@ 仓库。请另行提供工作区加密口令。", viewer.label, repo.path)),
         primaryButton: .default(Text(L("发送邀请"))) { perform() }, secondaryButton: .cancel(Text(L("取消"))))
     case .cancel(let invite):
       return Alert(
         title: Text(L("撤销给 %1$@ 的邀请？", invite.label)),
-        message: Text(L("对方将无法再通过这条邀请加入 %1$@。", repo.path)),
+        message: Text(L("将以 %1$@ 的身份撤销 %2$@ 的仓库邀请。", viewer.label, repo.path)),
         primaryButton: .destructive(Text(L("撤销邀请"))) { perform() }, secondaryButton: .cancel(Text(L("取消"))))
     }
   }
@@ -164,28 +176,33 @@ struct CollaboratorsPanel: View {
     }
   }
 
-  private func refresh(_ repo: GitHubRepository) async {
+  private func refresh(_ repo: GitHubRepository, usingBrowserAuthorization: Bool = false) async {
     guard !busy else { return }
     busy = true
     defer { busy = false }
     status = nil
     candidate = nil
-    await reload(repo)
+    await reload(repo, usingBrowserAuthorization: usingBrowserAuthorization)
   }
 
-  private func reload(_ repo: GitHubRepository) async {
+  private func reload(_ repo: GitHubRepository, usingBrowserAuthorization: Bool = false) async {
     error = nil
+    outgoingError = nil
+    pending = nil
     do {
-      try await store.refreshMembers()
+      try await store.refreshMembers(usingBrowserAuthorization: usingBrowserAuthorization)
       let token = try await store.memberToken(for: repo)
-      pending = try await store.memberService.pending(repo, token: token)
+      do {
+        pending = try await store.memberService.pending(repo, token: token)
+      } catch let access as MemberService.OutgoingInvitationsUnavailable {
+        outgoingError = access.localizedDescription
+      }
     } catch {
-      pending = nil
       self.error = error.localizedDescription
     }
   }
 
-  private func update(_ action: InvitationAction, repo: GitHubRepository) async {
+  private func update(_ action: InvitationAction, repo: GitHubRepository, viewer: GitHubMember) async {
     guard !busy else { return }
     busy = true
     writing = true
@@ -193,7 +210,7 @@ struct CollaboratorsPanel: View {
     error = nil
     status = nil
     do {
-      status = try await store.manageInvitation(action, for: repo)
+      status = try await store.manageInvitation(action, for: repo, confirmedViewerID: viewer.id)
       candidate = nil
       await reload(repo)
       if case .send(let user) = action {

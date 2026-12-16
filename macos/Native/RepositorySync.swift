@@ -3,58 +3,91 @@ import Security
 
 protocol SyncSecrets: Sendable {
   func read(_ address: String) throws -> String?
+  func read(_ address: String, allowingInteraction: Bool) throws -> String?
   func write(_ password: String, for address: String) throws
   func remove(_ address: String) throws
 }
 
-struct SyncKeychain: SyncSecrets {
+extension SyncSecrets {
+  func read(_ address: String, allowingInteraction: Bool) throws -> String? { try read(address) }
+}
+
+final class SyncKeychain: SyncSecrets, @unchecked Sendable {
   enum Scope { case repository, account }
+  // These items use the macOS login keychain. Its interaction setting applies
+  // to the process, so silent queries and foreground operations share a lock.
+  private static let lock = NSLock()
   let service: String
   let scope: Scope
+  private var unlocked = [String: String]()
   init(service: String = (Bundle.main.bundleIdentifier ?? "app.daypick.desktop") + ".sync",
     scope: Scope = .repository) {
     self.service = service
     self.scope = scope
   }
-  private func query(_ address: String) throws -> [String: Any] {
-    let path: String
+  private func account(_ address: String) throws -> String {
     switch scope {
-    case .repository: path = try GitHubRepository(address).path.lowercased()
+    case .repository: return try GitHubRepository(address).path.lowercased()
     case .account:
       guard let id = Int64(address), id > 0 else { throw Issue(L("无法确认 GitHub 用户。")) }
-      path = String(id)
+      return String(id)
     }
-    return [
+  }
+  private func query(_ account: String) -> [String: Any] {
+    [
       kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-      kSecAttrAccount as String: path,
+      kSecAttrAccount as String: account,
     ]
   }
   func read(_ address: String) throws -> String? {
-    var request = try query(address)
-    request[kSecReturnData as String] = true
-    var result: CFTypeRef?
-    let status = SecItemCopyMatching(request as CFDictionary, &result)
-    if status == errSecItemNotFound { return nil }
-    guard status == errSecSuccess, let bytes = result as? Data,
-      let password = String(data: bytes, encoding: .utf8)
-    else { throw Issue(L("无法读取加密口令，请检查本机钥匙串。")) }
-    return password
+    try read(address, allowingInteraction: true)
+  }
+  func read(_ address: String, allowingInteraction: Bool) throws -> String? {
+    let key = try account(address)
+    return try Self.lock.withLock {
+      if let password = unlocked[key] { return password }
+      var request = query(key)
+      request[kSecReturnData as String] = true
+      let failure = Issue(L("无法读取加密口令，请检查本机钥匙串。"))
+      var previous: DarwinBoolean = false
+      if !allowingInteraction {
+        guard SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess,
+          SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else { throw failure }
+      }
+      defer { if previous.boolValue { _ = SecKeychainSetUserInteractionAllowed(true) } }
+      var result: CFTypeRef?
+      let status = SecItemCopyMatching(request as CFDictionary, &result)
+      if status == errSecItemNotFound { return nil }
+      guard status == errSecSuccess, let bytes = result as? Data,
+        let password = String(data: bytes, encoding: .utf8)
+      else { throw failure }
+      unlocked[key] = password
+      return password
+    }
   }
   func write(_ password: String, for address: String) throws {
-    let request = try query(address)
-    let values = [kSecValueData as String: Data(password.utf8)]
-    var item = request.merging(values) { _, value in value }
-    item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-    var status = SecItemAdd(item as CFDictionary, nil)
-    if status == errSecDuplicateItem {
-      status = SecItemUpdate(request as CFDictionary, values as CFDictionary)
+    let key = try account(address)
+    try Self.lock.withLock {
+      let request = query(key)
+      let values = [kSecValueData as String: Data(password.utf8)]
+      var item = request.merging(values) { _, value in value }
+      item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+      var status = SecItemAdd(item as CFDictionary, nil)
+      if status == errSecDuplicateItem {
+        status = SecItemUpdate(request as CFDictionary, values as CFDictionary)
+      }
+      guard status == errSecSuccess else { throw Issue(L("无法在本机钥匙串保存加密口令。")) }
+      unlocked[key] = password
     }
-    guard status == errSecSuccess else { throw Issue(L("无法在本机钥匙串保存加密口令。")) }
   }
   func remove(_ address: String) throws {
-    let status = SecItemDelete(try query(address) as CFDictionary)
-    guard status == errSecSuccess || status == errSecItemNotFound else {
-      throw Issue(L("无法清除钥匙串中的同步口令。"))
+    let key = try account(address)
+    try Self.lock.withLock {
+      let status = SecItemDelete(query(key) as CFDictionary)
+      guard status == errSecSuccess || status == errSecItemNotFound else {
+        throw Issue(L("无法清除钥匙串中的同步口令。"))
+      }
+      unlocked[key] = nil
     }
   }
 }
@@ -77,6 +110,7 @@ struct MergeReview {
 
 struct SyncService: Sendable {
   var secrets: any SyncSecrets = SyncKeychain()
+  var allowsKeychainInteraction = true
   var open: @Sendable (URL, String) throws -> GitStore = { try GitStore(root: $0, address: $1) }
 
   struct NeedsPassword: LocalizedError {
@@ -85,7 +119,8 @@ struct SyncService: Sendable {
 
   func password(_ address: String, typed: String = "") throws -> String {
     if !typed.isEmpty { return typed }
-    guard let saved = try secrets.read(address) else { throw NeedsPassword() }
+    guard let saved = try secrets.read(address, allowingInteraction: allowsKeychainInteraction)
+    else { throw NeedsPassword() }
     return saved
   }
 

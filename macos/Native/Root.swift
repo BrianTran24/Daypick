@@ -52,6 +52,11 @@ struct Root: View {
             case .receivedInvitations: ReceivedInvitationsPanel()
             case .githubLogin:
               GitHubLoginPanel(cancel: { store.panel = nil }, completed: { store.panel = .receivedInvitations })
+            case .renewGitHubLogin:
+              GitHubLoginPanel(renew: true, cancel: { store.panel = .receivedInvitations }) {
+                store.panel = .receivedInvitations
+                Task { await store.inbox.refresh() }
+              }
             case .appUpdate:
               AppUpdatePanel { update in
                 pendingUpdate = update
@@ -94,7 +99,7 @@ struct Root: View {
     }
     .task(id: store.inbox.generation) { await store.inbox.monitor() }
     .onChange(of: scenePhase) { _, phase in
-      if phase == .active { Task { await store.inbox.refresh() } }
+      if phase == .active { Task { await store.inbox.refresh(allowingKeychainInteraction: false) } }
     }
     .background(WindowStyle())
     .overlay(alignment: .topTrailing) { ToastOverlay(message: store.toast) }
@@ -325,7 +330,7 @@ struct Root: View {
             Button(L("连接 GitHub 仓库…"), systemImage: "link") { store.panel = .sync() }
           }
           Button(L("协作者管理…"), systemImage: "person.2") { store.panel = .collaborators }
-          Button(L("协作与署名…"), systemImage: "person.text.rectangle") { store.panel = .collaboration }
+          Button(L("署名与仓库权限…"), systemImage: "person.text.rectangle") { store.panel = .collaboration }
           if store.inbox.viewer != nil {
             Button(L("退出账号"), systemImage: "rectangle.portrait.and.arrow.right") {
               store.requestSignOut()

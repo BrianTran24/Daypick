@@ -7,6 +7,12 @@ private struct BackupPreview {
   let backup: Data
 }
 
+private struct RepositoryAuthorization {
+  let path: String
+  var renew = false
+  var resumeJoin = false
+}
+
 struct SyncPanel: View {
   @EnvironmentObject private var store: Store
   @State private var input = ""
@@ -24,7 +30,7 @@ struct SyncPanel: View {
   @State private var checkID = 0
   @State private var requestingInstall = false
   @State private var started = false
-  @State private var authorizing: String?
+  @State private var authorizing: RepositoryAuthorization?
 
   let local: Bool
   let action: SyncAction?
@@ -53,10 +59,14 @@ struct SyncPanel: View {
   }
 
   var body: some View {
-    if let path = authorizing {
-      GitHubLoginPanel(repository: path, cancel: { authorizing = nil }) {
+    if let authorization = authorizing {
+      GitHubLoginPanel(repository: authorization.path, renew: authorization.renew, cancel: { authorizing = nil }) {
         authorizing = nil
-        notice = L("已授权仓库同步。")
+        if authorization.resumeJoin {
+          connect(authorization.path)
+        } else {
+          notice = L("已取得 GitHub 仓库授权。")
+        }
       }
     } else {
       content
@@ -110,7 +120,8 @@ struct SyncPanel: View {
         .disabled((!conversion || !password.isEmpty) && password.clean.utf16.count < 12)
       } else if let repo = connection.repository {
         repositoryDetails(repo)
-        if catalog == nil && connection.address == repo.https { browserAccess(repo) }
+        if catalog == nil && connection.address == repo.https &&
+          (invitation != nil || store.connection(repo.https) != nil) { browserAccess(repo) }
         if let catalog {
           storyPicker(catalog)
         } else {
@@ -127,13 +138,30 @@ struct SyncPanel: View {
         updateList
       } else if let path = invitation {
         Label(path, systemImage: "lock.fill").font(DaypickStyle.heading)
-        if let repo = try? GitHubRepository(path) { browserAccess(repo) }
+        let repo = try? GitHubRepository(path)
+        let useSavedAuthorization = repo.map { store.profile.browserAccount != nil &&
+          store.profile.hasBrowserRepositoryAccess && !store.profile.usesBrowser(for: $0.https) } ?? false
+        if useSavedAuthorization {
+          Text(store.browserAccountForCollaboration != nil
+            ? L("将复用 GitHub 授权连接此仓库，加入后同时验证协作权限。")
+            : L("继续后，Daypick 将使用已有 GitHub 授权连接此仓库。"))
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else if let repo { browserAccess(repo) }
         passwordFields
         HStack {
+          if useSavedAuthorization {
+            Button(L("使用本机 Git 凭据")) { connect(path) }
+              .disabled(password.clean.utf16.count < 12)
+          }
           Spacer()
-          Button(L("选择故事")) { connect(path) }
-            .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
-            .disabled(password.clean.utf16.count < 12)
+          Button(L("选择故事")) {
+            if useSavedAuthorization {
+              authorizing = RepositoryAuthorization(path: path, resumeJoin: true)
+            } else {
+              connect(path)
+            }
+          }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+           .disabled(password.clean.utf16.count < 12)
         }
       } else {
         connectionForm
@@ -173,12 +201,14 @@ struct SyncPanel: View {
   @ViewBuilder private func browserAccess(_ repo: GitHubRepository) -> some View {
     if store.profile.browserAccount != nil {
       if store.profile.usesBrowser(for: repo.https) {
-        Button(L("重新授权仓库同步…")) { authorizing = repo.path }.buttonStyle(.link)
+        Button(L("重新验证 GitHub 仓库授权…")) {
+          authorizing = RepositoryAuthorization(path: repo.path, renew: true)
+        }.buttonStyle(.link)
       } else {
         VStack(alignment: .leading, spacing: 6) {
-          Text(L("已有 Git 凭据可直接继续。首次使用这台 Mac，可通过浏览器授权同步。"))
+          Text(L("可以使用本机 Git 凭据，或通过 GitHub 一次授权仓库同步与协作。"))
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-          Button(L("授权仓库同步…")) { authorizing = repo.path }.buttonStyle(.link)
+          Button(L("授权仓库同步与协作…")) { authorizing = RepositoryAuthorization(path: repo.path) }.buttonStyle(.link)
         }
       }
     }
@@ -269,6 +299,10 @@ struct SyncPanel: View {
       Text(invitation == nil ? L("勾选的本机故事将对仓库协作者可见。未选的仓库故事不会加入本机。") :
         L("仅加入勾选的故事。本机故事不会上传。"))
         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      if shouldVerifyCollaboration {
+        Text(L("将用同一次 GitHub 授权验证此仓库的协作权限。"))
+          .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
       HStack {
         Button(L("返回")) { reset() }
         Spacer()
@@ -341,6 +375,12 @@ struct SyncPanel: View {
     catalog = repo
   }
 
+  private var shouldVerifyCollaboration: Bool {
+    guard let address = connection.address else { return false }
+    return store.connection(address) == nil && store.browserAccountForCollaboration != nil &&
+      store.profile.usesBrowser(for: address)
+  }
+
   private func applyChoices(_ repo: RepositoryCatalog) {
     run {
       if let path = invitation {
@@ -349,7 +389,7 @@ struct SyncPanel: View {
         }
       }
       try await store.updateStories(connection, adding: adding, joining: joining, password: password, expected: repo.head,
-        allowConversion: repo.isLegacy)
+        allowConversion: repo.isLegacy, verifyCollaboration: shouldVerifyCollaboration)
       if let id = repo.directory.stories.first(where: { joining.contains($0.id) })?.id, let address = connection.address, let info = store.connection(address),
         let first = store.workspace?.repos.first(where: { $0.storyID == (info.localIDs?[id] ?? id) }) {
         store.select(first.id)

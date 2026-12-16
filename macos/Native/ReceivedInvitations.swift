@@ -71,6 +71,16 @@ struct ReceivedInvitationsPanel: View {
       }
 
       if inbox.viewer != nil {
+        if store.profile.browserAccount != nil {
+          Text(L("凭据来源：GitHub 登录"))
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else if inbox.usesRepositoryToken {
+          Text(L("目前使用已验证的仓库令牌读取收到的邀请。"))
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else {
+          Text(L("目前使用邀请专用令牌处理收到的邀请。"))
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
         if !inbox.items.isEmpty {
           FadingScrollView {
             LazyVStack(spacing: 6) {
@@ -99,18 +109,23 @@ struct ReceivedInvitationsPanel: View {
               .disabled(writing).lineLimit(1).truncationMode(.middle)
           }
         }
-        Divider()
+      } else {
+        Text(L("登录 GitHub 后可查看、接受或拒绝别人发给你的仓库邀请。"))
+          .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
 
       if store.profile.browserAccount != nil {
-        Text(L("已通过 GitHub 浏览器授权登录。")).foregroundStyle(.secondary)
+        if inbox.needsBrowserReauthorization {
+          Button(L("重新验证 GitHub 登录")) { store.panel = .renewGitHubLogin }
+            .buttonStyle(.borderedProminent).disabled(writing)
+        }
       } else if let account = store.profile.invitationAccount {
         Button(L("移除 %1$@ 的邀请令牌", account.label)) {
           do { try store.removeInvitationAccount(); issue = nil }
           catch { issue = error.localizedDescription }
         }.buttonStyle(.link).disabled(writing)
       } else if inbox.viewer != nil {
-        Button(editing ? L("取消") : L("使用单独的邀请令牌…")) {
+        Button(editing ? L("取消") : L("使用邀请专用令牌…")) {
           editing.toggle()
           token = ""
           issue = nil
@@ -118,7 +133,7 @@ struct ReceivedInvitationsPanel: View {
       }
       if inbox.viewer == nil {
         Button(L("登录 GitHub")) { store.panel = .githubLogin }.buttonStyle(.borderedProminent)
-        DisclosureGroup(L("使用单独的邀请令牌…")) { credentials.padding(.top, 8) }
+        DisclosureGroup(L("使用邀请专用令牌…")) { credentials.padding(.top, 8) }
       } else if editing && store.profile.browserAccount == nil {
         credentials
       }
@@ -147,9 +162,9 @@ struct ReceivedInvitationsPanel: View {
 
   private var credentials: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text(L("使用受邀账号的 GitHub 令牌。经典令牌只需选择 repo:invite。令牌仅保存在本机钥匙串，用于检查和处理邀请。"))
+      Text(L("用受邀账号创建经典令牌，仅勾选 repo:invite。Daypick 将它保存在本机钥匙串中，用于查看和处理收到的邀请。"))
         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-      SecureField(L("GitHub 个人访问令牌"), text: $token).textFieldStyle(.roundedBorder)
+      SecureField(L("邀请专用令牌"), text: $token).textFieldStyle(.roundedBorder)
         .onSubmit { verify() }
       HStack {
         Link(L("在 GitHub 创建令牌"),

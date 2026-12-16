@@ -6,6 +6,7 @@ struct MemberDirectory: Codable, Sendable {
   let members: [GitHubMember]
   let fetched: Date
   var roles: [String: String]? = nil
+  var usesBrowserAuthorization: Bool? = nil
 }
 
 // The profile stays on this Mac. Only selected assignees and the author of
@@ -22,6 +23,22 @@ struct CollaborationProfile: Codable {
   var browserAccount: GitHubMember?
   var browserClientID: String?
   var browserRepositories: [String]?
+  var browserRepositoryAccess: Bool?
+  var browserCollaborationAccess: Bool?
+
+  var hasBrowserRepositoryAccess: Bool {
+    browserRepositoryAccess ?? (browserRepositories?.isEmpty == false)
+  }
+
+  // Legacy logins requested repo alone. Preserve that scope on renewal.
+  var browserAccess: GitHubOAuth.Access {
+    guard hasBrowserRepositoryAccess else { return .invitations }
+    return browserCollaborationAccess == true ? .collaboration : .repository
+  }
+
+  mutating func allowBrowser(for repo: GitHubRepository) {
+    browserRepositories = Set((browserRepositories ?? []) + [repo.path.lowercased()]).sorted()
+  }
 
   var loginClientID: String {
     GitHubOAuth.bundledID.isEmpty ? browserClientID ?? "" : GitHubOAuth.bundledID
@@ -79,6 +96,10 @@ struct CollaborationProfile: Codable {
     if profile.browserAccount?.valid != true {
       profile.browserAccount = nil
       profile.browserRepositories = nil
+      profile.browserRepositoryAccess = nil
+      profile.browserCollaborationAccess = nil
+    } else if profile.browserRepositoryAccess == nil && profile.hasBrowserRepositoryAccess {
+      profile.browserRepositoryAccess = true
     }
     return profile
   }
@@ -184,6 +205,16 @@ enum CollaborationTokenKind: CaseIterable {
 }
 
 struct MemberService: Sendable {
+  struct InvalidCredential: LocalizedError {
+    var errorDescription: String? { L("GitHub 令牌无效或已过期，请重新验证。") }
+  }
+
+  struct OutgoingInvitationsUnavailable: LocalizedError {
+    var errorDescription: String? {
+      L("查看已发出的邀请需要仓库管理权限。细粒度令牌还需 Administration 读取权限。")
+    }
+  }
+
   var browserSecrets: any SyncSecrets = SyncKeychain(
     service: (Bundle.main.bundleIdentifier ?? "app.daypick.desktop") + ".github-oauth", scope: .account)
   var secrets: any SyncSecrets = SyncKeychain(
@@ -220,16 +251,20 @@ struct MemberService: Sendable {
     if status == 429 || http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0" {
       throw Issue(L("GitHub 请求次数已达上限，请稍后重试。"))
     }
+    let listsOutgoingInvitations = method == "GET" && url.path.hasPrefix("/repos/") &&
+      url.path.hasSuffix("/invitations")
     switch status {
-    case 401: throw Issue(L("GitHub 令牌无效或已过期，请重新验证。"))
+    case 401: throw InvalidCredential()
     case 404 where path.hasPrefix("user/repository_invitations/"):
       throw Issue(L("邀请已失效或无法访问，请刷新收到的邀请。"))
     case 403 where path.hasPrefix("user/repository_invitations"), 404 where path.hasPrefix("user/repository_invitations"):
       throw Issue(L("无法访问收到的邀请，请检查邀请令牌的权限。"))
+    case let status where (status == 403 || status == 404) && listsOutgoingInvitations:
+      throw OutgoingInvitationsUnavailable()
     case 404 where path.hasPrefix("users/"): throw Issue(L("找不到该 GitHub 用户，请检查用户名。"))
     case 404 where method == "DELETE": throw Issue(L("邀请可能已失效或被接受，请刷新列表。"))
     case 403, 404:
-      if method != "GET" || path.contains("/invitations?") {
+      if method != "GET" {
         throw Issue(L("请确认账号有仓库管理权限，令牌已授权此仓库的「Administration」读写，并检查组织的邀请限制。"))
       }
       throw Issue(L("无法读取 GitHub 数据，请检查仓库和令牌权限。"))
@@ -255,6 +290,10 @@ struct MemberService: Sendable {
     let viewer = try JSONDecoder().decode(GitHubMember.self, from: account.data)
     guard viewer.valid else { throw Issue(L("无法确认 GitHub 用户。")) }
     return viewer
+  }
+
+  func verifyAccess(to repo: GitHubRepository, token: String) async throws {
+    _ = try await request("repos/\(repo.path)", token: token)
   }
 
   func load(_ repo: GitHubRepository, token: String) async throws -> MemberDirectory {
@@ -309,6 +348,10 @@ struct MemberService: Sendable {
 }
 
 extension Store {
+  var browserAccountForCollaboration: GitHubMember? {
+    profile.browserAccess == .collaboration ? profile.browserAccount : nil
+  }
+
   func setLocalName(_ value: String) throws {
     let name = value.clean
     guard !name.isEmpty, name.utf16.count <= 40,
@@ -321,19 +364,38 @@ extension Store {
   }
 
   func memberToken(for repo: GitHubRepository) async throws -> String {
-    let secrets = memberService.secrets
-    let saved: String?
-    do { saved = try await Task.detached { try secrets.read(repo.path) }.value }
-    catch { throw Issue(L("无法从本机钥匙串读取 GitHub 令牌。")) }
-    guard let saved else { throw Issue(L("请先验证 GitHub 身份。")) }
-    guard sync.repository == repo, profile.directory?.path.lowercased() == repo.path.lowercased()
+    guard let directory = profile.directory else { throw Issue(L("请先验证 GitHub 身份。")) }
+    guard sync.repository == repo, directory.path.lowercased() == repo.path.lowercased()
     else { throw Issue(L("仓库已切换，请重新打开协作者管理。")) }
+    let browser = directory.usesBrowserAuthorization == true ? directory.viewer : nil
+    let token = try await readMemberToken(for: repo, browser: browser)
+    guard sync.repository == repo, profile.directory?.viewer.id == directory.viewer.id,
+      profile.directory?.usesBrowserAuthorization == directory.usesBrowserAuthorization
+    else { throw Issue(L("仓库或账号已切换，请重新打开协作者管理。")) }
+    return token
+  }
+
+  private func readMemberToken(for repo: GitHubRepository, browser: GitHubMember?) async throws -> String {
+    if let browser, browserAccountForCollaboration?.id != browser.id {
+      throw Issue(L("此仓库的 GitHub 登录授权已失效，请重新验证仓库协作权限。"))
+    }
+    let secrets = browser == nil ? memberService.secrets : memberService.browserSecrets
+    let key = browser.map { String($0.id) } ?? repo.path
+    let saved: String?
+    do { saved = try await Task.detached { try secrets.read(key) }.value }
+    catch { throw Issue(L("无法从本机钥匙串读取 GitHub 令牌。")) }
+    if let browser, browserAccountForCollaboration?.id != browser.id || saved?.hasPrefix("gho_") != true {
+      throw Issue(L("此仓库的 GitHub 登录授权已失效，请重新验证仓库协作权限。"))
+    }
+    guard let saved else { throw Issue(L("请先验证 GitHub 身份。")) }
     return saved
   }
 
-  func manageInvitation(_ action: InvitationAction, for repo: GitHubRepository) async throws -> String {
+  func manageInvitation(_ action: InvitationAction, for repo: GitHubRepository,
+    confirmedViewerID: Int64? = nil) async throws -> String {
     let token = try await memberToken(for: repo)
-    guard let viewer = profile.directory?.viewer else { throw Issue(L("请先验证 GitHub 身份。")) }
+    guard let viewer = profile.directory?.viewer, confirmedViewerID == nil || confirmedViewerID == viewer.id
+    else { throw Issue(L("仓库或账号已切换，请重新打开协作者管理。")) }
     // GitHub's add endpoint can also change an existing collaborator's role.
     // Recheck the confirmed identity and both lists immediately before a write.
     let current = try await memberService.pending(repo, token: token)
@@ -350,6 +412,9 @@ extension Store {
         $0.id == user.id || $0.login.caseInsensitiveCompare(user.login) == .orderedSame
       }) else { throw Issue(L("该用户已经是仓库协作者，无需邀请。")) }
     case .cancel(let invitation):
+      guard try await memberService.viewer(token: token).id == viewer.id else {
+        throw Issue(L("GitHub 身份已更换，请重新验证。"))
+      }
       guard current.contains(where: {
         $0.id == invitation.id && $0.invitee?.id == invitation.invitee?.id
       }) else { throw Issue(L("邀请可能已失效或被接受，请刷新列表。")) }
@@ -361,18 +426,61 @@ extension Store {
     return try await memberService.apply(action, repo: repo, token: token)
   }
 
-  func refreshMembers(token: String = "") async throws {
-    guard let repo = sync.repository else { throw Issue(L("请先连接 GitHub 仓库。")) }
-    guard !loadingMembers else { return }
+  func refreshMembers(token: String = "", usingBrowserAuthorization: Bool = false,
+    for address: String? = nil) async throws {
+    let target: SyncInfo
+    if let address {
+      guard usingBrowserAuthorization, let linked = connection(address), profile.usesBrowser(for: address)
+      else { throw Issue(L("仓库状态已变更。")) }
+      target = linked
+    } else {
+      target = sync
+    }
+    guard let targetAddress = target.address, let repo = target.repository else {
+      throw Issue(L("请先连接 GitHub 仓库。"))
+    }
+    if loadingMembers {
+      if usingBrowserAuthorization { throw Issue(L("正在读取 GitHub 参与者…")) }
+      return
+    }
     loadingMembers = true
     defer { loadingMembers = false }
     let entered = token.clean
-    let credential = entered.isEmpty ? try await memberToken(for: repo) : entered
-    let directory = try await memberService.load(repo, token: credential)
+    let previous = profile.members(for: target)
+    let browser: GitHubMember?
+    let credential: String
+    if usingBrowserAuthorization {
+      guard entered.isEmpty, previous == nil, let account = browserAccountForCollaboration else {
+        throw Issue(L("此仓库的 GitHub 登录授权已失效，请重新验证仓库协作权限。"))
+      }
+      browser = account
+      credential = try await readMemberToken(for: repo, browser: account)
+    } else {
+      browser = entered.isEmpty && previous?.usesBrowserAuthorization == true ? previous?.viewer : nil
+      credential = entered.isEmpty ? try await memberToken(for: repo) : entered
+    }
+    var directory = try await memberService.load(repo, token: credential)
     try Task.checkCancellation()
-    guard sync.repository == repo else { throw Issue(L("仓库已切换，请重新选择。")) }
+    let current = profile.members(for: target)
+    guard connection(targetAddress)?.repository == repo, address != nil || sync.repository == repo,
+      current?.viewer.id == previous?.viewer.id, current?.usesBrowserAuthorization == previous?.usesBrowserAuthorization else {
+      throw Issue(L("仓库已切换，请重新选择。"))
+    }
+    if entered.isEmpty, let previous, previous.viewer.id != directory.viewer.id {
+      throw Issue(L("GitHub 身份已更换，请重新验证。"))
+    }
+    if let browser {
+      guard directory.viewer.id == browser.id, browserAccountForCollaboration?.id == browser.id else {
+        throw Issue(L("GitHub 身份已更换，请重新验证。"))
+      }
+      directory.usesBrowserAuthorization = true
+    }
     var next = profile
-    next.directory = directory
+    if sync.repository == repo {
+      next.directory = directory
+    } else {
+      next.otherDirectories = (next.otherDirectories ?? []) + [directory]
+    }
     if !entered.isEmpty {
       do { try memberService.secrets.write(entered, for: repo.path) }
       catch { throw Issue(L("无法在本机钥匙串保存 GitHub 令牌。")) }
@@ -380,18 +488,25 @@ extension Store {
     try next.save(to: root)
     profile = next
     // Preserve a removed assignee until the user explicitly reassigns or clears the draft.
-    let refreshed = Dictionary(uniqueKeysWithValues: directory.members.map { ($0.id, $0) })
-    draftAssignees = draftAssignees.map { refreshed[$0.id] ?? $0 }
+    if sync.repository == repo {
+      let refreshed = Dictionary(uniqueKeysWithValues: directory.members.map { ($0.id, $0) })
+      draftAssignees = draftAssignees.map { refreshed[$0.id] ?? $0 }
+    }
   }
 
   func clearMembers() throws {
     guard let directory = profile.directory else { return }
     var next = profile
     next.directory = nil
-    do { try memberService.secrets.remove(directory.path) }
-    catch { throw Issue(L("无法移除本机钥匙串中的 GitHub 令牌。")) }
+    try next.save(to: root)
+    if directory.usesBrowserAuthorization != true {
+      do { try memberService.secrets.remove(directory.path) }
+      catch {
+        try profile.save(to: root)
+        throw Issue(L("无法移除本机钥匙串中的 GitHub 令牌。"))
+      }
+    }
     profile = next
     draftAssignee = nil
-    try next.save(to: root)
   }
 }

@@ -63,7 +63,7 @@ Daypick 仅提供 macOS 客户端。SwiftUI 和 AppKit 负责界面。任务、�
 
 选择「退出故事」并确认后，故事仅从这台 Mac 的列表移除。重启或同步其他故事时，它不会重新出现。退出不会修改仓库内容、协作者权限或其他设备的列表。有尚未同步的共享修改时，Daypick 会先在本机 Backups 文件夹生成加密备份。退出全部共享故事后会暂停同步。如果列表已空，会自动创建一个本机故事。要重新加入，点头像 →「选择故事…」，勾选要加入的故事后点「更新」。
 
-只有在「协作与署名」验证为仓库所有者的账号，才能在 Daypick 中修改共享故事名称或删除共享故事。未验证身份时，加入的故事会显示仓库所有者头像，当前设备首次发布的故事省略头像。组织管理员身份不等同于仓库所有者。客户端在合并和上传时也会检查改名和删除操作，GitHub 仓库的写入权限保持不变。
+只有在「署名与仓库权限」验证为仓库所有者的账号，才能在 Daypick 中修改共享故事名称或删除共享故事。未验证身份时，加入的故事会显示仓库所有者头像，当前设备首次发布的故事省略头像。组织管理员身份不等同于仓库所有者。客户端在合并和上传时也会检查改名和删除操作，GitHub 仓库的写入权限保持不变。
 
 旧连接会在更新时根据上次同步的加密快照核对已有故事，无法验证时停止上传。旧仓库首次转换需要读取整份加密快照。首次写入前会提示「转换并更新」。转换会保留其他故事和既有历史，旧版客户端无法读取新格式，请所有协作者先升级。
 
@@ -76,28 +76,27 @@ Daypick 仅提供 macOS 客户端。SwiftUI 和 AppKit 负责界面。任务、�
 ## GitHub 浏览器登录
 
 - 右上角头像 →「登录 GitHub」。无需先连接仓库。纯本地使用无需登录或配置 Client ID。
-- Daypick 已内置公开的 OAuth Client ID，点「登录 GitHub」会自动获取验证码，无需注册应用或填写 Client ID。自行构建时如需使用其他 OAuth App，请在 [GitHub 注册应用](https://github.com/settings/applications/new) 并启用 Device Flow，通过构建环境变量 `DAYPICK_GITHUB_CLIENT_ID` 覆盖默认值。只使用公开的 Client ID，切勿填入 Client Secret 或访问令牌。
+- Daypick 已内置公开的 OAuth Client ID。打开登录面板后，直接点「获取 GitHub 验证码」即可。自行构建时如需使用其他 OAuth App，请在 [GitHub 注册应用](https://github.com/settings/applications/new) 并启用 Device Flow，通过构建环境变量 `DAYPICK_GITHUB_CLIENT_ID` 覆盖默认值。只使用公开的 Client ID，切勿填入 Client Secret 或访问令牌。
 - 获取验证码后点「复制验证码并打开 GitHub」，在 GitHub 页面核对应用后粘贴验证码并同意授权。授权完成后会显示「收到的邀请」。等待时关闭面板会取消本次登录。详细流程见 [GitHub 设备授权说明](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)。
-- 首次登录只申请 `repo:invite`。接受邀请后，已有可用的 SSH 或 HTTPS 凭据可直接继续。没有 Git 凭据时可在「加入故事」里点「授权仓库同步…」，用同一账号再次授权。GitHub 的 [`repo` 权限](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps) 覆盖账号有权访问的公开和私有仓库，含代码读写等权限。Daypick 仅为你逐一授权的仓库使用此凭据，通过系统 Git 的 HTTPS 连接传输加密数据。
+- 默认只申请 `repo:invite`。如果希望一次完成浏览器授权，在获取验证码前勾选「同时授权仓库同步与协作」。GitHub 的 [`repo` 权限](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps) 覆盖账号有权访问的公开和私有仓库，含代码读写。合并授权还会申请 `read:org`，可读取组织和团队成员关系及组织项目，GitHub 要求用它验证协作者名单。接受邀请后输入工作区加密口令，再选择并加入故事。Daypick 会为该仓库复用 GitHub 授权，并一并验证读取协作者名单的权限。发送或撤销邀请需具备仓库管理权限。也可使用本机 Git 凭据。已有登录可以在「署名与仓库权限」里点「授权仓库同步与协作…」，为当前账号补授缺少的权限。
 - 头像 →「退出账号」。核对账号、共享故事和连接数量后再确认。确认后仅从这台 Mac 移除该账号的共享故事、仓库连接和 Daypick 登录凭据。**这些故事的草稿和未同步修改会丢失**，请先同步要保留的内容。只想断开连接并保留故事时，选择「断开仓库连接…」。
 - 退出保留本机私人故事、其他账号及其草稿。Daypick 按仓库已验证身份、接受邀请时记录的账号或该仓库的浏览器授权识别连接。无法确认归属的旧连接会保留。如果列表已空，会新建空白的「我的故事」。系统 Git 凭据、GitHub 仓库内容和成员权限不变。如需撤销 GitHub 端的授权，在 [GitHub 已授权应用](https://github.com/settings/applications) 中处理。浏览器身份不授予仓库管理、所有者或署名权限。
 
 ## 协作者管理
 
 - 在头像菜单或「收到的邀请」里接受邀请后，输入邀请人提供的工作区加密口令并按回车，勾选要加入的故事后点「加入故事」。取消后可以从头像菜单重新连接。
-- 发送邀请的入口在右上角头像 →「协作者管理」。连接仓库并在「协作与署名」验证 GitHub 身份后，可以查看协作者的头像、用户名和权限。
-- 发送或撤销邀请需要仓库管理员权限。管理员可在 GitHub 为目标仓库单独授权细粒度令牌的「Administration」读写权限，再到「协作与署名」更换令牌。只需要指派任务时保留元数据读取权限即可。详见 [GitHub 协作者接口](https://docs.github.com/en/rest/collaborators/collaborators#add-a-repository-collaborator) 和 [仓库邀请接口](https://docs.github.com/en/rest/collaborators/invitations)。
+- 在右上角头像 →「协作者管理」查看当前仓库的成员权限。在「已发出的邀请」发送或撤销邀请，这两项操作需要仓库管理权限。使用细粒度令牌管理邀请时，为此仓库开启「Administration」读写，再到「署名与仓库权限」更换令牌。只需要指派任务时，保留元数据读取权限即可。详见 [GitHub 协作者接口](https://docs.github.com/en/rest/collaborators/collaborators#add-a-repository-collaborator) 和 [仓库邀请接口](https://docs.github.com/en/rest/collaborators/invitations)。
 - 输入完整的 GitHub 用户名，点「查找」。核对头像、账号、仓库后点「邀请」并确认。邀请授予整个仓库的读写权限。GitHub 可能向对方发送通知，Daypick 不会传递工作区加密口令。
-- 在「待接受」中查看尚未接受的邀请，点「撤销」并确认即可撤回。接受后，下一次打开负责人选择器或刷新时会更新名单。任务指派只搜索已加入的协作者，搜索无结果时不会显示邀请入口。
+- 在「已发出的邀请」查看尚未接受的邀请，点「撤销」并确认即可撤回。接受后，下一次打开负责人选择器或刷新时会更新名单。任务指派只搜索已加入的协作者。
 
 ## 任务指派与变更署名
 
-1. 在头像菜单 →「协作与署名」使用自己的 GitHub 账号。Daypick 调用 [GET /user](https://docs.github.com/en/rest/users/users#get-the-authenticated-user) 验证账号，再[读取仓库协作者](https://docs.github.com/en/rest/collaborators/collaborators#list-repository-collaborators)。后者要求写入、维护或管理权限。组织仓库还要求组织成员身份，外部协作者即使用 classic 也无法通过此检查。工作区同步单独使用 Git 凭据。
+1. 在「协作者管理」或「署名与仓库权限」选择使用已有 GitHub 授权。Daypick 会[验证账号](https://docs.github.com/en/rest/users/users#get-the-authenticated-user)，再[读取当前仓库的协作者](https://docs.github.com/en/rest/collaborators/collaborators#list-repository-collaborators)。读取名单要求写入、维护或管理权限。组织仓库还要求组织成员身份。GitHub 要求其他权限时，可以展开「使用仓库令牌」。
    - **仓库所有者或符合条件的组织成员**优先使用[细粒度令牌](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)。链接预填名称、说明、资源所有者、30 天有效期和 Metadata 只读。手动选择 Only select repositories，仅选当前仓库。指派任务无需 Contents 或 Administration。组织可能要求审批。
    - **受邀加入他人个人仓库**时，请先接受邀请。细粒度令牌不能授权此类仓库。使用受邀账号切换到 classic，手动选择短有效期，核对预选的 `repo` 和 `read:org`，未选时手动补齐。两项均为名单接口所需。按 [GitHub 的范围说明](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)，`repo` 可在账号权限内读写公开和私有仓库代码、管理邀请等，无法限定到单个仓库。`read:org` 可读取组织和团队成员关系及组织项目。泄露会暴露这些权限。仅处理收到的邀请可走单独的「收到的邀请」流程，使用 `repo:invite`。
-2. 在客户端输入令牌，点「验证并保存」。验证、打开协作者管理、打开负责人选择器或手动刷新时，应用向 GitHub 查询账号和仓库协作者。令牌保存在本机钥匙串，参与者列表缓存在工作区目录下的 collaboration.json。离线时使用上次验证的账号和列表。更换账号或成员变动后，请在此处更换账号或刷新列表。「移除本机令牌」仅清理本机，若要撤销令牌请前往 GitHub。
+2. 使用仓库令牌时，在客户端输入令牌并点「验证并保存」。令牌保存在本机钥匙串，参与者列表缓存在工作区目录下的 collaboration.json。离线时使用上次验证的账号和列表。「移除此仓库的协作授权」清理当前仓库在本机的协作验证和缓存。GitHub 登录过期时，可以在「收到的邀请」重新验证同一账号。
 3. 添加卡片时点人形图标，在当前 GitHub 仓库的协作者中勾选一人或多人，也可留空。当前仓库中，只有与已验证账号 GitHub ID 相同的一行会显示「本地署名 @账号」，可搜署名或账号。其他人显示 GitHub 账号。署名来自这台 Mac 的 collaboration.json，默认是 Mac 短用户名。修改署名不会改写任务、负责人或历史。支持上下键移动、空格勾选，搜索框为空时按回车完成。卡片右上角显示负责人头像，超过三人时显示前两人和剩余人数。悬停查看完整名单，头像在这台 Mac 上缓存一天，各页面共用。过期后会在下次显示时刷新，离线时保留已有头像，无缓存时显示用户名首字母。头像缓存不随工作区备份或同步。在右侧详情栏改派或清空负责人会立即生效，独立任务编辑窗口仍需点击「保存」。刷新后，已离开仓库的负责人可保留或移除，移除后无法再选。
-4. 打开「主支线图」→「变更记录」查看每条任务记录的更新人。点击任务名可查看当时的负责人。未验证 GitHub 身份时默认使用 Mac 的短用户名，显示「本地」，可在「协作与署名」修改。新署名只影响后续操作，缺少署名的旧记录显示「未记录」。
+4. 打开「主支线图」→「变更记录」查看每条任务记录的更新人。点击任务名可查看当时的负责人。未验证 GitHub 身份时默认使用 Mac 的短用户名，显示「本地」，可在「署名与仓库权限」修改。新署名只影响后续操作，缺少署名的旧记录显示「未记录」。
 
 任务负责人和每条变更的署名随工作区加密备份和手动同步。多人同时改派同一任务时，以最后一次修改的整组负责人为准。其他协作者更新工作区后即可看到。指派只在 Daypick 内生效，不会创建 GitHub Issue 或发送通知。
 
