@@ -226,6 +226,7 @@ struct WorkspaceStorage {
     return result
   }
 
+  #if DAYPICK_TEST
   // Excluded stories come only from the verified parent. Preserve interleaved lines.
   private func withParent(_ base: Value, active: Value, left: Set<String>) throws -> Value {
     if left.isEmpty { return active }
@@ -241,6 +242,7 @@ struct WorkspaceStorage {
     try WorkspaceValidation.validate(.array(result))
     return .array(result)
   }
+  #endif
 
   private func accept(_ incoming: Value, sync: Value, workspace: inout Value,
     dropSamples: Bool, drafts: [[String]], only: String? = nil) throws {
@@ -345,15 +347,17 @@ struct WorkspaceStorage {
       else { throw Issue(L("仓库状态已变更。")) }
       target = found
     } else { target = workspace["sync"] }
-    let left = Set(target["leftStoryIDs"].rows.compactMap(\.text))
     switch action {
     case "repos":
       guard workspace["repos"].isArray else { throw Value.invalid }
       return workspace["repos"].json
     case "shared": return try shared(workspace, sync: target).json
+    #if DAYPICK_TEST
     case "withParent":
+      let left = Set(target["leftStoryIDs"].rows.compactMap(\.text))
       return try withParent(input("base"), active: shared(workspace, sync: target), left: left).json
     case "reconcile":
+      let left = Set(target["leftStoryIDs"].rows.compactMap(\.text))
       let base = try input("base"), remote = try input("remote")
       let local = try withParent(base, active: shared(workspace, sync: target), left: left)
       var result = try WorkspaceMerge().merge(base: base, local: local, remote: remote)
@@ -361,6 +365,7 @@ struct WorkspaceStorage {
         result["content"] = .string(try withParent(remote, active: Value(content), left: left).json)
       }
       return result.json
+    #endif
     case "putConnection":
       put(try syncInfo(), in: &workspace)
       return workspace.json
@@ -386,10 +391,12 @@ struct WorkspaceStorage {
       let saved = try input("current")
       saveConnections(connections(saved), in: &workspace)
       return workspace.json
+    #if DAYPICK_TEST || DAYPICK_TEST_FIXTURES
     case "sync":
       workspace["initialSampleHash"] = .missing
       workspace["sync"] = try syncInfo()
       return workspace.json
+    #endif
     case "acceptShared":
       try accept(input("content"), sync: syncInfo(), workspace: &workspace,
         dropSamples: fields["dropSamples"] as? Bool == true, drafts: fields["draftCopies"] as? [[String]] ?? [],

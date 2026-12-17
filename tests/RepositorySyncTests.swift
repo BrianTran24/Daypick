@@ -219,7 +219,7 @@ private actor InvitationServer {
     var chosen = [GitHubMember]()
     both[1].toggle(in: &chosen)
     precondition(chosen == [renamed])
-    precondition(AssigneeChoice.display(other, names: ["20": "bad\nname"]) == "@editor")
+    precondition(other.displayName(using: ["20": "bad\nname"]) == "@editor")
     precondition(rows("", name: "  ").last?.label == "@new-login")
     precondition(selected == [former, viewer])
     let unavailable = rows("former")[0]
@@ -341,7 +341,7 @@ private actor InvitationServer {
     try reopened.setLocalName("Bruce")
     try reopened.setLocalName("Bruce", for: address)
     let cached = device().profile
-    let choices = AssigneeChoice.rows(directory: cached.directory, names: cached.assigneeNames(in: cached.directory),
+    let choices = AssigneeChoice.rows(directory: cached.directory, names: cached.displayNames(for: reopened.sync.repository),
       selection: [recipient], search: "Bruce")
     precondition(choices.count == 1 && choices[0].label == "Bruce" && choices[0].member == viewer)
     let unchangedTasks = try reopened.query("repos")

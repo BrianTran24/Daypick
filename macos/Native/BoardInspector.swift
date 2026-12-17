@@ -53,6 +53,7 @@ private struct InspectorCloseButton: View {
 
 // Render historical values directly, without any bindings to the current task.
 private struct SnapshotInspector: View {
+  @EnvironmentObject private var store: Store
   @Environment(\.boardColumns) private var columns
   let task: Item
   let branch: String
@@ -74,7 +75,7 @@ private struct SnapshotInspector: View {
             Text(columns.column(task.status).displayName)
           }
           Label(branch, systemImage: "arrow.triangle.branch")
-          Label(task.assignees.isEmpty ? L("未指派") : task.assignees.labels, systemImage: "person.2")
+          Label(task.assignees.isEmpty ? L("未指派") : store.assigneeLabels(task.assignees), systemImage: "person.2")
           Label(task.deadline.map(Clock.stamp) ?? L("未设置截止日期"), systemImage: "calendar")
           Label { Text(L("%1$@优先级", L(priorities[task.priority]))) } icon: { PriorityFlag(priority: task.priority) }
           if !task.selectedTags.isEmpty {

@@ -6,9 +6,10 @@ struct GitHubAvatar: View {
   private let size: CGFloat
   private let hasUpdate: Bool
   private let filtered: Bool
+  private let displayName: String?
 
-  init(member: GitHubMember, size: CGFloat) {
-    self.init(source: AvatarSource(member: member), size: size, memberID: member.id)
+  init(member: GitHubMember, size: CGFloat, displayName: String? = nil) {
+    self.init(source: AvatarSource(member: member), size: size, memberID: member.id, displayName: displayName)
   }
 
   init(repository: GitHubRepository, directory: MemberDirectory?, size: CGFloat) {
@@ -16,12 +17,13 @@ struct GitHubAvatar: View {
   }
 
   init(source: AvatarSource?, size: CGFloat, memberID: Int64? = nil,
-    hasUpdate: Bool = false, filtered: Bool = false) {
+    hasUpdate: Bool = false, filtered: Bool = false, displayName: String? = nil) {
     self.source = source
     self.memberID = memberID
     self.size = size
     self.hasUpdate = hasUpdate
     self.filtered = filtered
+    self.displayName = displayName
   }
 
   var body: some View {
@@ -32,7 +34,8 @@ struct GitHubAvatar: View {
           if let image = entry.image {
             Image(decorative: image, scale: 1).resizable().scaledToFill()
           } else {
-            Text(source.initial)
+            let initial = displayName.flatMap { $0.drop(while: { $0 == "@" }).first }.map { String($0).uppercased() }
+            Text(initial ?? source.initial)
               .font(.system(size: size * 0.52, weight: .semibold, design: .rounded))
               .foregroundStyle(memberID == nil ? Color.accentColor : .white)
               .frame(width: size, height: size)

@@ -16,10 +16,10 @@ extension Color {
 }
 
 extension Item {
-  func taskLabel(_ columns: [BoardColumn], origin: String? = nil) -> String {
+  func taskLabel(_ columns: [BoardColumn], origin: String? = nil, assigneeLabels: String) -> String {
     let tagNames = tags?.map(\.name).joined(separator: L("、")) ?? ""
     return [
-      title, columns.column(status).displayName, origin ?? "", assignees.isEmpty ? "" : L("负责人 ") + assignees.labels,
+      title, columns.column(status).displayName, origin ?? "", assignees.isEmpty ? "" : L("负责人 ") + assigneeLabels,
       L("%1$@优先级", L(priorities[priority])), stamp, tagNames, notes,
     ]
     .filter { !$0.isEmpty }.joined(separator: L("，"))
@@ -168,6 +168,7 @@ struct BranchGraph: View {
       LazyVStack(alignment: .leading, spacing: 0) {
         ForEach(events) { e in
           let branch = e.source ?? e.branch
+          let authorName = e.author.map { store.profile.displayName($0, for: store.storyRepository) }
           let color = layout.rows.first { $0.id == branch }?.color ?? .branch(space.colorSlot(branch))
           HStack(spacing: 16) {
             Image(systemName: e.kind == "merge" ? "arrow.triangle.merge" : "circle.fill").font(
@@ -185,10 +186,10 @@ struct BranchGraph: View {
                 }
                 .buttonStyle(.plain).lineLimit(1)
                 .foregroundStyle(snapshot?.id == e.id && selectedID != nil ? Color.accentColor : .primary)
-                Text(L("更新人 ") + (e.author?.label ?? L("未记录")))
+                Text(L("更新人 ") + (authorName ?? L("未记录")))
                   .font(DaypickStyle.detail).foregroundStyle(.secondary)
                   .lineLimit(1).truncationMode(.middle)
-                  .help(e.author?.label ?? L("此历史记录没有署名"))
+                  .help(authorName ?? L("此历史记录没有署名"))
               }
               TagDots(tags: t.tags ?? [], limit: 2)
               Spacer()
@@ -196,8 +197,8 @@ struct BranchGraph: View {
               Text(t.stamp).frame(width: 120, alignment: .trailing)
             } else {
               Text(e.displayTitle).fontWeight(.medium)
-              if let author = e.author {
-                Text(author.label).font(DaypickStyle.detail).foregroundStyle(.secondary)
+              if let authorName {
+                Text(authorName).font(DaypickStyle.detail).foregroundStyle(.secondary)
               }
             }
           }.padding(.horizontal, 10).frame(height: e.task == nil ? 44 : 54)
@@ -332,7 +333,7 @@ struct BranchGraph: View {
       .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: active)
     }
     .buttonStyle(.plain)
-    .accessibilityLabel(item.taskLabel(columns, origin: row.name) + (row.completed ? L("，支线已完成，只读") : ""))
+    .accessibilityLabel(item.taskLabel(columns, origin: row.name, assigneeLabels: store.assigneeLabels(item.assignees)) + (row.completed ? L("，支线已完成，只读") : ""))
     .accessibilityAddTraits(selected ? .isSelected : [])
     .onHover { inside in
       guard inside || hovered?.id == node.id else { return }

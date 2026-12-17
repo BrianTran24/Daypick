@@ -288,8 +288,10 @@ struct AccountSignOut: Equatable {
   func hasChanges(in info: SyncInfo) -> Bool {
     info.address.map { pendingAddresses.contains($0) } ?? false
   }
+  #if DAYPICK_TEST
   private(set) var mergeReview: MergeReview?
   func cancelReview() { mergeReview = nil }
+  #endif
   var hasSyncUpdate: Bool { connections.contains { $0.hasUpdate } }
   var connections: [SyncInfo] { workspace?.connections ?? [] }
   func connection(_ address: String) -> SyncInfo? {
@@ -495,7 +497,9 @@ struct AccountSignOut: Equatable {
     undoJSON = nil
     undoStories.removeAll()
     notice = nil
+  #if DAYPICK_TEST
     if let review = mergeReview, target.addresses.contains(review.address) { cancelReview() }
+  #endif
     checkError = nil
     if connections.isEmpty { monitor?.cancel() }
   }
@@ -739,7 +743,12 @@ struct AccountSignOut: Equatable {
       }
     }
     var request = fields
-    if ["shared", "withParent", "reconcile"].contains(action), request["target"] == nil {
+    #if DAYPICK_TEST
+    let scoped = ["shared", "withParent", "reconcile"].contains(action)
+    #else
+    let scoped = action == "shared"
+    #endif
+    if scoped, request["target"] == nil {
       request["target"] = sync.address
     }
     return try storage.run(json, action, request)
@@ -846,11 +855,13 @@ struct AccountSignOut: Equatable {
       return false
     }
   }
+  #if DAYPICK_TEST || DAYPICK_TEST_FIXTURES
   @discardableResult func setRepository(_ connection: (address: String, needsPull: Bool)?) -> Bool {
     var next = SyncInfo(address: connection?.address, needsPull: connection?.needsPull)
     if connection?.needsPull == false, let story = workspace?.space.storyID { next.storyIDs = [story] }
     return change("sync", ["sync": next.dictionary])
   }
+  #endif
   private(set) var requiresCredentialCleanup = false
 
   // Discard previous authentication without removing stories or changing their
@@ -1041,7 +1052,9 @@ struct AccountSignOut: Equatable {
     }
     let value = try storage.commit(previous, previous: workspace, commands: commands)
     try apply(storage.run(value, "putConnection", ["sync": next.dictionary]))
+    #if DAYPICK_TEST
     cancelReview()
+    #endif
     undoJSON = nil
     notice = nil
     if workspace.space.storyID == id { filter = -1 }
@@ -1073,7 +1086,9 @@ struct AccountSignOut: Equatable {
 
   private func forgetConnection(_ address: String) async {
     monitor?.cancel()
+    #if DAYPICK_TEST
     cancelReview()
+    #endif
     checkError = nil
     if let path = try? GitHubRepository(address).path.lowercased(),
       profile.browserRepositories?.contains(path) == true {
@@ -1109,6 +1124,7 @@ struct AccountSignOut: Equatable {
     try apply(query("putConnection", ["sync": next.dictionary]))
   }
 
+  #if DAYPICK_TEST
   func enableSync(_ info: SyncInfo, password: String, accepting remote: RemoteVersion? = nil)
     async throws
   {
@@ -1212,6 +1228,7 @@ struct AccountSignOut: Equatable {
     }
     finishConnection(path)
   }
+  #endif
 
   private func finishConnection(_ path: String) {
     if let user = inbox.viewer, let joined = profile.joinedRepositories?[String(user.id)],
@@ -1433,7 +1450,9 @@ struct AccountSignOut: Equatable {
       if json != preparedFor { (value, decoded) = try candidate() }
       try apply(value, snapshot: decoded, draftCopies: copies)
       cacheSignatures(plan.signatures, for: path, sent: signature)
+      #if DAYPICK_TEST
       cancelReview()
+      #endif
       if (replacing || !binding.isEmpty) && (story == nil || story == self.workspace?.space.storyID) {
         undoJSON = nil
         notice = nil
@@ -1455,6 +1474,7 @@ struct AccountSignOut: Equatable {
     throw Issue(L("仓库已变化，请再次更新。"))
   }
 
+  #if DAYPICK_TEST
   func previewUpdate(_ info: SyncInfo, password: String = "") async throws -> RemoteVersion? {
     guard let address = info.address else { throw Issue(L("请先连接仓库。")) }
     if info.paused { return nil }
@@ -1587,6 +1607,7 @@ struct AccountSignOut: Equatable {
     }
     return rows
   }
+  #endif
 
   func undo() {
     guard flushInspector() else { return }

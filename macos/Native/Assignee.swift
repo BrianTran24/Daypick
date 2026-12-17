@@ -1,19 +1,19 @@
 import SwiftUI
 
-extension Array where Element == GitHubMember {
-  var labels: String { map(\.label).joined(separator: L("、")) }
-}
-
 struct AssigneeAvatars: View {
+  @EnvironmentObject private var store: Store
   let members: [GitHubMember]
   var size: CGFloat = 21
-  var displayNames: String?
 
   var body: some View {
     let visible = members.prefix(members.count > 3 ? 2 : 3)
     let hidden = members.count - visible.count
+    let names = store.profile.displayNames(for: store.storyRepository)
+    let labels = members.map { $0.displayName(using: names) }.joined(separator: L("、"))
     HStack(spacing: -size * 0.28) {
-      ForEach(visible) { member in GitHubAvatar(member: member, size: size) }
+      ForEach(visible) { member in
+        GitHubAvatar(member: member, size: size, displayName: member.displayName(using: names))
+      }
       if hidden > 0 {
         Text("+\(hidden)").font(.system(size: 10, weight: .semibold, design: .rounded))
           .lineLimit(1).minimumScaleFactor(0.65)
@@ -21,17 +21,12 @@ struct AssigneeAvatars: View {
           .background(.background, in: Capsule())
       }
     }.fixedSize()
-      .help(displayNames ?? members.labels)
-      .accessibilityElement(children: .ignore).accessibilityLabel(L("负责人 ") + (displayNames ?? members.labels))
+      .help(labels)
+      .accessibilityElement(children: .ignore).accessibilityLabel(L("负责人 ") + labels)
   }
 }
 
 extension Store {
-  func assigneeLabels(_ members: [GitHubMember]) -> String {
-    let names = profile.assigneeNames(in: assigneeDirectory)
-    return members.map { AssigneeChoice.display($0, names: names) }.joined(separator: L("、"))
-  }
-
   func prepareAssignees(_ present: @escaping @MainActor () -> Void) -> Task<Void, Never>? {
     guard !busy else { return nil }
     guard let target = currentStoryTarget else { present(); return nil }
@@ -65,7 +60,7 @@ struct AssigneeRow: View {
         } else if members.isEmpty {
           Text(L("未指派")).foregroundStyle(Color.primary.opacity(0.48))
         } else {
-          AssigneeAvatars(members: members, size: 20, displayNames: labels)
+          AssigneeAvatars(members: members, size: 20)
           if members.count == 1 {
             Text(labels).lineLimit(1).truncationMode(.middle)
           }
@@ -95,7 +90,7 @@ struct MemberPicker: View {
   private var directory: MemberDirectory? { store.assigneeDirectory }
 
   var body: some View {
-    let rows = AssigneeChoice.rows(directory: directory, names: store.profile.assigneeNames(in: directory),
+    let rows = AssigneeChoice.rows(directory: directory, names: store.profile.displayNames(for: store.storyRepository),
       selection: selection, search: search)
     let current = rows.first { $0.id == cursor } ?? rows.first
     VStack(alignment: .leading, spacing: 9) {
@@ -190,7 +185,7 @@ struct MemberPicker: View {
     let selected = selection.contains { $0.id == choice.id }
     return Button { choice.toggle(in: &selection) } label: {
       HStack(spacing: 7) {
-        GitHubAvatar(member: choice.member, size: 20)
+        GitHubAvatar(member: choice.member, size: 20, displayName: choice.label)
         Text(choice.label).lineLimit(1).truncationMode(.middle).help(choice.label)
         if !choice.available {
           Text(L("仅可移除")).foregroundStyle(.secondary).fixedSize()
@@ -239,7 +234,7 @@ struct AttributionEditor: View {
   }
   private var savedName: String {
     if let info, let viewer = sharingViewer,
-      let saved = store.profile.assigneeNames(in: store.profile.members(for: info))[String(viewer.id)] { return saved }
+      let saved = store.profile.displayNames(for: info.repository)[String(viewer.id)] { return saved }
     return store.profile.localName(for: info?.repository)
   }
   private var unchanged: Bool {

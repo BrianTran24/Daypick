@@ -1,10 +1,10 @@
 import SwiftUI
 
-private func storyOwner(_ repo: GitHubRepository, directory: MemberDirectory?) -> some View {
-  GitHubAvatar(repository: repo, directory: directory, size: 17)
+private func storyOwner(_ repo: GitHubRepository, directory: MemberDirectory?, label: String) -> some View {
+  GitHubAvatar(source: AvatarSource(repository: repo, directory: directory), size: 17, displayName: label)
     .fixedSize()
-    .help(L("故事所有者 @%1$@", repo.owner))
-    .accessibilityLabel(L("故事所有者 @%1$@", repo.owner))
+    .help(L("故事所有者 %1$@", label))
+    .accessibilityLabel(L("故事所有者 %1$@", label))
 }
 
 struct StoryMenu: View {
@@ -14,6 +14,7 @@ struct StoryMenu: View {
 
   var body: some View {
     let owner = store.sync.otherOwner(of: workspace.space.storyID, viewer: store.verifiedViewer)
+    let ownerName = owner.map(store.profile.repositoryOwnerName)
     Button {
       showing.toggle()
     } label: {
@@ -25,12 +26,12 @@ struct StoryMenu: View {
         Text(workspace.space.name)
           .font(DaypickStyle.title.weight(.semibold))
           .lineLimit(1).truncationMode(.middle)
-        if let owner { storyOwner(owner, directory: store.profile.directory) }
+        if let owner, let ownerName { storyOwner(owner, directory: store.profile.directory, label: ownerName) }
         Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
           .accessibilityHidden(true)
       }.padding(.horizontal, 7).modifier(ToolbarTarget()).frame(maxWidth: 170)
     }.buttonStyle(.plain).fixedSize()
-      .help(owner.map { L("切换故事 · 所有者 @%1$@", $0.owner) } ?? L("切换故事"))
+      .help(ownerName.map { L("切换故事 · 所有者 %1$@", $0) } ?? L("切换故事"))
       .popover(isPresented: $showing, arrowEdge: .bottom) {
         StoryOptions(stories: workspace.stories, current: workspace.space.storyID) { story, panel in
           showing = false
@@ -145,6 +146,7 @@ private struct StoryOptions: View {
     let label = store.connections.count > 1 ? source.repository?.path ?? L("共享") : L("共享")
     let scope = source.needsScope ? L("待确认") : source.shares(story.id) ? label : L("本机")
     let owner = source.otherOwner(of: story.id, viewer: store.viewer(for: source))
+    let ownerName = owner.map(store.profile.repositoryOwnerName)
     let active = actionID == story.id
     let showingActions = Binding(
       get: { actionID == story.id },
@@ -158,14 +160,14 @@ private struct StoryOptions: View {
           Image(systemName: story.id == current ? "checkmark" : "book.closed")
             .frame(width: 16).foregroundStyle(.tint)
           Text(story.name).lineLimit(1)
-          if let owner { storyOwner(owner, directory: store.profile.members(for: source)) }
+          if let owner, let ownerName { storyOwner(owner, directory: store.profile.members(for: source), label: ownerName) }
           Spacer(minLength: 0)
           if sync.repository != nil {
             Text(scope).font(DaypickStyle.detail).foregroundStyle(.secondary)
               .lineLimit(1).truncationMode(.middle).frame(maxWidth: store.connections.count > 1 ? 136 : nil, alignment: .trailing).help(scope)
           }
         }.padding(.leading, 9).frame(height: rowHeight).contentShape(Rectangle())
-      }.accessibilityLabel(story.name + L("，") + scope + (owner.map { L("，") + L("故事所有者 @%1$@", $0.owner) } ?? ""))
+      }.accessibilityLabel(story.name + L("，") + scope + (ownerName.map { L("，") + L("故事所有者 %1$@", $0) } ?? ""))
       .accessibilityAddTraits(
         story.id == current ? .isSelected : []
       )

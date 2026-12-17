@@ -102,17 +102,40 @@ struct CollaborationProfile: Codable {
     return repositoryNames?[key] ?? localName
   }
 
-  func assigneeNames(in directory: MemberDirectory?) -> [String: String] {
-    guard let directory else { return [:] }
-    let path = directory.path.lowercased(), id = directory.viewer.id
-    var names = sharedSignatures?[path] ?? [:]
-    if let pending = pendingSignatures?[path], pending.id == id {
-      names[String(id)] = pending.name
-    } else if names[String(id)] == nil, let local = repositoryNames?[path],
-      repositoryNameOwners?[path] == nil || repositoryNameOwners?[path] == id {
-      names[String(id)] = local
+  func displayNames(for repository: GitHubRepository?) -> [String: String] {
+    let path = repository?.path.lowercased()
+    var names = path.flatMap { sharedSignatures?[$0] } ?? [:]
+    let verifiedViewer = path.flatMap { path in
+      directories.first { $0.path.lowercased() == path }?.viewer
     }
+    guard let viewer = browserAccount ?? verifiedViewer else { return names }
+    let key = String(viewer.id)
+    if let path {
+      let owner = repositoryNameOwners?[path]
+      if let pending = pendingSignatures?[path], pending.id == viewer.id {
+        names[key] = pending.name
+      } else if let local = repositoryNames?[path],
+        owner == viewer.id || (owner == nil && verifiedViewer?.id == viewer.id && names[key] == nil) {
+        names[key] = local
+      }
+    }
+    if names[key] == nil, browserAccount?.id == viewer.id { names[key] = localName }
     return names
+  }
+
+  func displayName(_ member: GitHubMember, for repository: GitHubRepository?) -> String {
+    member.displayName(using: displayNames(for: repository))
+  }
+
+  func displayName(_ author: ChangeAuthor, for repository: GitHubRepository?) -> String {
+    author.github.map { displayName($0, for: repository) } ?? author.label
+  }
+
+  func repositoryOwnerName(_ repository: GitHubRepository) -> String {
+    let directory = directories.first { $0.path.caseInsensitiveCompare(repository.path) == .orderedSame }
+    let candidates = [browserAccount, directory?.viewer].compactMap { $0 } + (directory?.members ?? [])
+    let owner = candidates.first { $0.login.caseInsensitiveCompare(repository.owner) == .orderedSame }
+    return owner.map { displayName($0, for: repository) } ?? "@" + repository.owner
   }
 
   mutating func setDirectory(_ memberList: MemberDirectory?, for repo: GitHubRepository, current: Bool) {
@@ -185,6 +208,13 @@ struct CollaborationProfile: Codable {
   }
 }
 
+extension GitHubMember {
+  func displayName(using names: [String: String]) -> String {
+    guard let name = names[String(id)], RepositorySignature.valid(name) else { return label }
+    return name
+  }
+}
+
 // Never put display names in the GitHub roster or task snapshots.
 struct AssigneeChoice: Identifiable {
   let member: GitHubMember
@@ -192,18 +222,13 @@ struct AssigneeChoice: Identifiable {
   let available: Bool
   var id: Int64 { member.id }
 
-  static func display(_ member: GitHubMember, names: [String: String]) -> String {
-    guard let name = names[String(member.id)], RepositorySignature.valid(name) else { return member.label }
-    return name
-  }
-
   static func rows(directory: MemberDirectory?, names: [String: String], selection: [GitHubMember], search: String) -> [Self] {
     let members = directory?.members ?? []
     let ids = Set(members.map(\.id))
     let previous = selection.filter { !ids.contains($0.id) }
     let query = search.clean
     return (previous + members).compactMap { member in
-      let label = display(member, names: names)
+      let label = member.displayName(using: names)
       guard query.isEmpty || label.localizedCaseInsensitiveContains(query) ||
         member.label.localizedCaseInsensitiveContains(query) else { return nil }
       return Self(member: member, label: label, available: ids.contains(member.id))
@@ -422,6 +447,24 @@ struct MemberService: Sendable {
 }
 
 extension Store {
+  var storyRepository: GitHubRepository? {
+    workspace.flatMap { $0.connection(for: $0.space.storyID)?.repository }
+  }
+
+  func displayName(_ member: GitHubMember) -> String {
+    profile.displayName(member, for: storyRepository)
+  }
+
+  func accountLabel(_ member: GitHubMember, for repository: GitHubRepository?) -> String {
+    let name = profile.displayName(member, for: repository)
+    return name == member.label ? name : "\(name) (\(member.label))"
+  }
+
+  func assigneeLabels(_ members: [GitHubMember]) -> String {
+    let names = profile.displayNames(for: storyRepository)
+    return members.map { $0.displayName(using: names) }.joined(separator: L("、"))
+  }
+
   var browserAccountForCollaboration: GitHubMember? {
     profile.browserAccess == .collaboration ? profile.browserAccount : nil
   }

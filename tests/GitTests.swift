@@ -39,9 +39,9 @@ import Foundation
       "https://github.com/X/Y?token=x", "https://notgithub.com/X/Y", "foo/.git", "foo/..",
       "foo/bar/tree/main", "bad owner/test", "git@github.com:owner/repo#main", "name/ab\nc",
     ] {
-      rejected { _ = try GitStore.address(value) }
+      rejected { _ = try GitHubRepository(value).ssh }
     }
-    let url = try GitStore.address("https://github.com/Example/AppData")
+    let url = try GitHubRepository("https://github.com/Example/AppData").ssh
     precondition(url == "git@github.com:Example/AppData.git")
     let repository = try GitHubRepository(" Example/AppData ")
     let ssh = try GitHubRepository(url)
