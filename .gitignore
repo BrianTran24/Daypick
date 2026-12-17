@@ -30,3 +30,10 @@ DerivedData/
 *.keychain-db
 id_rsa
 id_ed25519
+
+# Generated caches and local dependencies
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.build/
