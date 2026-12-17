@@ -1,7 +1,7 @@
 import SwiftUI
 
-private func heatIntensity(_ count: Int) -> Double {
-  min(1, Double(count) * 0.24 + 0.12)
+private func heatIntensity(_ level: Int) -> Double {
+  min(1, Double(level) * 0.24 + 0.12)
 }
 
 struct Heatmap: View {
@@ -129,7 +129,7 @@ private struct HeatmapGrid: View {
       Button { select(day) } label: {
         RoundedRectangle(cornerRadius: 3)
           .fill(count == 0 ? AnyShapeStyle(.primary.opacity(0.06))
-            : AnyShapeStyle(.tint.opacity(heatIntensity(count))))
+            : AnyShapeStyle(.tint.opacity(heatIntensity(data.heatLevel(for: count)))))
           .overlay {
             if selected { RoundedRectangle(cornerRadius: 3).stroke(.primary, lineWidth: 1.5) }
           }

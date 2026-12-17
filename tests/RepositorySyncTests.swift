@@ -26,7 +26,7 @@ private actor InvitationServer {
     precondition(url.scheme == "https" && url.host == "api.github.com")
     precondition(request.httpBody == nil && !url.absoluteString.contains("github_pat"))
     let auth = request.value(forHTTPHeaderField: "Authorization")
-    precondition(auth == "Bearer github_pat_admin" || auth == "Bearer github_pat_read")
+    precondition(auth == "Bearer gho_admin" || auth == "Bearer gho_read")
     let method = request.httpMethod!
     let user = #"{"id":583231,"login":"octocat"}"#
     let team = #"{"id":10137,"login":"editor","role_name":"admin"},{"id":9919,"login":"designer","permissions":{"push":true,"pull":true}}"#
@@ -44,7 +44,7 @@ private actor InvitationServer {
     case ("GET", "/repos/Example/Work/collaborators"):
       body = "[" + team + (accepted ? "," + user : "") + "]"
     case ("GET", "/repos/Example/Work/invitations"):
-      if auth == "Bearer github_pat_read" {
+      if auth == "Bearer gho_read" {
         code = 403
       } else if url.query == "per_page=100&page=1" {
         body = #"[{"id":31,"permissions":"read","invitee":{"id":345,"login":"reviewer"}}]"#
@@ -53,6 +53,10 @@ private actor InvitationServer {
         precondition(sent && url.query == "per_page=100&page=2")
         body = "[" + invitation + "]"
       }
+    case ("GET", "/repos/Example/Work/interaction-limits/pulls/creation-cap"):
+      precondition(request.value(forHTTPHeaderField: "X-GitHub-Api-Version") == "2026-03-10")
+      code = auth == "Bearer gho_admin" ? 200 : 403
+      body = #"{"enabled":false}"#
     case ("PUT", "/repos/Example/Work/collaborators/octocat"):
       precondition(!sent && !accepted && request.value(forHTTPHeaderField: "Content-Length") == "0")
       writes.append(method)
@@ -72,16 +76,27 @@ private actor InvitationServer {
 }
 
 @main @MainActor struct RepositorySyncTests {
+  static func setLogin(_ store: Store, user: GitHubMember, token: String) throws {
+    try store.memberService.browserSecrets.write(token, for: String(user.id))
+    store.profile.browserAccount = user
+    store.profile.browserRepositoryAccess = true
+    store.profile.browserCollaborationAccess = true
+    store.profile.oauthOnly = true
+    store.profile.pendingLoginUpgrade = nil
+    try store.profile.save(to: store.root)
+  }
+
   static func checkInvitations(_ root: URL, address: String) async throws {
     let keys = TestSecrets()
     let server = InvitationServer()
-    let service = MemberService(secrets: keys) { await server.serve($0) }
+    let service = MemberService(browserSecrets: keys, secrets: RepositoryKeys(), invitationSecrets: RepositoryKeys()) { await server.serve($0) }
     let store = Store(root: root.appendingPathComponent("invites"), memberService: service)
     precondition(store.setRepository((address, false)))
     let repo = try GitHubRepository(address)
-    let token = "github_pat_admin"
+    let token = "gho_admin"
     let original = try store.query("repos")
-    try await store.refreshMembers(token: token)
+    try setLogin(store, user: GitHubMember(id: 10137, login: "editor"), token: token)
+    try await store.refreshMembers(usingBrowserAuthorization: true)
     precondition(store.profile.directory?.roles == ["10137": "admin", "9919": "push"])
     func fails(_ text: String, _ work: () async throws -> Void) async {
       do { try await work(); fatalError("Expected invitation failure") }
@@ -91,7 +106,7 @@ private actor InvitationServer {
       await fails("用户名") { _ = try await service.lookup(invalid, token: token) }
     }
     await fails("找不到") { _ = try await service.lookup("missing", token: token) }
-    await fails("Administration") { _ = try await service.pending(repo, token: "github_pat_read") }
+    await fails("管理权限") { _ = try await service.pending(repo, token: "gho_read") }
     let user = try await service.lookup(" @octocat ", token: token)
     precondition(user.id == 583231 && user.label == "@octocat")
     await fails("账号已变更") {
@@ -149,7 +164,39 @@ private actor InvitationServer {
     let long = try GitHubRepository("Team/" + String(repeating: "a", count: 100))
     let page = URLComponents(url: CollaborationTokenKind.fineGrained.creationURL(for: long), resolvingAgainstBaseURL: false)!
     precondition(page.queryItems?.first { $0.name == "name" }?.value?.count == 40)
+    precondition(CollaborationTokenKind.fineGrained.settingsURL.absoluteString
+      == "https://github.com/settings/personal-access-tokens")
+    precondition(CollaborationTokenKind.classic.settingsURL.absoluteString == "https://github.com/settings/tokens")
     print("GitHub collaboration token links and permission presets passed")
+  }
+
+  static func checkSavedRepositoryTokens() async throws {
+    let browser = RepositoryKeys(), repository = RepositoryKeys()
+    let service = MemberService(browserSecrets: browser, secrets: repository, invitationSecrets: RepositoryKeys()) { _ in
+      fatalError("Local token status must never request GitHub")
+    }
+    let first = try GitHubRepository("Example/First"), second = try GitHubRepository("Example/Second")
+    for pat in ["ghp_fixture", "github_pat_fixture"] {
+      do {
+        _ = try await service.viewer(token: pat)
+        fatalError("PAT passed validation")
+      } catch is MemberService.InvalidCredential {}
+    }
+    browser.write("gho_fixture", for: "42")
+    let browserOnly = try await service.savedRepositoryToken(for: first)
+    precondition(browserOnly == nil)
+    repository.write("github_pat_fixture", for: first.path)
+    repository.write("ghp_fixture", for: second.path)
+    let fine = try await service.savedRepositoryToken(for: first)
+    let classic = try await service.savedRepositoryToken(for: second)
+    precondition(fine == .fineGrained && classic == .classic)
+
+    repository.remove(first.path)
+    repository.write("gho_manually_entered_fixture", for: second.path)
+    let removed = try await service.savedRepositoryToken(for: first)
+    let manuallyEnteredOAuth = try await service.savedRepositoryToken(for: second)
+    precondition(removed == nil && manuallyEnteredOAuth == nil && browser.read("42") == "gho_fixture")
+    print("Repository token status separates saved PATs from GitHub sign-in and scopes them by repository")
   }
 
   static func checkAssigneeChoices() {
@@ -160,11 +207,19 @@ private actor InvitationServer {
     var directory = MemberDirectory(path: "Example/Work", viewer: viewer, members: [other, renamed], fetched: Date())
     var selected = [former, viewer]
     func rows(_ search: String, name: String = "Bruce") -> [AssigneeChoice] {
-      AssigneeChoice.rows(directory: directory, localName: name, selection: selected, search: search)
+      AssigneeChoice.rows(directory: directory, names: [String(directory.viewer.id): name], selection: selected, search: search)
     }
-    precondition(rows("").map(\.label) == ["@former", "@editor", "Bruce @new-login"])
+    precondition(rows("").map(\.label) == ["@former", "@editor", "Bruce"])
     precondition(rows(" bruCE ").map(\.id) == [10] && rows("@new-login").map(\.id) == [10])
     precondition(rows("editor").map(\.id) == [20])
+    precondition(rows("@new-login").first?.label == "Bruce")
+    let both = AssigneeChoice.rows(directory: directory, names: ["10": "小周", "20": "小周"],
+      selection: selected, search: "小周")
+    precondition(both.map(\.label) == ["小周", "小周"] && both.map(\.id) == [20, 10])
+    var chosen = [GitHubMember]()
+    both[1].toggle(in: &chosen)
+    precondition(chosen == [renamed])
+    precondition(AssigneeChoice.display(other, names: ["20": "bad\nname"]) == "@editor")
     precondition(rows("", name: "  ").last?.label == "@new-login")
     precondition(selected == [former, viewer])
     let unavailable = rows("former")[0]
@@ -178,7 +233,7 @@ private actor InvitationServer {
     precondition(selected == [renamed])
     directory = MemberDirectory(path: "Other/Work", viewer: other, members: [other, renamed], fetched: Date())
     precondition(rows("Bruce").map(\.id) == [20] && rows("new-login").first?.label == "@new-login")
-    let offline = AssigneeChoice.rows(directory: nil, localName: "Bruce", selection: selected, search: "")
+    let offline = AssigneeChoice.rows(directory: nil, names: [:], selection: selected, search: "")
     precondition(offline.count == 1 && offline[0].label == "@new-login" && !offline[0].available)
     print("Assignee display names, search, identity changes and historical assignments passed")
   }
@@ -192,7 +247,7 @@ private actor InvitationServer {
     let viewer = GitHubMember(id: 10, login: "editor")
     let recipient = GitHubMember(id: 20, login: "assignee")
     let folder = root.appendingPathComponent("collaborators")
-    let service = MemberService(secrets: keys) { request in
+    let service = MemberService(browserSecrets: keys, secrets: RepositoryKeys(), invitationSecrets: RepositoryKeys()) { request in
       let url = request.url!
       precondition(url.host == "api.github.com" && url.scheme == "https")
       precondition(request.httpMethod == "GET" && request.httpBody == nil)
@@ -200,7 +255,7 @@ private actor InvitationServer {
       var headers = [String: String]()
       var status = 200
       let body: String
-      if auth == "Bearer github_pat_invalid" {
+      if auth == "Bearer gho_invalid" {
         status = 401
         body = "{}"
       } else if url.path == "/user" {
@@ -208,13 +263,13 @@ private actor InvitationServer {
       } else {
         precondition(url.path == "/repos/Example/Work/collaborators")
         switch auth {
-        case "Bearer github_pat_denied":
+        case "Bearer gho_denied":
           status = 403
           body = "{}"
-        case "Bearer github_pat_changed":
+        case "Bearer gho_changed":
           body = #"[{"id":10,"login":"editor"}]"#
         default:
-          precondition(auth == "Bearer github_pat_example")
+          precondition(auth == "Bearer gho_example")
           if url.query == "per_page=100&page=1" {
             headers["Link"] = #"<https://api.github.com/repos/Example/Work/collaborators?per_page=100&page=2>; rel="next""#
             body = #"[{"id":10,"login":"editor"},{"id":30,"login":"other-user"}]"#
@@ -233,19 +288,29 @@ private actor InvitationServer {
     let store = device()
     precondition(store.setRepository((address, false)))
     try store.setLocalName("本地编辑")
-    let token = "github_pat_example"
-    try await store.refreshMembers(token: token)
+    let token = "gho_example"
+    try setLogin(store, user: viewer, token: token)
+    try await store.refreshMembers(usingBrowserAuthorization: true)
     precondition(store.profile.directory?.viewer == viewer)
     precondition(store.profile.directory?.members.map(\.id) == [20, 10, 30])
-    for bad in ["github_pat_invalid", "github_pat_denied", "workspace-password"] {
+    for bad in ["gho_invalid", "gho_denied", "workspace-password", "ghp_legacy", "github_pat_legacy"] {
       do {
-        try await store.refreshMembers(token: bad)
+        _ = try await service.load(try GitHubRepository(address), token: bad)
         fatalError("Invalid credentials were accepted")
       } catch {
         precondition(!error.localizedDescription.contains(bad))
+        precondition((error is MemberService.InvalidCredential) == (bad != "gho_denied"))
       }
       precondition(keys.read(address) == token && store.profile.directory?.viewer == viewer)
     }
+    keys.write("gho_invalid", for: address)
+    do {
+      try await store.refreshMembers()
+      fatalError("Rejected saved token incorrectly authorized the repository")
+    } catch is MemberService.InvalidCredential {
+      precondition(store.profile.directory?.viewer == viewer && keys.read(address) == "gho_invalid")
+    }
+    keys.write(token, for: address)
     try await store.refreshMembers()
     precondition(passwords.readCount == 0)
     store.draft = "指派任务"
@@ -267,24 +332,29 @@ private actor InvitationServer {
     precondition(!raw.contains("other-user") && !raw.contains("hidden") && !raw.contains("本地编辑"))
     for file in ["workspace.json", "collaboration.json"] {
       let text = try String(contentsOf: folder.appendingPathComponent(file), encoding: .utf8)
-      precondition(!text.contains("github_pat_"))
+      precondition(!text.contains("github_pat_") && !text.contains("gho_"))
     }
     let reads = keys.readCount
     let reopened = device()
     precondition(reopened.profile.directory?.viewer == viewer && keys.readCount == reads)
     precondition(reopened.workspace?.branch.tasks.first?.assignee == recipient)
     try reopened.setLocalName("Bruce")
+    try reopened.setLocalName("Bruce", for: address)
     let cached = device().profile
-    let choices = AssigneeChoice.rows(directory: cached.directory, localName: cached.localName,
+    let choices = AssigneeChoice.rows(directory: cached.directory, names: cached.assigneeNames(in: cached.directory),
       selection: [recipient], search: "Bruce")
-    precondition(choices.count == 1 && choices[0].label == "Bruce @editor" && choices[0].member == viewer)
+    precondition(choices.count == 1 && choices[0].label == "Bruce" && choices[0].member == viewer)
     let unchangedTasks = try reopened.query("repos")
     precondition(unchangedTasks == raw && cached.author.github == viewer && cached.author.localName == nil)
     try reopened.setLocalName("本地编辑")
+    // Changing the default must not replace the explicit repository name.
+    precondition(reopened.profile.localName(for: reopened.sync.repository) == "Bruce")
+    try reopened.setLocalName("本地编辑", for: address)
     reopened.draft = "失效的指派"
     reopened.deadline = Date()
     reopened.draftAssignee = recipient
-    try await reopened.refreshMembers(token: "github_pat_changed")
+    keys.write("gho_changed", for: "10")
+    try await reopened.refreshMembers()
     reopened.add()
     precondition(reopened.error != nil && reopened.draftAssignee == recipient)
     let after = try reopened.query("repos")
@@ -297,7 +367,7 @@ private actor InvitationServer {
     task.assignee = recipient
     precondition(!reopened.saveTask(task))
     try reopened.clearMembers()
-    precondition(keys.read(address) == nil && reopened.profile.directory == nil)
+    precondition(keys.read("10") == "gho_changed" && reopened.profile.directory == nil && reopened.profile.pausedCollaboration?["example/work"] == 10)
     task.assignee = nil
     precondition(reopened.saveTask(task))
     let events = try reopened.read("history", as: [Event].self)
@@ -305,7 +375,8 @@ private actor InvitationServer {
     precondition(events[0].task?.assignee == nil && events[1].task?.assignee == viewer)
     precondition(events[3].task?.assignee == recipient && events[3].author?.github == viewer)
     precondition(device().profile.directory == nil)
-    try await reopened.refreshMembers(token: token)
+    keys.write(token, for: "10")
+    try await reopened.refreshMembers(usingBrowserAuthorization: true)
     let selection = reopened.workspace!.selection
     reopened.editInspector(task.id, owner: selection, \.assignees, to: [viewer])
     precondition(reopened.workspace!.branch.tasks[0].assignees == [viewer])
@@ -320,12 +391,13 @@ private actor InvitationServer {
     reopened.editInspector(task.id, owner: selection, \.assignees, to: [])
     precondition(device().workspace!.branch.tasks[0].assignees == [])
     precondition(reopened.setRepository(("git@github.com:Example/Other.git", false)))
-    precondition(reopened.profile.directory == nil && keys.read(address) == nil)
+    precondition(reopened.profile.directory == nil && keys.read("10") == token && reopened.profile.members(for: reopened.sync) == nil)
     precondition(device().profile.directory == nil && passwords.readCount == 0)
     let group = Store(root: folder.appendingPathComponent("team"),
       memberService: service)
     precondition(group.setRepository((address, false)))
-    try await group.refreshMembers(token: token)
+    try setLogin(group, user: viewer, token: token)
+    try await group.refreshMembers(usingBrowserAuthorization: true)
     let outsider = GitHubMember(id: 100, login: "not-on-roster")
     group.draft = "协作交付 明天 10:30"
     group.draftAssignees = [recipient, outsider]
@@ -342,7 +414,8 @@ private actor InvitationServer {
     let loaded = Store(root: group.root, memberService: service)
     var copied = loaded.workspace!.branch.tasks[0]
     precondition(copied.assignees == [viewer, recipient])
-    try await loaded.refreshMembers(token: "github_pat_changed")
+    keys.write("gho_changed", for: "10")
+    try await loaded.refreshMembers()
     copied.notes = "仅修改备注"
     precondition(loaded.saveTask(copied))
     copied.assignees = [viewer]
@@ -689,11 +762,268 @@ private actor InvitationServer {
     print("Local leave, encrypted backup, restart, concurrent edits, other collaborators and last exit passed")
   }
 
+  static func checkCombinedKeychain(_ root: URL) async throws {
+    // No system keychain, Git or network access. Recreating the cache here
+    // models a new process with a different executable but the same bundle ID.
+    final class Items: KeychainItems, @unchecked Sendable {
+      var protectedService: String?
+      func deleteLegacy(service: String) throws {
+        if service == protectedService { throw URLError(.noPermissionsToReadFile) }
+        values = values.filter { $0.key.service != service }
+      }
+      var values = [KeychainItem: Data]()
+      var prompts = [KeychainItem]()
+      var rejectRead = false, rejectWrite = false, rejectCleanup = false
+      func data(_ key: KeychainItem, interactive: Bool) throws -> Data? {
+        if interactive { prompts.append(key) }
+        if rejectRead { throw URLError(.cancelled) }
+        return values[key]
+      }
+      func store(_ data: Data, at key: KeychainItem, replacing: Bool) throws {
+        guard !rejectWrite, replacing == (values[key] != nil) else { throw URLError(.cannotWriteToFile) }
+        values[key] = data
+      }
+      func delete(_ key: KeychainItem, interactive: Bool) throws {
+        if !interactive && rejectCleanup { throw URLError(.cancelled) }
+        values[key] = nil
+      }
+    }
+    let items = Items()
+    let identifier = "isolated.test"
+    let combined = KeychainItem(service: identifier + ".credentials", account: "Daypick")
+    let address = "https://github.com/Example/One.git", other = "git@github.com:Example/Two.git"
+    let user = GitHubMember(id: 17, login: "example")
+    let folder = root.appendingPathComponent("combined-credentials")
+    func client() -> Store {
+      let vault = DaypickKeychain(items: items, identifier: identifier)
+      func service(_ name: String, _ scope: SyncKeychain.Scope) -> SyncKeychain {
+        SyncKeychain(service: identifier + name, scope: scope, keychain: vault)
+      }
+      let sync = SyncService(secrets: service(".sync", .repository)) { _, _ in fatalError("Unexpected Git") }
+      let members = MemberService(browserSecrets: service(".github-oauth", .account),
+        secrets: service(".github-members", .repository), invitationSecrets: service(".github-invitations", .account)) {
+          _ in fatalError("Unexpected network")
+        }
+      return Store(root: folder, syncService: sync, memberService: members)
+    }
+    func check(_ actual: String?, _ expected: String?) {
+      precondition(actual == expected)
+    }
+    let suite = "daypick-combined-" + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let seed = client()
+    let first = seed.workspace!.space.id
+    precondition(seed.change("project", ["name": "Other account"]))
+    let second = seed.workspace!.space.id
+    for info in [SyncInfo(address: address, storyIDs: [first]), SyncInfo(address: other, storyIDs: [second])] {
+      precondition(seed.change("putConnection", ["sync": info.dictionary]))
+    }
+    seed.profile.browserAccount = user
+    seed.profile.invitationAccount = user
+    seed.profile.directory = MemberDirectory(path: "Example/One", viewer: user, members: [user], fetched: Date())
+    try seed.profile.save(to: folder)
+    let old = KeychainItem(service: identifier + ".sync", account: "example/one")
+    items.values[old] = Data("old password".utf8)
+    items.rejectWrite = true
+    try check(seed.syncService.secrets.read(address), "old password")
+    precondition(items.values[old] != nil && items.values[combined] == nil)
+    items.rejectWrite = false
+    items.prompts = []
+    try check(seed.syncService.secrets.read(address, allowingInteraction: false), "old password")
+    precondition(items.prompts.isEmpty && items.values[old] != nil && items.values[combined] == nil)
+    try check(seed.syncService.secrets.read(address), "old password")
+    precondition(items.values.count == 1 && items.values[old] == nil && items.values[combined] != nil)
+    try seed.syncService.secrets.write("other password", for: other)
+    try seed.memberService.secrets.write("member", for: "Example/One")
+    try seed.memberService.browserSecrets.write("browser", for: "17")
+    try seed.memberService.browserSecrets.write("other login", for: "19")
+    try seed.memberService.invitationSecrets.write("invitation", for: "17")
+    precondition(items.values.count == 1)
+    let denied = client()
+    items.prompts = []
+    items.rejectRead = true
+    await denied.prepareKeychain(for: "denied", defaults: defaults)
+    await denied.prepareKeychain(for: "denied", defaults: defaults)
+    precondition(items.prompts == [combined])
+    items.rejectRead = false
+    let store = client()
+    items.prompts = []
+    await store.prepareKeychain(for: "reinstalled", defaults: defaults)
+    try check(store.syncService.secrets.read("git@github.com:EXAMPLE/One.git"), "old password")
+    try check(store.syncService.secrets.read(other), "other password")
+    try check(store.memberService.secrets.read("example/one"), "member")
+    try check(store.memberService.browserSecrets.read("17"), "browser")
+    try check(store.memberService.invitationSecrets.read("17"), "invitation")
+    precondition(items.prompts == [combined])
+    items.rejectWrite = true
+    do {
+      try store.syncService.secrets.write("cannot save", for: address)
+      fatalError("Failed replacement reported success")
+    } catch {}
+    items.rejectWrite = false
+    try check(store.syncService.secrets.read(address), "old password")
+    try store.signOutAccount(store.accountSignOut!)
+    let after = client()
+    try check(after.syncService.secrets.read(other), "other password")
+    try check(after.memberService.browserSecrets.read("19"), "other login")
+    try check(after.memberService.browserSecrets.read("17"), nil)
+    try check(after.memberService.invitationSecrets.read("17"), nil)
+    try check(after.memberService.secrets.read(address), nil)
+    try check(after.syncService.secrets.read(address), nil)
+    precondition(after.connection(address) == nil && after.connection(other) != nil)
+    try after.syncService.secrets.remove(other)
+    try after.memberService.browserSecrets.remove("19")
+    precondition(items.values.isEmpty)
+    // A legacy entry left behind after cleanup denial cannot revive a cleared secret.
+    items.values[old] = Data("retained".utf8)
+    items.rejectCleanup = true
+    let legacy = client()
+    try check(legacy.syncService.secrets.read(address), "retained")
+    precondition(items.values.count == 2)
+    try legacy.syncService.secrets.remove(address)
+    precondition(items.values.isEmpty)
+    let invalid = Data("unrecognized format".utf8)
+    items.values[combined] = invalid
+    do {
+      try client().memberService.browserSecrets.write("replacement", for: "17")
+      fatalError("Corrupt archive overwritten")
+    } catch is DaypickKeychain.Unavailable {}
+    precondition(items.values[combined] == invalid)
+    // Upgrade removes all GitHub services, including orphan legacy items,
+    // without performing sign-out or touching local encryption passwords.
+    items.values = [:]
+    let upgrade = client()
+    try upgrade.syncService.secrets.write("keep", for: other)
+    try upgrade.memberService.browserSecrets.write("gho_example", for: "19")
+    try upgrade.memberService.invitationSecrets.write("ghp_legacy", for: "17")
+    try upgrade.memberService.secrets.write("github_pat_legacy", for: address)
+    items.values[old] = Data("keep legacy password".utf8)
+    let unrelated = KeychainItem(service: "other.github-oauth", account: "19")
+    items.values[unrelated] = Data("not Daypick".utf8)
+    let orphan = KeychainItem(service: identifier + ".github-members", account: "unknown/repo")
+    items.values[orphan] = Data("orphan".utf8)
+    let before = try upgrade.query("repos")
+    upgrade.profile.browserAccount = user
+    upgrade.profile.invitationAccount = user
+    upgrade.profile.directory = MemberDirectory(path: "Example/Two", viewer: user, members: [user], fetched: Date())
+    try upgrade.profile.save(to: folder)
+    let vault = DaypickKeychain(items: items, identifier: identifier)
+    items.rejectWrite = true
+    do {
+      try await upgrade.upgradeGitHubLogin(using: vault)
+      fatalError("Failed cleanup should require retry")
+    } catch {}
+    precondition(upgrade.profile.oauthOnly != true && upgrade.inbox.viewer == nil)
+    precondition(upgrade.requiresCredentialCleanup && upgrade.profile.pendingLoginUpgrade == true)
+    do {
+      try await upgrade.authorizeGitHub(GitHubOAuth(clientID: "Ov23li1234567890abcd",
+        access: .collaboration, fetch: { _ in fatalError("Network before cleanup") })) { _ in
+          fatalError("Device request before cleanup")
+        }
+      fatalError("Login succeeded after a failed keychain update")
+    } catch {}
+    items.prompts = []
+    await upgrade.prepareKeychain(for: "local-only", defaults: defaults)
+    precondition(items.prompts.isEmpty)
+    items.rejectWrite = false
+    try await upgrade.upgradeGitHubLogin(using: vault)
+    precondition(!upgrade.requiresCredentialCleanup)
+    let restarted = client()
+    let afterUpgrade = try restarted.query("repos")
+    precondition(afterUpgrade == before && restarted.profile.pendingLoginUpgrade == true)
+    precondition(restarted.profile.browserAccount == nil && restarted.profile.directories.isEmpty)
+    precondition(restarted.profile.accountID(for: restarted.connection(other)!) == user.id)
+    precondition(items.values[orphan] == nil && items.values[unrelated] != nil && items.values[old] != nil)
+    try check(restarted.syncService.secrets.read(other), "keep")
+    try check(restarted.memberService.browserSecrets.read("19"), nil)
+    try check(restarted.memberService.secrets.read(address), nil)
+    try check(restarted.memberService.invitationSecrets.read("17"), nil)
+    try setLogin(restarted, user: user, token: "gho_after_upgrade")
+    try await restarted.upgradeGitHubLogin(using: vault)
+    try check(client().memberService.browserSecrets.read("17"), "gho_after_upgrade")
+    let protected = KeychainItem(service: identifier + ".github-oauth", account: "17")
+    items.protectedService = protected.service
+    items.values[protected] = Data("gho_stale".utf8)
+    items.values[orphan] = Data("old".utf8)
+    let partial = try vault.resetGitHubCredentials()
+    precondition(partial.legacyRemovalFailed && partial.cleared && items.values[protected] != nil)
+    precondition(items.values[orphan] == nil)
+    try check(client().memberService.browserSecrets.read("17"), nil)
+    try check(client().syncService.secrets.read(other), "keep")
+    items.protectedService = nil
+    let retried = try vault.resetGitHubCredentials()
+    precondition(!retried.legacyRemovalFailed && !retried.cleared && items.values[protected] == nil)
+    print("OAuth upgrade, scoped cleanup, password preservation and retry passed")
+    print("One shared Keychain read, scoped sign-out, denial, migration and failure recovery passed")
+  }
+
+  static func checkKeychainPreparation(_ root: URL) async {
+    final class Probe: SyncSecrets, @unchecked Sendable {
+      let lock = NSLock()
+      private var requests = [String]()
+      var keys: [String] { lock.withLock { requests } }
+      func read(_ key: String) throws -> String? { preconditionFailure("Missing interaction policy") }
+      func read(_ key: String, allowingInteraction: Bool) throws -> String? {
+        precondition(allowingInteraction)
+        lock.withLock { requests.append(key) }
+        if key.hasSuffix("One.git") { throw URLError(.cancelled) }
+        return nil
+      }
+      func write(_ value: String, for key: String) { preconditionFailure("Unexpected write") }
+      func remove(_ key: String) { preconditionFailure("Unexpected removal") }
+    }
+    let suite = "daypick-tests-" + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let sync = Probe(), browser = Probe(), member = Probe(), invitation = Probe()
+    func client() -> Store {
+      Store(root: root.appendingPathComponent("keychain-preparation"),
+        syncService: SyncService(secrets: sync) { _, _ in preconditionFailure("Unexpected Git") },
+        memberService: MemberService(browserSecrets: browser, secrets: member, invitationSecrets: invitation) {
+          _ in preconditionFailure("Unexpected network")
+        })
+    }
+    let store = client()
+    await store.prepareKeychain(for: "local", defaults: defaults)
+    precondition([sync, browser, member, invitation].allSatisfy { $0.keys.isEmpty })
+    let viewer = GitHubMember(id: 102, login: "tester")
+    let one = "https://github.com/Example/One.git", two = "git@github.com:Example/Two.git"
+    store.workspace?.otherSyncs = [SyncInfo(address: one), SyncInfo(address: two), SyncInfo(address: one)]
+    store.profile.invitationAccount = GitHubMember(id: 103, login: "inactive")
+    store.profile.browserAccount = viewer
+    store.profile.directory = MemberDirectory(path: "Example/One", viewer: viewer, members: [viewer],
+      fetched: Date(), usesBrowserAuthorization: true)
+    store.profile.otherDirectories = ["Example/Two", "Example/Disconnected"].map {
+      MemberDirectory(path: $0, viewer: viewer, members: [viewer], fetched: Date())
+    }
+    let first = Task { @MainActor in await store.prepareKeychain(for: "install-1", defaults: defaults) }
+    await store.prepareKeychain(for: "install-1", defaults: defaults)
+    await first.value
+    let restarted = client()
+    restarted.workspace = store.workspace
+    restarted.profile = store.profile
+    await restarted.prepareKeychain(for: "install-1", defaults: defaults)
+    precondition(sync.keys == [one, two] && browser.keys == ["102"])
+    precondition(member.keys.isEmpty && invitation.keys.isEmpty)
+    await restarted.prepareKeychain(for: "install-2", defaults: defaults)
+    precondition(sync.keys == [one, two, one, two] && browser.keys == ["102", "102"])
+    precondition(member.keys.isEmpty && invitation.keys.isEmpty)
+    let inviteOnly = client()
+    inviteOnly.profile.invitationAccount = viewer
+    await inviteOnly.prepareKeychain(for: "install-3", defaults: defaults)
+    precondition(invitation.keys.isEmpty && inviteOnly.inbox.viewer == nil)
+    print("Foreground keychain preparation, cancellation, account scope and reinstallation passed")
+  }
+
   static func main() async throws {
     let root = URL(fileURLWithPath: CommandLine.arguments[1])
     let remote = root.appendingPathComponent("sync.git")
     let address = "git@github.com:Example/Work.git"
+    try await checkCombinedKeychain(root)
+    await checkKeychainPreparation(root)
     try checkTokenLinks()
+    try await checkSavedRepositoryTokens()
     checkAssigneeChoices()
     try await checkPeople(root, address: address)
     try await checkInvitations(root, address: address)
@@ -703,6 +1033,7 @@ private actor InvitationServer {
     try checkAccountSignOut(root)
     try await checkStoryUpdates(root)
     try await checkMultipleRepositories(root)
+    try await checkRepositoryAssociationFlows(root)
     try await checkStoryIsolation(root)
     try await checkLeaving(root)
     let password = "test-only-\(UUID().uuidString)"
@@ -1001,5 +1332,59 @@ private actor InvitationServer {
     let afterRestart = try resumed.query("repos")
     precondition(sentAgain.content == afterRestart && !resumed.hasLocalChanges)
     print("Field timestamps, both submission orders, stale previews, base recovery and manual merge passed")
+  }
+}
+
+// Legacy fixtures only. The application no longer creates or reads manual tokens.
+enum CollaborationTokenKind: CaseIterable {
+  case fineGrained, classic
+
+  init?(savedToken: String) {
+    if savedToken.hasPrefix("github_pat_") { self = .fineGrained }
+    else if savedToken.hasPrefix("ghp_") { self = .classic }
+    else { return nil }
+  }
+
+  var settingsURL: URL {
+    switch self {
+    case .fineGrained: URL(string: "https://github.com/settings/personal-access-tokens")!
+    case .classic: URL(string: "https://github.com/settings/tokens")!
+    }
+  }
+
+  func creationURL(for repo: GitHubRepository) -> URL {
+    var page = URLComponents(string: "https://github.com")!
+    switch self {
+    case .fineGrained:
+      // GitHub can preselect the resource owner, but not an individual repository.
+      page.path = "/settings/personal-access-tokens/new"
+      page.queryItems = [
+        URLQueryItem(name: "name", value: "Daypick " + repo.name.prefix(32)),
+        URLQueryItem(name: "description", value: "Daypick collaborators for " + repo.path),
+        URLQueryItem(name: "target_name", value: repo.owner),
+        URLQueryItem(name: "metadata", value: "read"),
+        URLQueryItem(name: "expires_in", value: "30")
+      ]
+    case .classic:
+      page.path = "/settings/tokens/new"
+      page.queryItems = [
+        URLQueryItem(name: "description", value: "Daypick collaborators"),
+        URLQueryItem(name: "scopes", value: "repo,read:org")
+      ]
+    }
+    return page.url!
+  }
+}
+
+extension MemberService {
+  func savedRepositoryToken(for repo: GitHubRepository) async throws -> CollaborationTokenKind? {
+    let secrets = secrets
+    do {
+      return try await Task.detached {
+        try secrets.read(repo.path, allowingInteraction: false).flatMap(CollaborationTokenKind.init(savedToken:))
+      }.value
+    } catch {
+      throw Issue(L("无法从本机钥匙串读取 GitHub 令牌。"))
+    }
   }
 }

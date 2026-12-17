@@ -22,6 +22,9 @@ extension RepositorySyncTests {
     func catalog(_ store: Store) throws -> RepositoryCatalog {
       try store.syncService.catalog(root: store.root, address: address, password: pass)
     }
+    func picker(_ store: Store) async throws -> RepositoryCatalog {
+      try await store.storyCatalog(for: store.sync, password: pass, restore: true)
+    }
     // Check the actual Git object cache. Merely hiding the story from the UI is insufficient.
     func has(_ store: Store, _ revision: String) throws -> Bool {
       let git = try store.syncService.open(store.root, address)
@@ -54,6 +57,18 @@ extension RepositorySyncTests {
     precondition(Set(after.directory.stories.map(\.id)) == [a,b,c])
     let b1 = after.directory.stories.first { $0.id == b }!.revision
 
+    // Available but unchecked stories do not constitute pending work.
+    let clean = try await picker(user)
+    precondition(clean.joinableStories(for: user.sync).map(\.id) == [c])
+    precondition(!clean.canJoin([], in: user.sync) && clean.canJoin([c], in: user.sync))
+    precondition(!clean.canJoin([personal], in: user.sync) && !clean.canJoin([a, c], in: user.sync))
+    let cleared = try await picker(user)
+    precondition(!cleared.canJoin([], in: user.sync))
+
+    let chooser = client("chooser")
+    try await chooser.updateStories(SyncInfo(address: address), joining: [b], password: pass)
+    task(chooser, "pending local B")
+    let originalB = try chooser.query("shared")
     let guest = client("guest")
     try await guest.updateStories(SyncInfo(address: address), joining: [a], password: pass, expected: after.head)
     let onlyB = client("only-b")
@@ -62,7 +77,24 @@ extension RepositorySyncTests {
     try await onlyB.updateStories(onlyB.sync)
     let interim = try catalog(onlyB)
     let unrelatedB = interim.directory.stories.first { $0.id == b }!.revision
+    // Joining A and C must neither upload local B nor pull its remote edit.
+    await chooser.checkForUpdates()
+    precondition(chooser.hasLocalChanges && chooser.sync.incomingStoryIDs == [b])
+    let choices = try await picker(chooser)
+    precondition(choices.canJoin([a, c], in: chooser.sync) && !choices.canJoin([], in: chooser.sync))
+    try await chooser.updateStories(chooser.sync, joining: [a, c], expected: choices.head)
+    let joined = client("chooser")
+    let joinedData = try OrderedJSON(joined.query("shared")).rows
+    let joinedCatalog = try await picker(joined)
+    let loadedUnselected = try has(joined, unrelatedB)
+    precondition(joinedCatalog.head == interim.head && !loadedUnselected)
+    precondition(OrderedJSON.array(joinedData.filter { $0.storyID == b }).json == originalB)
+    precondition(joined.hasLocalChanges && joined.hasSyncUpdate && joined.sync.incomingStoryIDs == [b])
+    precondition(joined.sync.remoteStoryIDs == [a, b, c] && joinedCatalog.joinableStories(for: joined.sync).isEmpty)
+    precondition(!joinedCatalog.canJoin([], in: joined.sync) && !joinedCatalog.canJoin([b], in: joined.sync))
     await guest.checkForUpdates()
+    let unrelated = try await picker(guest)
+    precondition(!unrelated.canJoin([], in: guest.sync))
     let downloadedB = try has(guest, unrelatedB)
     precondition(!downloadedB && guest.checkError == nil && !guest.hasAvatarNotification && !guest.currentStoryHasUpdate)
     precondition(guest.sync.head == after.head && guest.sync.incomingHead == nil)
@@ -71,7 +103,15 @@ extension RepositorySyncTests {
     precondition(!recheck.hasSyncUpdate && recheck.sync.head == after.head)
     let loadedB = try has(guest, b1), loadedC = try has(guest, c1)
     precondition(!loadedB && !loadedC && guest.workspace!.stories.map(\.id) == [a])
+    let pendingB = try await picker(user)
+    let changedIDs = try user.syncService.changedStories(git: user.syncService.open(user.root, address),
+      info: user.sync, head: pendingB.head)
+    precondition(!user.hasSyncUpdate && changedIDs == [b])
+    precondition(!pendingB.canJoin([], in: user.sync) && pendingB.canJoin([c], in: user.sync))
     task(guest, "concurrent guest A")
+    let pendingA = try await picker(guest)
+    precondition(guest.hasChanges(in: guest.sync) && !pendingA.canJoin([], in: guest.sync))
+    precondition(pendingA.canJoin([b, c], in: guest.sync))
     user.select(a)
     task(user, "concurrent user A")
     user.select(b)
@@ -96,6 +136,8 @@ extension RepositorySyncTests {
     precondition(guest.hasSyncUpdate && guest.sync.incomingStoryIDs == [a])
     let merged = await guest.synchronizeAll(.update)
     precondition(merged.count == 1 && !merged[0].failed && !guest.hasLocalChanges && !guest.hasSyncUpdate)
+    let synced = try await picker(guest)
+    precondition(!synced.canJoin([], in: guest.sync))
     let guestData = try guest.query("repos")
     precondition(guestData.contains("concurrent user A") && guestData.contains("concurrent guest A"))
     let seenB = try has(guest, b2), seenC = try has(guest, c2)
@@ -262,6 +304,67 @@ extension RepositorySyncTests {
     precondition(!writer.workspace!.tagChoices().contains(rename) && !writer.workspace!.tagChoices().contains(preset))
     writer.select(left)
     precondition(writer.workspace!.tagChoices().contains(preset))
+    do {
+      // Two independent workspaces share only the encrypted directory, not local preferences.
+      let alice = GitHubMember(id: 711, login: "alice"), bob = GitHubMember(id: 712, login: "bob")
+      let aliasRepo = try GitHubRepository(address)
+      func signedClient(_ key: String, _ member: GitHubMember) -> Store {
+        let user = client("nickname-" + key)
+        user.profile.browserAccount = member
+        user.profile.browserRepositoryAccess = true
+        user.profile.browserCollaborationAccess = true
+        user.profile.directory = MemberDirectory(path: aliasRepo.path, viewer: member, members: [alice, bob],
+          fetched: Date(), usesBrowserAuthorization: true)
+        return user
+      }
+      let originalDirectory = try catalog(peer)
+      let aUser = client("nickname-one"), bUser = client("nickname-two")
+      for person in [aUser, bUser] {
+        try await person.updateStories(SyncInfo(address: address), joining: [right], password: pass)
+      }
+      let one = signedClient("one", alice), two = signedClient("two", bob)
+      try one.setLocalName("Never share the default")
+      try one.setLocalName("Old local name", for: address)
+      try await one.updateStories(one.sync, only: right)
+      let untouched = try catalog(one)
+      precondition(untouched.directory.signatures == nil && untouched.head == originalDirectory.head)
+      let contentBefore = try one.query("repos")
+      do {
+        try one.setLocalName("wrong user", for: address, sharingAs: bob)
+        fatalError("Shared under a different account")
+      } catch is Issue {}
+      try one.setLocalName("阿梨", for: address, sharingAs: alice)
+      let restored = signedClient("one", alice)
+      precondition(restored.pendingSignature(for: address)?.name == "阿梨")
+      restored.profile.browserAccount = bob
+      precondition(restored.pendingSignature(for: address) == nil)
+      restored.profile.browserAccount = alice
+      try await restored.updateStories(restored.sync, only: right)
+      let names = try catalog(two)
+      let unchanged = try restored.query("repos")
+      precondition(names.head != untouched.head && names.directory.signatures == ["711": "阿梨"])
+      precondition(unchanged == contentBefore && restored.pendingSignature(for: address) == nil)
+      precondition(names.directory.stories.map(\.revision) == untouched.directory.stories.map(\.revision))
+      await two.checkForUpdates()
+      precondition(!two.currentStoryHasUpdate && !two.hasSyncUpdate && !two.hasLocalChanges)
+      precondition(two.profile.assigneeNames(in: two.assigneeDirectory)["711"] == "阿梨")
+      try two.setLocalName("小柏", for: address, sharingAs: bob)
+      try await two.updateStories(two.sync, only: right)
+      await restored.checkForUpdates()
+      let visible = restored.profile.assigneeNames(in: restored.assigneeDirectory)
+      precondition(visible == ["711": "阿梨", "712": "小柏"])
+      let choices = AssigneeChoice.rows(directory: restored.assigneeDirectory, names: visible, selection: [], search: "")
+      precondition(choices.map(\.label) == ["阿梨", "小柏"] && choices.map(\.member) == [alice, bob])
+      let other = MemberDirectory(path: "Other/Separate", viewer: alice, members: [alice, bob], fetched: Date())
+      precondition(restored.profile.assigneeNames(in: other).isEmpty)
+      try two.setLocalName("伯明", for: address, sharingAs: bob)
+      try await two.updateStories(two.sync, only: right)
+      await restored.checkForUpdates()
+      let offline = client("nickname-one")
+      precondition(offline.profile.assigneeNames(in: offline.assigneeDirectory)["712"] == "伯明")
+      precondition(!offline.currentStoryHasUpdate)
+      print("Encrypted repository signatures, ID matching, explicit consent, renamed peers, offline cache and badge isolation passed")
+    }
     print("Encrypted story tag updates and removal preserve concurrent notes and unrelated tasks")
     print("Current-story update, independent bases and badges, idle coalescing, switching and private isolation passed")
     print("Story notifications ignore unrelated revisions, retain unread edits and follow exits across restarts")

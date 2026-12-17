@@ -10,6 +10,15 @@ struct StoryDirectory: Codable {
   let format: Int
   var stories: [Item]
   var order: [String]
+  // Optional for pre-signature format 2 directories. Never used as authentication.
+  var signatures: [String: String]?
+
+  var displayNames: [String: String] {
+    (signatures ?? [:]).filter { key, value in
+      guard let id = Int64(key), id > 0, String(id) == key else { return false }
+      return RepositorySignature.valid(value)
+    }
+  }
 
   func validate() throws {
     let ids = Set(stories.map(\.id)), lines = stories.flatMap(\.lines)
@@ -22,12 +31,36 @@ struct StoryDirectory: Codable {
   }
 }
 
+enum StoryAssociationChoice: Equatable {
+  case publishNew, existing(String)
+}
+
 struct RepositoryCatalog {
   typealias Value = OrderedJSON
   let head: String
   let directory: StoryDirectory
   private let legacy: [Value]?
   var isLegacy: Bool { legacy != nil }
+
+  func joinableStories(for info: SyncInfo) -> [StoryDirectory.Item] {
+    let active = info.remoteStoryIDs
+    return directory.stories.filter { !active.contains($0.id) }
+  }
+
+  func canJoin(_ ids: Set<String>, in info: SyncInfo) -> Bool {
+    !ids.isEmpty && ids.isSubset(of: joinableStories(for: info).map(\.id))
+  }
+
+  func validateAssociation(_ choice: StoryAssociationChoice, story: String) throws {
+    let hasStory = directory.stories.contains { $0.id == story }
+    switch choice {
+    case .publishNew:
+      guard !hasStory else { throw Issue(L("此仓库已有同一编号的故事，无法安全地再发布一份。")) }
+    case .existing(let id):
+      guard id == story else { throw Issue(L("故事编号不同，无法安全关联。")) }
+      guard hasStory else { throw Issue(L("故事已变更，请重新选择")) }
+    }
+  }
 
   init(git: GitStore, head: String, password: String) throws {
     self.head = head
@@ -71,12 +104,21 @@ struct RepositoryCatalog {
     return .array(directory.order.compactMap { rows[$0] })
   }
 
+  func matchingContent(_ id: String, local: [Value], git: GitStore, password: String) throws -> Value? {
+    let remote = try content([id], git: git, password: password)
+    guard !local.isEmpty, Value.array(local).json == remote.json else { return nil }
+    return remote
+  }
+
   // Keep other stories' revisions unchanged. A legacy file is split once,
   // on the first actual write. No intermediate version is pushed separately.
-  func stage(_ rows: [Value], changing changed: Set<String>, git: GitStore, password: String)
+  func stage(_ rows: [Value], changing changed: Set<String>, git: GitStore, password: String,
+    signature: RepositorySignature?)
     throws -> (String, StoryDirectory)
   {
-    guard !changed.isEmpty else { return (head, directory) }
+    var names = directory.signatures ?? [:]
+    if let signature { names[String(signature.id)] = signature.name }
+    guard !changed.isEmpty || names != (directory.signatures ?? [:]) else { return (head, directory) }
     var parent = head
     let groups = Dictionary(grouping: rows, by: \.storyID)
     let previous = Dictionary(uniqueKeysWithValues: directory.stories.map { ($0.id, $0) })
@@ -97,7 +139,7 @@ struct RepositoryCatalog {
     let original = Set(directory.order)
     let lines = items.flatMap(\.lines), remaining = Set(lines)
     let order = directory.order.filter { remaining.contains($0) } + lines.filter { !original.contains($0) }
-    let index = StoryDirectory(format: 2, stories: items, order: order)
+    let index = StoryDirectory(format: 2, stories: items, order: order, signatures: names.isEmpty ? nil : names)
     try index.validate()
     let data = try Vault.seal(Value(encoding: index).json, password: password)
     return (try git.encryptedCommit(data, parent: parent), index)
@@ -115,6 +157,7 @@ struct StoryUpdate {
   let changed: Bool
   let bases: [String: StoryBase]?
   let unread: [String]
+  let signatures: [String: String]
   var publishing: Bool { parent != head }
 }
 
@@ -147,12 +190,18 @@ extension SyncService {
   // Compare with the last *applied* directory. An unrelated commit after an
   // unread edit must never clear the notification for that edit.
   func changedStories(git: GitStore, info: SyncInfo, head: String) throws -> [String] {
-    guard let address = info.address, info.head != nil else { return [] }
+    try directoryChanges(git: git, info: info, head: head).stories
+  }
+
+  func directoryChanges(git: GitStore, info: SyncInfo, head: String) throws
+    -> (stories: [String], names: [String: String]?) {
+    guard let address = info.address, info.head != nil else { return ([], nil) }
     let ids = info.remoteStoryIDs
-    guard !ids.isEmpty else { return [] }
+    guard !ids.isEmpty else { return ([], nil) }
     let pass = try password(address)
     let after = try RepositoryCatalog(git: git, head: head, password: pass)
-    return try changedStories(git: git, info: info, ids: ids, after: after, password: pass)
+    return (try changedStories(git: git, info: info, ids: ids, after: after, password: pass),
+      after.directory.displayNames)
   }
 
   private func changedStories(git: GitStore, info: SyncInfo, ids: Set<String>,
@@ -190,13 +239,18 @@ extension SyncService {
     let git = try open(root, address)
     let head = try git.remoteHead() ?? ""
     let pass = try password(address, typed: typed)
+    guard pass.clean.utf16.count >= 12 else {
+      if typed.isEmpty { throw NeedsPassword() }
+      throw Issue(L("请输入至少 12 个字符的加密口令。"))
+    }
     do { return try RepositoryCatalog(git: git, head: head, password: pass) }
     catch is Vault.AuthenticationFailure where typed.isEmpty { throw NeedsPassword() }
   }
 
   func prepare(root: URL, info: SyncInfo, password typed: String, local: String,
     adding: Set<String>, joining: Set<String>, owner: Bool, expected: String?,
-    allowConversion: Bool, only: String? = nil) throws -> StoryUpdate {
+    allowConversion: Bool, only: String? = nil, matchingExisting: Bool = false,
+    signature: RepositorySignature? = nil) throws -> StoryUpdate {
     guard let address = info.address else { throw Issue(L("请先连接仓库。")) }
     let git = try open(root, address)
     let pass = try password(address, typed: typed)
@@ -212,30 +266,44 @@ extension SyncService {
     }
     if repo.head.isEmpty && info.head != nil { throw Issue(L("仓库中的同步分支已移除，请检查仓库。")) }
     let linked = info.remoteStoryIDs
-    let active = only.map { Set([$0]) } ?? linked
-    guard active.isSubset(of: linked), only == nil || (adding.isEmpty && joining.isEmpty) else {
+    // Joining is a read of the selected stories. Existing links keep both their
+    // pending local edits and their own last-applied remote revisions.
+    let joiningOnly = !joining.isEmpty && adding.isEmpty
+    let partial = only != nil || joiningOnly
+    let active = joiningOnly ? [] : (only.map { linked.intersection([$0]) } ?? linked)
+    let matching = matchingExisting ? Set([only].compactMap { $0 }) : []
+    if let only, !joining.isEmpty || (adding != [only] && matching.isEmpty && !(adding.isEmpty && linked.contains(only))) {
       throw Issue(L("故事已变更，请重新选择"))
     }
     let ids = Set(repo.directory.stories.map(\.id))
-    let selected = active.union(joining)
-    guard joining.isSubset(of: ids), joining.isDisjoint(with: active),
+    let selected = active.union(joining).union(matching)
+    guard joining.isSubset(of: ids), joining.isDisjoint(with: linked),
+      matching.isSubset(of: ids), matching.isDisjoint(with: linked),
       adding.isDisjoint(with: ids.union(active)), !selected.isEmpty || !adding.isEmpty
     else { throw Issue(L("此故事与仓库中已有的故事冲突，无法关联。")) }
     typealias Value = OrderedJSON
     let allRows = try Value(local).rows
-    let myRows = allRows.filter { only == nil || $0.storyID == only }
+    let myRows = joiningOnly ? [] : allRows.filter { only == nil || $0.storyID == only }
     let mine = Dictionary(grouping: myRows, by: \.storyID)
-    guard Set(mine.keys).isSubset(of: active.union(adding)), adding.isSubset(of: Set(mine.keys)) else {
+    guard Set(mine.keys).isSubset(of: active.union(adding).union(matching)), adding.isSubset(of: Set(mine.keys)) else {
       throw Issue(L("故事已变更，请重新选择"))
     }
-    let remote = try repo.content(selected, git: git, password: pass)
+    let remote: Value
+    if let id = matching.first {
+      guard let content = try repo.matchingContent(id, local: myRows, git: git, password: pass) else {
+        throw Issue(L("本机故事与仓库故事的内容不同，无法安全关联。两边的内容均已保留。"))
+      }
+      remote = content
+    } else {
+      remote = try repo.content(selected, git: git, password: pass)
+    }
     let theirs = Dictionary(grouping: remote.rows, by: \.storyID)
     var base = [String: [Value]]()
     var bases = info.storyBases ?? [:]
-    if let head = info.head, !active.isEmpty {
+    if let head = info.head, !active.isEmpty || (partial && !linked.isEmpty) {
       if let saved = info.storyBases {
         base = Dictionary(grouping: try appliedRows(saved, ids: active, git: git, password: pass), by: \.storyID)
-      } else if only != nil {
+      } else if partial {
         // Upgrade a pre-existing shared hash once, using the verified old version,
         // never this machine's unsent edits as the base for a sibling.
         let previous = (info.visibleHash ?? info.hash) == Vault.hash(local) ? local :
@@ -261,7 +329,7 @@ extension SyncService {
       where (selected.contains(id) || adding.contains(id)) && visited.insert(id).inserted {
       let old = base[id] ?? [], here = mine[id] ?? [], there = theirs[id] ?? []
       let result: [Value]
-      if joining.contains(id) || here == old { result = there }
+      if joining.contains(id) || matching.contains(id) || here == old { result = there }
       else if there == old || here == there { result = here }
       else {
         guard !old.isEmpty && !here.isEmpty && !there.isEmpty else {
@@ -280,14 +348,16 @@ extension SyncService {
       final += result
     }
     if !final.isEmpty { try WorkspaceValidation.validate(.array(final)) }
-    if repo.isLegacy && !changed.isEmpty && !allowConversion { throw LegacyConversion() }
-    let (head, index) = try repo.stage(final, changing: changed, git: git, password: pass)
+    if repo.isLegacy && (!changed.isEmpty || signature != nil) && !allowConversion { throw LegacyConversion() }
+    let (head, index) = try repo.stage(final, changing: changed, git: git, password: pass, signature: signature)
     let lines = final.byID
     let ordered = index.order.compactMap { lines[$0] }
-    let content = Value.array(ordered).json
+    // acceptShared expects the complete linked set. Carry existing local rows
+    // through verbatim, outside the merge, staging and applied-base calculations.
+    let content = Value.array(joiningOnly ? allRows + ordered : ordered).json
     let siblings = linked.subtracting(active)
     let unread = try changedStories(git: git, info: info, ids: siblings, after: repo, password: pass)
-    let excluded = index.stories.map(\.id).filter { !linked.contains($0) && !joining.contains($0) && !adding.contains($0) }
+    let excluded = index.stories.map(\.id).filter { !linked.contains($0) && !selected.contains($0) && !adding.contains($0) }
     let present = Set(final.map(\.storyID)).union(siblings)
     bases = bases.filter { siblings.contains($0.key) }
     if present.count > 1 || !siblings.isEmpty {
@@ -296,7 +366,7 @@ extension SyncService {
       }
     } else { bases.removeAll() }
     return StoryUpdate(parent: repo.head, head: head, content: content, excluded: excluded,
-      present: present, changed: Value.array(myRows).json != content || !adding.isEmpty || !changed.isEmpty,
-      bases: bases.isEmpty ? nil : bases, unread: unread)
+      present: present, changed: Value.array(myRows).json != content || !adding.isEmpty || head != repo.head,
+      bases: bases.isEmpty ? nil : bases, unread: unread, signatures: index.displayNames)
   }
 }

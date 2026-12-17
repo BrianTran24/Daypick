@@ -29,6 +29,14 @@ import Foundation
     } catch UpdateIssue.access {}
     let tags = try await privateRepo.latest(allowSSH: true)
     precondition(tags.tag == "v0.10.0" && tags.viaSSH)
+    guard case .current = try await source.checkVersion(current: new),
+      case .needsAccess(_, let privateTag) = try await privateRepo.checkVersion(current: old),
+      privateTag == "v0.10.0" else { fatalError("Missing current or private release state") }
+    let offline = GitHubUpdate(fetch: { _ in throw URLError(.notConnectedToInternet) })
+    do {
+      _ = try await offline.checkVersion(current: old)
+      fatalError("Failed checks must not present an update")
+    } catch let failure as URLError { precondition(failure.code == .notConnectedToInternet) }
     var redirect = URLRequest(url: URL(string: "https://release-assets.githubusercontent.com/example")!)
     redirect.setValue("Bearer test-only", forHTTPHeaderField: "Authorization")
     let redirected = ReleaseRedirects.checked(redirect)
@@ -43,6 +51,7 @@ import Foundation
       GitHubUpdate(token: "temp", fetch: { request in
         precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer temp")
         switch request.url!.lastPathComponent {
+        case "tags": return (Data(#"[{"name":"v0.10.0"}]"#.utf8), 200)
         case "v0.10.0":
           let json = """
           {"tag_name":"v0.10.0","draft":false,"prerelease":\(prerelease),"assets":[
@@ -61,6 +70,10 @@ import Foundation
       precondition(rejected == nil)
     }
     let api = mock(attached)
+    guard case .available(let checked) = try await api.checkVersion(current: old),
+      checked.tag == "v0.10.0", checked.zip.id == 31, checked.signature.id == 32 else {
+      fatalError("Opening the update panel requires both assets")
+    }
     let release = try await api.release("v0.10.0")
     let data = try await api.download(release)
     precondition(data.0 == zip && data.1 == signature)

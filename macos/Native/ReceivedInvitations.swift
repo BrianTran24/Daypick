@@ -27,29 +27,39 @@ struct InvitationMenu: View {
       .disabled(inbox.responding != nil)
     }
     Button(inbox.title + "…", systemImage: inbox.items.isEmpty ? "envelope" : "envelope.badge.fill") {
-      store.panel = .receivedInvitations
-      Task { await inbox.refresh() }
+      store.openInvitationInbox()
     }
     ForEach(store.awaitingConnection.prefix(2), id: \.self) { path in
-      Button(L("连接 %1$@…", path), systemImage: "link") { store.panel = .sync(.join(path)) }
+      Button(L("连接 %1$@…", path), systemImage: "link") { store.openSync(.join(path)) }
     }
     if !inbox.items.isEmpty { Divider() }
   }
 
   private func handle(_ decision: InvitationDecision, _ invite: ReceivedInvitation) {
-    store.panel = .receivedInvitations
-    Task { await store.respondToInvitation(decision, to: invite) }
+    let viewer = inbox.viewer
+    store.loadBeforeOpening(L("正在处理…")) {
+      await store.respondToInvitation(decision, to: invite)
+      guard inbox.viewer == viewer else { throw CancellationError() }
+      if let error = inbox.error { throw Issue(error) }
+      guard inbox.response?.path == invite.path, inbox.response?.decision == decision else {
+        throw Issue(L("邀请已变更或失效，请检查最新列表。"))
+      }
+    } present: {
+      if decision == .accept, let path = store.awaitingConnection.first(where: {
+        $0.caseInsensitiveCompare(invite.path) == .orderedSame
+      }) {
+        store.openSync(.join(path))
+      } else {
+        store.panel = .receivedInvitations
+      }
+    }
   }
 }
 
 struct ReceivedInvitationsPanel: View {
   @EnvironmentObject private var store: Store
-  @State private var token = ""
-  @State private var editing = false
-  @State private var verifying = false
-  @State private var issue: String?
   private var inbox: InvitationInbox { store.inbox }
-  private var writing: Bool { verifying || inbox.responding != nil }
+  private var writing: Bool { inbox.responding != nil }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
@@ -59,12 +69,10 @@ struct ReceivedInvitationsPanel: View {
           Text(viewer.label).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
         }
         Spacer()
-        if inbox.refreshing || writing {
-          ProgressView().controlSize(.small)
+        if writing {
+          ProgressView().controlSize(.small).frame(width: 24, height: 24)
         } else if inbox.viewer != nil {
-          Button { Task { await inbox.refresh() } } label: {
-            Image(systemName: "arrow.clockwise").frame(width: 24, height: 24)
-          }.buttonStyle(MenuRow()).help(L("刷新")).accessibilityLabel(L("刷新"))
+          RefreshIconButton(title: L("刷新"), active: inbox.refreshing) { Task { await inbox.refresh() } }
         }
         Button { store.panel = nil } label: { Image(systemName: "xmark.circle.fill") }
           .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel(L("关闭")).disabled(writing)
@@ -95,34 +103,23 @@ struct ReceivedInvitationsPanel: View {
         }
         if !store.awaitingConnection.isEmpty {
           ForEach(store.awaitingConnection, id: \.self) { path in
-            Button(L("连接 %1$@…", path)) { store.panel = .sync(.join(path)) }
+            Button(L("连接 %1$@…", path)) { store.openSync(.join(path)) }
               .disabled(writing).lineLimit(1).truncationMode(.middle)
           }
         }
-        Divider()
+      } else {
+        Text(L("登录 GitHub 后可查看、接受或拒绝别人发给你的仓库邀请。"))
+          .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
 
       if store.profile.browserAccount != nil {
-        Text(L("已通过 GitHub 浏览器授权登录。")).foregroundStyle(.secondary)
-      } else if let account = store.profile.invitationAccount {
-        Button(L("移除 %1$@ 的邀请令牌", account.label)) {
-          do { try store.removeInvitationAccount(); issue = nil }
-          catch { issue = error.localizedDescription }
-        }.buttonStyle(.link).disabled(writing)
-      } else if inbox.viewer != nil {
-        Button(editing ? L("取消") : L("使用单独的邀请令牌…")) {
-          editing.toggle()
-          token = ""
-          issue = nil
-        }.buttonStyle(.link).disabled(writing)
-      }
-      if inbox.viewer == nil {
+        if inbox.needsBrowserReauthorization {
+          Button(L("重新验证 GitHub 登录")) { store.panel = .renewGitHubLogin }
+            .buttonStyle(.borderedProminent).disabled(writing)
+        }
+      } else {
         Button(L("登录 GitHub")) { store.panel = .githubLogin }.buttonStyle(.borderedProminent)
-        DisclosureGroup(L("使用单独的邀请令牌…")) { credentials.padding(.top, 8) }
-      } else if editing && store.profile.browserAccount == nil {
-        credentials
       }
-      if let issue { Text(issue).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
     }
     .onDisappear { inbox.clearResult() }
   }
@@ -143,36 +140,5 @@ struct ReceivedInvitationsPanel: View {
     .padding(.horizontal, 12).frame(height: 60)
     .background(.primary.opacity(0.05), in: .rect(cornerRadius: 12))
     .disabled(writing)
-  }
-
-  private var credentials: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      Text(L("使用受邀账号的 GitHub 令牌。经典令牌只需选择 repo:invite。令牌仅保存在本机钥匙串，用于检查和处理邀请。"))
-        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-      SecureField(L("GitHub 个人访问令牌"), text: $token).textFieldStyle(.roundedBorder)
-        .onSubmit { verify() }
-      HStack {
-        Link(L("在 GitHub 创建令牌"),
-          destination: URL(string: "https://github.com/settings/tokens/new?scopes=repo%3Ainvite&description=Daypick%20Invitations")!)
-        Spacer()
-        Button(L("验证并保存")) { verify() }
-          .disabled(token.clean.isEmpty).buttonStyle(.borderedProminent)
-      }
-    }.disabled(writing)
-  }
-
-  private func verify() {
-    guard !writing, !token.clean.isEmpty else { return }
-    let credential = token
-    verifying = true
-    issue = nil
-    token = ""
-    Task {
-      defer { verifying = false }
-      do {
-        try await store.verifyInvitationAccount(token: credential)
-        editing = false
-      } catch { issue = error.localizedDescription }
-    }
   }
 }

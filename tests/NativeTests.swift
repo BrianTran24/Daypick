@@ -698,7 +698,33 @@ import Foundation
     precondition(day.counts[Clock.key(date)] == 1 && day.sections(by: .assignee, columns: columns).count == 2)
     let empty = HeatmapTasks(all, yearOf: date, filter: -1, selectedDay: "2026-12-31")
     precondition(HeatmapDimension.allCases.allSatisfy { empty.sections(by: $0, columns: columns).isEmpty })
-    print("Heatmap date selection, assignees, priorities, ordered custom statuses and counts passed")
+    let participants = [ada, ben, GitHubMember(id: 73, login: "cam"), GitHubMember(id: 74, login: "dee")]
+    let start = Clock.date("2026-12-01", 540)
+    let longTasks = participants.map { member in
+      var item = Item(id: member.login, createdAt: Int64(start.timeIntervalSince1970 * 1000),
+        title: member.login, notes: "", day: "2026-12-13", due: 960, priority: 1, status: 0, rank: 0)
+      item.assignees = [member]
+      return item
+    }
+    let middle = HeatmapTasks(longTasks, yearOf: date, filter: -1, selectedDay: "2026-12-07")
+    precondition(middle.counts.count == 13 && middle.counts.values.allSatisfy { $0 == 4 })
+    precondition(middle.items.count == 4 && middle.deadlineCount == 4)
+    precondition((0...13).map(middle.heatLevel(for:)) == [0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4])
+    let noMatch = HeatmapTasks(longTasks, yearOf: date, filter: 0, selectedDay: nil)
+    precondition(noMatch.counts.isEmpty && noMatch.heatLevel(for: 4) == 1)
+    let unassigned = HeatmapTasks([], yearOf: date, filter: -1, selectedDay: nil)
+    precondition(unassigned.heatLevel(for: 1) == unassigned.heatLevel(for: 2))
+
+    var spanning = longTasks[0]
+    spanning.day = "2027-01-02"
+    let before = HeatmapTasks([spanning], yearOf: date, filter: -1, selectedDay: "2026-12-31")
+    let after = HeatmapTasks([spanning], yearOf: Clock.date("2027-01-02"), filter: -1, selectedDay: nil)
+    precondition(before.counts.count == 31 && before.deadlineCount == 0 && before.items == [spanning])
+    precondition(after.counts == ["2027-01-01": 1, "2027-01-02": 1] && after.deadlineCount == 1)
+    spanning.day = "2026-11-30"
+    let earlier = HeatmapTasks([spanning], yearOf: date, filter: -1, selectedDay: nil)
+    precondition(earlier.counts == ["2026-11-30": 1] && earlier.deadlineCount == 1)
+    print("Heatmap date selection, task ranges, counts, grouping, and team-based color bands passed")
   }
 
   @MainActor static func testInspectorAutosave(root: URL) async throws {

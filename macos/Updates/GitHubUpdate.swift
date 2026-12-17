@@ -7,6 +7,38 @@ struct GitHubUpdate {
   static let website = URL(string: "https://github.com/" + repository + "/releases")!
   static let maximumBytes = 64 * 1024 * 1024
 
+  enum Check {
+    case current(String)
+    case needsAccess(String, tag: String?)
+    case available(Download)
+
+    var availableTag: String? {
+      switch self {
+      case .available(let release): release.tag
+      case .needsAccess(_, let tag): tag
+      case .current: nil
+      }
+    }
+  }
+
+  func checkVersion(current: AppVersion? = .installed) async throws -> Check {
+    guard let current else { throw UpdateIssue.message(L("无法识别当前版本。")) }
+    do {
+      let result = try await latest(allowSSH: true)
+      try Task.checkCancellation()
+      guard let tag = result.tag, let version = AppVersion(tag) else {
+        return .current(L("仓库尚未发布正式版本标签。"))
+      }
+      guard version > current else { return .current(L("你正在使用最新版本。")) }
+      if result.viaSSH {
+        return .needsAccess(L("发现新版本 %1$@。读取私有 Release 的安装包需要单独授权。", tag), tag: tag)
+      }
+      return .available(try await release(tag))
+    } catch UpdateIssue.access {
+      return .needsAccess(UpdateIssue.access.localizedDescription, tag: nil)
+    }
+  }
+
   struct Asset: Decodable {
     let id: Int64
     let name, state: String
