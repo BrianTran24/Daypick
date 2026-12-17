@@ -28,3 +28,14 @@ package:
 
 release:
 	bash macos/release.sh "$(VERSION)"
+
+.PHONY: install-hooks check-staged test-hooks
+
+install-hooks:
+	python3 -B scripts/check_staged.py --install
+
+check-staged:
+	python3 -B scripts/check_staged.py
+
+test-hooks:
+	python3 -B scripts/test_check_staged.py
