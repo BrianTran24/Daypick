@@ -11,7 +11,9 @@ import Foundation
     for invalid in ["1.0.0/..", "v01.0.0", "-1.2.3", "v.1.0", "0.99.1-beta.1", "v2.0.0+build"] {
       precondition(AppVersion(invalid) == nil)
     }
+    precondition(GitHubUpdate.website.absoluteString == "https://github.com/ltfishchan/Daypick/releases")
     let source = GitHubUpdate(fetch: { request in
+      precondition(request.url!.path == "/repos/ltfishchan/Daypick/tags")
       precondition(request.url!.host == "api.github.com" && request.value(forHTTPHeaderField: "Authorization") == nil)
       let page = request.url!.query!.hasSuffix("page=1")
       let names = page ? Array(repeating: ["name": "v0.9.0"], count: 100) : [["name": "v0.10.0"]]
@@ -43,6 +45,21 @@ import Foundation
     precondition(redirected != nil && redirected?.value(forHTTPHeaderField: "Authorization") == nil)
     redirect.url = URL(string: "https://github.com.example.invalid/update")
     precondition(ReleaseRedirects.checked(redirect) == nil)
+    let apiRedirect = URL(string: "https://api.github.com/repositories/123/tags?per_page=100&page=1")!
+    redirect.url = apiRedirect
+    redirect.setValue("fixture=1", forHTTPHeaderField: "Cookie")
+    guard let clean = ReleaseRedirects.checked(redirect) else { fatalError("Rejected GitHub API redirect") }
+    precondition(clean.url == apiRedirect && clean.value(forHTTPHeaderField: "Authorization") == nil)
+    precondition(clean.value(forHTTPHeaderField: "Cookie") == nil && !clean.httpShouldHandleCookies)
+    redirect.httpMethod = "POST"
+    precondition(ReleaseRedirects.checked(redirect) == nil)
+    redirect.httpMethod = "GET"
+    for invalid in ["http://api.github.com/repos", "https://api.github.com.example.invalid/repos",
+                    "https://example.invalid@api.github.com/repos", "https://api.github.com:8443/repos",
+                    "https://api.github.com@example.invalid/repos", "https://other.github.com/repos"] {
+      redirect.url = URL(string: invalid)!
+      precondition(ReleaseRedirects.checked(redirect) == nil)
+    }
 
     let zip = try Data(contentsOf: root.appendingPathComponent("update.zip"))
     let key = Curve25519.Signing.PrivateKey()

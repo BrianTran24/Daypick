@@ -48,7 +48,6 @@ struct Root: View {
             case .sync(let action): SyncPanel(action: action, prepared: store.preparedSync)
             case .backup: SyncPanel(local: true)
             case .repositoryAccess(let address): RepositoryAccessPanel(address: address, prepared: store.preparedAccess, rejected: store.rejectedCredentials.contains(address))
-            case .attribution: AttributionPanel()
             case .receivedInvitations: ReceivedInvitationsPanel()
             case .githubLogin:
               GitHubLoginPanel(cancel: { store.panel = nil }, completed: { store.monitorRepository(); store.openInvitationInbox() })
@@ -328,7 +327,6 @@ struct Root: View {
               }
             }
           }
-          Button(L("本机署名…"), systemImage: "person.text.rectangle") { store.panel = .attribution }
           if store.inbox.viewer != nil {
             Button(L("退出账号"), systemImage: "rectangle.portrait.and.arrow.right") {
               store.requestSignOut()

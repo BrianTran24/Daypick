@@ -47,7 +47,6 @@ struct RepositorySignature: Codable, Equatable, Sendable {
 // Local preferences and pending changes stay on this Mac. Only an explicitly
 // saved signature can be added to the repository's encrypted directory.
 struct CollaborationProfile: Codable {
-  var localName = String(NSUserName().prefix(40))
   var repositoryNames: [String: String]?
   var repositoryNameOwners: [String: Int64]?
   var pendingSignatures: [String: RepositorySignature]?
@@ -96,10 +95,11 @@ struct CollaborationProfile: Codable {
 
   var directories: [MemberDirectory] { [directory].compactMap { $0 } + (otherDirectories ?? []) }
 
-  func localName(for repository: GitHubRepository?) -> String {
-    guard let key = repository?.path.lowercased() else { return localName }
-    if let owner = repositoryNameOwners?[key], owner != browserAccount?.id { return localName }
-    return repositoryNames?[key] ?? localName
+  func repositoryName(for repository: GitHubRepository?) -> String? {
+    guard let key = repository?.path.lowercased() else { return nil }
+    if let owner = repositoryNameOwners?[key], owner != browserAccount?.id { return nil }
+    guard let name = repositoryNames?[key], RepositorySignature.valid(name) else { return nil }
+    return name
   }
 
   func displayNames(for repository: GitHubRepository?) -> [String: String] {
@@ -119,7 +119,6 @@ struct CollaborationProfile: Codable {
         names[key] = local
       }
     }
-    if names[key] == nil, browserAccount?.id == viewer.id { names[key] = localName }
     return names
   }
 
@@ -178,12 +177,18 @@ struct CollaborationProfile: Codable {
   // A dedicated invitation token never grants authorship or story ownership.
   var invitationAccount: GitHubMember?
 
-  var author: ChangeAuthor {
-    author(for: nil, using: directory)
+  var localAuthor: ChangeAuthor? {
+    browserAccount.map { ChangeAuthor(github: $0, localName: nil) }
   }
-  func author(for repository: GitHubRepository?, using directory: MemberDirectory?) -> ChangeAuthor {
-    ChangeAuthor(github: directory?.viewer, localName: directory == nil ? localName(for: repository) : nil)
+
+  // Login alone does not verify repository membership.
+  func repositoryAuthor(for info: SyncInfo) -> ChangeAuthor? {
+    if let viewer = members(for: info)?.viewer {
+      return ChangeAuthor(github: viewer, localName: nil)
+    }
+    return repositoryName(for: info.repository).map { ChangeAuthor(github: nil, localName: $0) }
   }
+
   func save(to root: URL) throws {
     try JSONEncoder().encode(self).write(
       to: root.appendingPathComponent("collaboration.json"), options: .atomic)
@@ -504,33 +509,29 @@ extension Store {
     catch { self.error = error.localizedDescription }
   }
 
-  func setLocalName(_ value: String, for address: String? = nil, sharingAs viewer: GitHubMember? = nil) throws {
+  func setRepositoryName(_ value: String, for address: String, sharingAs viewer: GitHubMember? = nil) throws {
     let name = value.clean
     guard RepositorySignature.valid(name)
     else { throw Issue(L("请输入 1 至 40 个字符的署名。")) }
     var next = profile
-    if let address {
-      guard let repo = connection(address)?.repository else { throw Issue(L("仓库状态已变更。")) }
-      var names = next.repositoryNames ?? [:]
-      let path = repo.path.lowercased()
-      if let viewer {
-        guard signatureViewer(for: address)?.id == viewer.id else {
-          throw Issue(L("GitHub 身份已更换，请重新验证。"))
-        }
-        var pending = next.pendingSignatures ?? [:]
-        pending[path] = RepositorySignature(id: viewer.id, name: name)
-        next.pendingSignatures = pending
-      } else {
-        next.pendingSignatures?[path] = nil
+    guard let repo = connection(address)?.repository else { throw Issue(L("仓库状态已变更。")) }
+    var names = next.repositoryNames ?? [:]
+    let path = repo.path.lowercased()
+    if let viewer {
+      guard signatureViewer(for: address)?.id == viewer.id else {
+        throw Issue(L("GitHub 身份已更换，请重新验证。"))
       }
-      var owners = next.repositoryNameOwners ?? [:]
-      owners[path] = viewer?.id ?? profile.browserAccount?.id
-      next.repositoryNameOwners = owners
-      names[path] = name
-      next.repositoryNames = names
+      var pending = next.pendingSignatures ?? [:]
+      pending[path] = RepositorySignature(id: viewer.id, name: name)
+      next.pendingSignatures = pending
     } else {
-      next.localName = name
+      next.pendingSignatures?[path] = nil
     }
+    var owners = next.repositoryNameOwners ?? [:]
+    owners[path] = viewer?.id ?? profile.browserAccount?.id
+    next.repositoryNameOwners = owners
+    names[path] = name
+    next.repositoryNames = names
     try next.save(to: root)
     profile = next
   }

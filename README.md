@@ -21,11 +21,11 @@ Daypick 是一款可以离线使用的 macOS 任务管理应用。用看板推�
 1. 安装并启动
 先确认系统为 macOS 14 或更高版本。已有 Daypick 就直接打开，不覆盖安装。
 未安装时，优先使用我提供的官方安装包，或到项目发布页选择适合本机的最新正式版。
-https://github.com/ChenShayZeak/Daypick/releases
+https://github.com/ltfishchan/Daypick/releases
 通用包用同版 .sha256 核对。若使用 Daypick-macOS.zip，解压前用仓库
 macos/Info.plist 中的 DaypickUpdatePublicKey 验证配套的 Ed25519 签名 .sig。
 校验失败就停止。没有安装包且具备构建环境时，按项目 README 的「从本仓库安装」构建。
-项目仓库为 https://github.com/ChenShayZeak/Daypick
+项目仓库为 https://github.com/ltfishchan/Daypick
 将 Daypick.app 安装到 ~/Applications 并打开。系统授权或登录由我在本机完成。
 
 2. 规划故事
@@ -53,7 +53,7 @@ macos/Info.plist 中的 DaypickUpdatePublicKey 验证配套的 Ed25519 签名 .s
 
 ### 已有安装包
 
-双击 `Daypick-版本号-universal.pkg`，按提示安装到个人「应用程序」文件夹。若拿到的是 ZIP，解压后将 `Daypick.app` 拖入个人「应用程序」文件夹。按 ⌘ 空格搜索 Daypick，即可启动。当前应用使用临时签名，PKG 未签名，未做 Apple 公证。请只使用来源可信的安装包。
+双击 `Daypick-版本号-build构建号-universal.pkg`，按提示安装到个人「应用程序」文件夹。若拿到的是 ZIP，解压后将 `Daypick.app` 拖入个人「应用程序」文件夹。按 ⌘ 空格搜索 Daypick，即可启动。当前应用使用临时签名，PKG 未签名，未做 Apple 公证。请只使用来源可信的安装包。
 
 本地使用和加密备份无需 Git 或 Xcode。首次使用 GitHub 同步时，应用会检测系统 Git。若提示缺少 Git，点「安装命令行工具…」并按 macOS 提示确认。安装后回到同步窗口，或点「重新检测」。仍需单独配置 GitHub 仓库访问权限。
 
@@ -64,7 +64,7 @@ macos/Info.plist 中的 DaypickUpdatePublicKey 验证配套的 Ed25519 签名 .s
 打开「终端」，依次运行以下命令。
 
 ```bash
-git clone https://github.com/ChenShayZeak/Daypick.git
+git clone https://github.com/ltfishchan/Daypick.git
 cd Daypick
 make build
 open dist/macos
@@ -72,9 +72,13 @@ open dist/macos
 
 如果已通过 GitHub 的 **Code → Download ZIP** 下载并解压项目，在终端进入解压后的目录，从 `make build` 开始执行。
 
-访达打开后，将 `Daypick.app` 拖入个人「应用程序」。默认构建使用本机架构。执行 `make package` 可在 `dist/macos/installer/` 生成通用 PKG、ZIP 和 SHA-256 校验文件。
+访达打开后，将 `Daypick.app` 拖入个人「应用程序」文件夹。默认构建使用本机架构。
 
-**双击打包**　准备好 Xcode 后，在访达中双击项目根目录的 `打包 Daypick.command`。脚本会用当前源码（含已保存但未提交的修改）生成通用 PKG、ZIP 和 SHA-256 校验文件，完成后在访达中选中 PKG。文件保存在 `dist/macos/local/`，同版本、同构建号再次打包会替换上一次的本地包。脚本不会修改版本号、安装应用或发布到 GitHub。
+**双击打包**　准备好 Xcode 后，双击项目根目录的 `打包 Daypick.command`。脚本读取 `macos/Info.plist` 中的版本号和构建号，使用已保存的源码（包括未提交的修改）构建 Apple 芯片与 Intel 通用包，完成后在访达中打开本次输出目录。
+
+- 发布机有签名密钥时，生成完整的 5 个发布附件，保存到 `dist/macos/releases/v版本号/build构建号/`。签名或校验失败时停止。
+- 未配置密钥时，生成本地通用 PKG、ZIP 和 SHA-256 清单，保存到 `dist/macos/local/v版本号/build构建号/`。运行 `make package` 也可直接生成这 3 个文件。
+- 同版本、同构建号再次打包会另建目录，例如 `build2-2`。脚本不会修改版本号、安装应用或上传文件。详见[发布 Mac 更新](MACOS.md#发布-mac-更新)。
 
 应用、工作区读写、仓库合并与开发预览均使用 Swift，无需下载第三方依赖。运行 `make test` 执行原生测试和旧版数据兼容性检查。运行 `make live` 可在独立工作区预览界面。
 
@@ -82,7 +86,7 @@ open dist/macos
 
 点击 macOS 菜单栏的「Daypick → 检查应用更新…」，或打开右上角头像菜单。发现新版后，点「下载更新」，签名验证通过后再点「安装并重启」。应用会在原位置替换并重新打开，工作区和仓库设置保留。若有未提交的新任务，请先处理草稿。
 
-应用更新来自 [Daypick 的 GitHub 发布页](https://github.com/ChenShayZeak/Daypick/releases)，与任务同步仓库独立。发布仓库为私有时，需要该仓库的读取权限。还没有更新入口的旧版，可先退出应用，再用新版应用替换旧版。
+应用更新来自 [Daypick 的 GitHub 发布页](https://github.com/ltfishchan/Daypick/releases)，与任务同步仓库独立。发布仓库为私有时，需要该仓库的读取权限。还没有更新入口的旧版，可先退出应用，再用新版应用替换旧版。
 
 ## 快速上手
 

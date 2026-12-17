@@ -734,7 +734,7 @@ import Foundation
     }
     let directory = root.appendingPathComponent("autosave")
     let store = Store(root: directory)
-    try store.setLocalName("编辑者")
+    precondition(store.profile.localAuthor == nil)
     let line = store.workspace!.space
     let main = store.workspace!.selection
     let other = line.tasks[0]
@@ -757,7 +757,7 @@ import Foundation
     try await Task.sleep(for: .milliseconds(650))
     let changes = try history()
     precondition(current().title == "新的 名称" && changes.count == before + 1)
-    precondition(changes.first?.task == current() && changes.first?.author?.localName == "编辑者")
+    precondition(changes.first?.task == current() && changes.first?.author == nil)
     let saved = Store(root: directory)
     precondition(saved.workspace?.taskScope.tasks.first { $0.id == task.id } == current())
     store.editInspector(task.id, owner: owner, \.title, to: "    ")

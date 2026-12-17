@@ -186,10 +186,11 @@ struct BranchGraph: View {
                 }
                 .buttonStyle(.plain).lineLimit(1)
                 .foregroundStyle(snapshot?.id == e.id && selectedID != nil ? Color.accentColor : .primary)
-                Text(L("更新人 ") + (authorName ?? L("未记录")))
-                  .font(DaypickStyle.detail).foregroundStyle(.secondary)
-                  .lineLimit(1).truncationMode(.middle)
-                  .help(authorName ?? L("此历史记录没有署名"))
+                if let authorName {
+                  Text(L("更新人 ") + authorName)
+                    .font(DaypickStyle.detail).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle).help(authorName)
+                }
               }
               TagDots(tags: t.tags ?? [], limit: 2)
               Spacer()

@@ -31,8 +31,12 @@ do {
       fail("当前密钥与 Daypick 公钥不一致，未签名。")
     }
     let package = URL(fileURLWithPath: args[1])
-    let signature = try key.signature(for: Data(contentsOf: package))
-    try signature.write(to: package.appendingPathExtension("sig"), options: .atomic)
+    let archive = try Data(contentsOf: package)
+    let output = package.appendingPathExtension("sig")
+    try key.signature(for: archive).write(to: output, options: .atomic)
+    guard key.publicKey.isValidSignature(try Data(contentsOf: output), for: archive) else {
+      fail("更新包签名验证失败。")
+    }
     print("已签名 " + package.lastPathComponent)
   }
 } catch { fail("无法读取发布密钥或签名，请检查发布机的密钥和安装包。") }

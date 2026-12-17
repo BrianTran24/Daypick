@@ -86,7 +86,7 @@ enum Panel: Identifiable {
   case leaveStory(Story)
   case archive(Archive)
   case close(repo: String, branch: Branch, deleting: Bool)
-  case repositoryAccess(String), attribution
+  case repositoryAccess(String)
   case merge, backup, receivedInvitations, githubLogin, renewGitHubLogin, appUpdate(GitHubUpdate.Check)
   case sync(SyncAction? = nil)
   var id: String {
@@ -102,7 +102,6 @@ enum Panel: Identifiable {
     case .sync: "sync"
     case .backup: "backup"
     case .repositoryAccess(let address): "repositoryAccess-\(address)"
-    case .attribution: "attribution"
     case .receivedInvitations: "receivedInvitations"
     case .githubLogin: "githubLogin"
     case .renewGitHubLogin: "renewGitHubLogin"
@@ -800,9 +799,7 @@ struct AccountSignOut: Equatable {
       }
       if let command = LocalAction(rawValue: action) {
         guard let workspace else { throw Issue(L("无法载入工作区")) }
-        let author = workspace.sharingCurrentStory
-          ? profile.author(for: sync.repository, using: profile.members(for: sync))
-          : profile.author(for: nil, using: nil)
+        let author = workspace.sharingCurrentStory ? profile.repositoryAuthor(for: sync) : profile.localAuthor
         let target = (fields["space"] as? String).map { scope(of: $0) } ?? sync
         var commands = LocalCommands(workspace, author: author, verifiedViewer: viewer(for: target))
         try commands.run(command, request)
@@ -1015,7 +1012,7 @@ struct AccountSignOut: Equatable {
     guard let info = workspace.connection(for: id), let address = info.address else {
       throw Issue(L("只能退出他人共享的故事。"))
     }
-    var commands = LocalCommands(workspace, author: profile.author, verifiedViewer: viewer(for: info))
+    var commands = LocalCommands(workspace, author: profile.repositoryAuthor(for: info), verifiedViewer: viewer(for: info))
     try commands.leaveStory(id)
     busy = true
     defer { busy = false }
