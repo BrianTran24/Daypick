@@ -16,27 +16,58 @@ struct HeatmapGroup: Identifiable {
   let tasks: [Item]
 }
 
-/// Count each deadline once before expanding tasks shared by several people.
 struct HeatmapTasks {
   let year: String
   let selectedDay: String?
   let counts: [String: Int]
   let items: [Item]
-  var deadlineCount: Int { counts.values.reduce(0, +) }
+  let deadlineCount: Int
+  private let tasksPerLevel: Int
+
+  func heatLevel(for count: Int) -> Int {
+    guard count > 0 else { return 0 }
+    return min(4, (count - 1) / tasksPerLevel + 1)
+  }
 
   init(_ tasks: [Item], yearOf date: Date, filter: Int, selectedDay: String?) {
-    let year = String(Clock.key(date).prefix(4))
-    var counts = [String: Int]()
+    let first = Clock.first(date, .year)
+    let nextYear = Clock.add(first, 1, .year)
+    let yearStart = Clock.key(first)
+    let yearEnd = Clock.key(Clock.add(nextYear, -1))
+    // Use the displayed task scope for every cell, independent of day selection and filters.
+    tasksPerLevel = max(2, Set(tasks.flatMap { $0.assignees.map(\.id) }).count)
+    var starts = [String: Int]()
+    var ends = [String: Int]()
     var items = [Item]()
+    var deadlineCount = 0
     for task in tasks where filter < 0 || task.priority == filter {
-      if !task.day.isEmpty {
-        guard task.day.hasPrefix(year) else { continue }
-        counts[task.day, default: 0] += 1
+      guard !task.day.isEmpty else {
+        if selectedDay == nil || selectedDay == "" { items.append(task) }
+        continue
       }
-      if selectedDay == nil || selectedDay == task.day { items.append(task) }
+      guard task.day >= yearStart else { continue }
+      let created = task.createdAt.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+      let start = created.map { Clock.key(min($0, task.date)) } ?? task.day
+      guard start <= yearEnd else { continue }
+      let days = max(start, yearStart)...min(task.day, yearEnd)
+      starts[days.lowerBound, default: 0] += 1
+      ends[days.upperBound, default: 0] += 1
+      if task.day <= yearEnd { deadlineCount += 1 }
+      if selectedDay.map(days.contains) ?? true { items.append(task) }
     }
-    self.year = year
+    var counts = [String: Int]()
+    var active = 0
+    var day = first
+    while day < nextYear {
+      let key = Clock.key(day)
+      active += starts[key, default: 0]
+      if active > 0 { counts[key] = active }
+      active -= ends[key, default: 0]
+      day = Clock.add(day, 1)
+    }
+    self.year = String(yearStart.prefix(4))
     self.selectedDay = selectedDay
+    self.deadlineCount = deadlineCount
     self.counts = counts
     self.items = items.sorted {
       if $0.day.isEmpty != $1.day.isEmpty { return $1.day.isEmpty }

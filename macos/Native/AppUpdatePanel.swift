@@ -1,5 +1,17 @@
 import SwiftUI
 
+extension Store {
+  func openAppUpdate() {
+    guard panel == nil else { return }
+    loadBeforeOpening(L("正在检查 GitHub 版本标签…")) {
+      try await GitHubUpdate().checkVersion()
+    } present: { [self] result in
+      availableAppTag = result.availableTag
+      panel = .appUpdate(result)
+    }
+  }
+}
+
 struct AppUpdatePanel: View {
   @EnvironmentObject private var store: Store
   let onInstall: (StagedUpdate) -> Void
@@ -13,6 +25,20 @@ struct AppUpdatePanel: View {
     case checking, downloading, installing
     case current(String), failed(String)
     case available(GitHubUpdate.Download), ready(StagedUpdate)
+  }
+
+  init(check: GitHubUpdate.Check, onInstall: @escaping (StagedUpdate) -> Void) {
+    self.onInstall = onInstall
+    _phase = State(initialValue: Self.phase(for: check))
+    if case .needsAccess = check { _needsAccess = State(initialValue: true) }
+  }
+
+  private static func phase(for result: GitHubUpdate.Check) -> Phase {
+    switch result {
+    case .current(let message): .current(message)
+    case .needsAccess(let message, _): .failed(message)
+    case .available(let release): .available(release)
+    }
   }
 
   var body: some View {
@@ -48,10 +74,21 @@ struct AppUpdatePanel: View {
         }
       }.controlSize(.small).fixedSize(horizontal: false, vertical: true)
       if needsAccess {
-        SecureField(L("Daypick 发布仓库的 GitHub 只读令牌"), text: $token)
-          .textFieldStyle(.roundedBorder).autocorrectionDisabled()
-        Text(L("私有发布需要 ChenShayZeak/Daypick 的 Contents 读取权限。令牌仅在本次窗口中使用。"))
-          .foregroundStyle(.secondary).font(DaypickStyle.detail).fixedSize(horizontal: false, vertical: true)
+        if let account = store.profile.browserAccount {
+          Button(L("使用 %1$@ 读取 Daypick 私有发布", account.label)) {
+            Task {
+              do {
+                let value = try await store.verifiedLoginToken(for: account)
+                try Task.checkCancellation()
+                guard case .appUpdate = store.panel else { return }
+                token = value
+                checkID += 1
+              } catch { phase = .failed(error.localizedDescription) }
+            }
+          }.buttonStyle(.link)
+        } else {
+          Button(L("登录 GitHub")) { store.panel = .githubLogin }.buttonStyle(.link)
+        }
       }
       HStack {
         Spacer()
@@ -61,18 +98,22 @@ struct AppUpdatePanel: View {
           Button(L("关闭")) { store.panel = nil }.keyboardShortcut(.cancelAction)
           switch phase {
           case .available(let release):
-            Button(L("下载更新")) { download(release) }.buttonStyle(.borderedProminent)
+            downloadButton(release)
+          case .downloading:
+            downloadButton(nil)
           case .ready(let update):
             Button(L("安装并重启")) { install(update) }
               .disabled(store.hasAnyTaskDraft || store.busy).buttonStyle(.borderedProminent)
           case .failed, .current:
-            Button(L("重新检查")) { checkID += 1 }.keyboardShortcut(.defaultAction)
+            recheckButton(active: false)
+          case .checking where checkID > 0:
+            recheckButton(active: true)
           default: EmptyView()
           }
         }
       }
     }
-    .task(id: checkID) { await check() }
+    .task(id: checkID) { if checkID > 0 { await check() } }
     .onDisappear {
       transfer?.cancel()
       if case .ready(let update) = phase { update.discard() }
@@ -80,29 +121,30 @@ struct AppUpdatePanel: View {
     }
   }
 
+  private func recheckButton(active: Bool) -> some View {
+    Button { checkID += 1 } label: {
+      RefreshLabel(title: L("重新检查"), active: active)
+    }.keyboardShortcut(.defaultAction).disabled(active)
+  }
+
+  private func downloadButton(_ release: GitHubUpdate.Download?) -> some View {
+    Button {
+      if let release { download(release) }
+    } label: {
+      RefreshLabel(title: L("下载更新"), active: release == nil)
+    }.buttonStyle(.borderedProminent).disabled(release == nil)
+  }
+
   @MainActor private func check() async {
     phase = .checking
     needsAccess = false
     let source = GitHubUpdate(token: token)
     do {
-      guard let current = AppVersion.installed else { throw UpdateIssue.message(L("无法识别当前版本。")) }
-      let result = try await source.latest(allowSSH: true)
+      let result = try await source.checkVersion()
       try Task.checkCancellation()
-      store.availableAppTag = nil
-      guard let tag = result.tag, let version = AppVersion(tag) else {
-        phase = .current(L("仓库尚未发布正式版本标签。"))
-        return
-      }
-      guard version > current else { phase = .current(L("你正在使用最新版本。")); return }
-      store.availableAppTag = tag
-      if result.viaSSH {
-        needsAccess = true
-        phase = .failed(L("发现新版本 %1$@。读取私有 Release 的安装包需要单独授权。", tag))
-        return
-      }
-      let release = try await source.release(tag)
-      try Task.checkCancellation()
-      phase = .available(release)
+      store.availableAppTag = result.availableTag
+      if case .needsAccess = result { needsAccess = true }
+      phase = Self.phase(for: result)
     } catch {
       guard !Task.isCancelled else { return }
       if case UpdateIssue.access = error { needsAccess = true }

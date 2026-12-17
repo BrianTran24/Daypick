@@ -36,8 +36,6 @@ extension MemberService {
 @MainActor @Observable final class InvitationInbox {
   private struct Source: Equatable {
     let viewer: GitHubMember
-    let repository: String?
-    var browser = false
   }
 
   private let service: MemberService
@@ -52,7 +50,6 @@ extension MemberService {
   private(set) var response: (decision: InvitationDecision, path: String)?
   func clearResult() { response = nil }
   var viewer: GitHubMember? { source?.viewer }
-  var usesRepositoryToken: Bool { source?.repository != nil }
 
   init(service: MemberService, poll: Duration) {
     self.service = service
@@ -60,16 +57,7 @@ extension MemberService {
   }
 
   func configure(_ profile: CollaborationProfile) {
-    let next: Source?
-    let directory = profile.directories.first { $0.usesBrowserAuthorization != true }
-    if let account = profile.browserAccount {
-      next = Source(viewer: account, repository: nil, browser: true)
-    } else if let account = profile.invitationAccount,
-      directory == nil || directory?.viewer.id == account.id {
-      next = Source(viewer: account, repository: nil)
-    } else {
-      next = directory.map { Source(viewer: $0.viewer, repository: $0.path) }
-    }
+    let next = profile.browserAccount.map { Source(viewer: $0) }
     guard source != next else { return }
     source = next
     generation = UUID()
@@ -91,9 +79,8 @@ extension MemberService {
   }
 
   private func credential(_ source: Source, allowingKeychainInteraction: Bool) async throws -> String {
-    let secrets = source.browser ? service.browserSecrets :
-      (source.repository == nil ? service.invitationSecrets : service.secrets)
-    let key = source.repository ?? String(source.viewer.id)
+    let secrets = service.browserSecrets
+    let key = String(source.viewer.id)
     let saved: String?
     do {
       saved = try await Task.detached {
@@ -101,7 +88,7 @@ extension MemberService {
       }.value
     }
     catch { throw Issue(L("无法从本机钥匙串读取 GitHub 令牌。")) }
-    if source.browser && saved?.hasPrefix("gho_") != true { throw MemberService.InvalidCredential() }
+    if saved?.hasPrefix("gho_") != true { throw MemberService.InvalidCredential() }
     guard let saved else { throw Issue(L("请先验证 GitHub 身份。")) }
     return saved
   }
@@ -113,6 +100,10 @@ extension MemberService {
     defer { if current == generation { refreshing = false } }
     do {
       let token = try await credential(source, allowingKeychainInteraction: allowingKeychainInteraction)
+      if try await service.viewer(token: token).id != source.viewer.id {
+        throw MemberService.InvalidCredential()
+      }
+      guard current == generation, !Task.isCancelled else { return }
       let list = try await service.received(by: source.viewer, token: token)
       guard current == generation, !Task.isCancelled else { return }
       items = list
@@ -122,7 +113,7 @@ extension MemberService {
       // Offline checks must not silently dismiss known invitations.
       guard current == generation, !Task.isCancelled else { return }
       self.error = error.localizedDescription
-      needsBrowserReauthorization = source.browser && error is MemberService.InvalidCredential
+      needsBrowserReauthorization = error is MemberService.InvalidCredential
     }
   }
 
@@ -157,7 +148,7 @@ extension MemberService {
     } catch {
       guard generation == current else { return }
       self.error = error.localizedDescription
-      needsBrowserReauthorization = source.browser && error is MemberService.InvalidCredential
+      needsBrowserReauthorization = error is MemberService.InvalidCredential
     }
   }
 }
@@ -165,6 +156,7 @@ extension MemberService {
 extension Store {
   func authorizeGitHub(_ oauth: GitHubOAuth, repository path: String? = nil, renew: Bool = false,
     showCode: @MainActor (String) -> Void) async throws {
+    guard !requiresCredentialCleanup else { throw Issue(L("无法移除本机钥匙串中的 GitHub 令牌。")) }
     let current = profile.browserAccount
     let generation = inbox.generation
     let repository = try path.map(GitHubRepository.init)
@@ -225,6 +217,17 @@ extension Store {
     if let repository { try await memberService.verifyAccess(to: repository, token: token) }
     try checkCurrentAccount()
     var next = profile
+    if next.pendingLoginUpgrade == true, oauth.access != .invitations {
+      for info in connections {
+        if let repo = info.repository, info.address == repo.https,
+          next.pendingBrowserRepositories?[repo.path.lowercased()] == account.id {
+          next.allowBrowser(for: repo)
+        }
+      }
+    }
+    next.pendingBrowserRepositories = nil
+    next.pendingLoginUpgrade = nil
+    next.oauthOnly = true
     next.browserAccount = account
     next.browserClientID = oauth.clientID
     next.browserRepositoryAccess = oauth.access != .invitations
@@ -270,6 +273,28 @@ extension Store {
     }
   }
 
+  @discardableResult
+  func openInvitationInbox() -> Task<Void, Never>? {
+    guard !busy, inbox.responding == nil else { return nil }
+    guard inbox.viewer != nil, !inbox.needsBrowserReauthorization else {
+      panel = .receivedInvitations
+      return nil
+    }
+    let generation = inbox.generation
+    return loadBeforeOpening(L("正在检查邀请…")) { [self] in
+      if inbox.refreshing {
+        // Join a foreground or background refresh rather than opening on its old list.
+        while inbox.refreshing && inbox.generation == generation {
+          try await Task.sleep(for: .milliseconds(40))
+        }
+      } else {
+        await inbox.refresh()
+      }
+      guard generation == inbox.generation else { throw CancellationError() }
+      if let error = inbox.error { throw Issue(error) }
+    } present: { [self] in panel = .receivedInvitations }
+  }
+
   func respondToInvitation(_ decision: InvitationDecision, to invite: ReceivedInvitation) async {
     guard let user = inbox.viewer, inbox.responding == nil else { return }
     await inbox.respond(decision, to: invite)
@@ -288,8 +313,47 @@ extension Store {
       do { try updated.save(to: root) } catch { self.error = error.localizedDescription }
     }
     if case .receivedInvitations = panel, !Task.isCancelled {
-      panel = .sync(.join(existing ?? invite.path))
+      await openSync(.join(existing ?? invite.path))?.value
     }
+  }
+
+  func verifiedLoginToken(for account: GitHubMember) async throws -> String {
+    let secrets = memberService.browserSecrets
+    guard profile.browserAccount == account, profile.hasBrowserRepositoryAccess else {
+      throw MemberService.InvalidCredential()
+    }
+    let token = try await Task.detached { try secrets.read(String(account.id)) }.value
+    guard let token, token.hasPrefix("gho_"), try await memberService.viewer(token: token).id == account.id,
+      profile.browserAccount == account else { throw MemberService.InvalidCredential() }
+    return token
+  }
+
+  // Called only after the user explicitly selects this repository in the
+  // connection form. Do not try SSH or another user's Git credentials on error.
+  func probeWithLogin(_ repo: GitHubRepository) async throws -> (address: String, exists: Bool) {
+    guard let account = browserAccountForCollaboration else { throw MemberService.InvalidCredential() }
+    let generation = inbox.generation
+    let token = try await verifiedLoginToken(for: account)
+    try await memberService.verifyAccess(to: repo, token: token)
+    try Task.checkCancellation()
+    guard generation == inbox.generation, browserAccountForCollaboration == account,
+      !connections.contains(where: { $0.repository?.path.lowercased() == repo.path.lowercased() })
+    else { throw Issue(L("仓库或账号已切换，请重新打开仓库权限面板。")) }
+    let root = root, service = syncService
+    let exists = try await Task.detached {
+      var git = try service.open(root, repo.https)
+      if git.remote == repo.https { git.browserToken = token }
+      return try git.hasSnapshot()
+    }.value
+    try Task.checkCancellation()
+    guard generation == inbox.generation, browserAccountForCollaboration == account,
+      !connections.contains(where: { $0.repository?.path.lowercased() == repo.path.lowercased() })
+    else { throw Issue(L("仓库或账号已切换，请重新打开仓库权限面板。")) }
+    var next = profile
+    next.allowBrowser(for: repo)
+    try next.save(to: root)
+    profile = next
+    return (repo.https, exists)
   }
 
   func probeInvitation(_ path: String) async throws -> (address: String, exists: Bool) {
@@ -297,12 +361,10 @@ extension Store {
       throw Issue(L("邀请已变更或失效，请检查最新列表。"))
     }
     let https = try GitHubRepository(path).https
-    let browser = profile.usesBrowser(for: https)
+    guard profile.usesBrowser(for: https) else { throw MemberService.InvalidCredential() }
     let root = root, service = syncService
     let result = try await Task.detached {
-      if browser { return (https, try service.open(root, https).hasSnapshot()) }
-      let found = try GitStore.probe(input: path) { try service.open(root, $0) }
-      return (found.address, found.exists)
+      (https, try service.open(root, https).hasSnapshot())
     }.value
     guard inbox.viewer == account, awaitingConnection.contains(path) else {
       throw Issue(L("邀请已变更或失效，请检查最新列表。"))
@@ -316,8 +378,10 @@ extension Store {
     }
     guard password.clean.utf16.count >= 12 else { throw Issue(L("请输入至少 12 个字符的加密口令。")) }
     let service = syncService, root = root
-    let (address, remote) = try await Task.detached {
-      try service.invitedSnapshot(root: root, path: path, password: password)
+    let address = try GitHubRepository(path).https
+    guard profile.usesBrowser(for: address) else { throw MemberService.InvalidCredential() }
+    let remote = try await Task.detached {
+      try service.invitedSnapshot(root: root, address: address, password: password)
     }.value
     try Task.checkCancellation()
     guard inbox.viewer == viewer, awaitingConnection.contains(path) else {
@@ -331,38 +395,5 @@ extension Store {
       select(first.id)
       page = .board
     }
-  }
-
-  // Allow first-time invitees to authenticate without having repository access yet.
-  func verifyInvitationAccount(token: String) async throws {
-    let token = token.clean
-    let account = try await memberService.viewer(token: token)
-    if let viewer = verifiedViewer, account.id != viewer.id {
-      throw Issue(L("请使用 %1$@ 的邀请令牌。", viewer.label))
-    }
-    _ = try await memberService.received(by: account, token: token)
-    try Task.checkCancellation()
-    guard profile.invitationAccount == nil, verifiedViewer == nil || verifiedViewer?.id == account.id
-    else { throw Issue(L("GitHub 账号已变更，请重新验证。")) }
-    var next = profile
-    next.invitationAccount = account
-    do { try memberService.invitationSecrets.write(token, for: String(account.id)) }
-    catch { throw Issue(L("无法在本机钥匙串保存 GitHub 令牌。")) }
-    do { try next.save(to: root) }
-    catch {
-      try? memberService.invitationSecrets.remove(String(account.id))
-      throw error
-    }
-    profile = next
-  }
-
-  func removeInvitationAccount() throws {
-    guard let account = profile.invitationAccount else { return }
-    var next = profile
-    next.invitationAccount = nil
-    do { try memberService.invitationSecrets.remove(String(account.id)) }
-    catch { throw Issue(L("无法移除本机钥匙串中的 GitHub 令牌。")) }
-    profile = next
-    try next.save(to: root)
   }
 }

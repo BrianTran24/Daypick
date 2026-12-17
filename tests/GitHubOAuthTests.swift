@@ -240,16 +240,55 @@ extension RepositorySyncTests {
     let remoteAfterLogout = try git.remoteHead()
     precondition(remoteAfterLogout == head)
 
-    // Signing in with explicit sync consent needs just one device authorization.
+    // The login panel requests both repository permissions in a single device authorization.
     let combinedServer = DeviceServer(), combinedSecrets = RepositoryKeys(), memberSecrets = TestSecrets()
     let combinedMember = MemberService(browserSecrets: combinedSecrets, secrets: memberSecrets,
       invitationSecrets: TestSecrets()) { try await combinedServer.fetch($0) }
     let combinedFolder = root.appendingPathComponent("oauth-combined")
     let combined = Store(root: combinedFolder, syncService: service, memberService: combinedMember)
-    let combinedAccess = GitHubOAuth(clientID: id, access: .collaboration, fetch: combinedMember.fetch,
+    let combinedAccess = GitHubOAuth(clientID: id, access: GitHubOAuth.signInAccess, fetch: combinedMember.fetch,
       wait: { await combinedServer.record($0) })
     try await combined.authorizeGitHub(combinedAccess) { precondition($0 == "AB12-CD34") }
     precondition(combined.profile.hasBrowserRepositoryAccess && combined.profile.browserRepositories == nil)
+    precondition(combined.profile.browserAccess == .collaboration && combined.connections.isEmpty)
+    let explicit = Store(root: root.appendingPathComponent("oauth-explicit"), syncService: service,
+      memberService: combinedMember)
+    explicit.profile = combined.profile
+    let probed = try await explicit.probeWithLogin(repo)
+    precondition(probed.address == repo.https && probed.exists && explicit.profile.usesBrowser(for: repo.https))
+    precondition(!explicit.profile.usesBrowser(for: "https://github.com/Example/Other.git"))
+    precondition(explicit.connections.isEmpty && combined.profile.browserRepositories == nil)
+    combinedSecrets.write("ghp_not_supported", for: "30")
+    do {
+      _ = try await explicit.verifiedLoginToken(for: explicit.profile.browserAccount!)
+      fatalError("Manual token must not be used for private releases or connections")
+    } catch is MemberService.InvalidCredential {}
+    combinedSecrets.write("gho_repository", for: "30")
+    for original: Int64 in [30, 31] {
+      let recovering = Store(root: root.appendingPathComponent("oauth-upgrade-\(original)"),
+        syncService: service, memberService: combinedMember)
+      precondition(recovering.setRepository((repo.https, false)))
+      recovering.profile.oauthOnly = true
+      recovering.profile.pendingLoginUpgrade = true
+      recovering.profile.pendingBrowserRepositories = [repo.path.lowercased(): original, "example/orphan": original]
+      do {
+        _ = try recovering.syncService.open(root, repo.https)
+        fatalError("Pending upgrade opened Git")
+      } catch {}
+      let simulated = DeviceServer()
+      let restored = GitHubOAuth(clientID: id, access: .collaboration, fetch: { try await simulated.fetch($0) },
+        wait: { await simulated.record($0) })
+      try await recovering.authorizeGitHub(restored) { precondition($0 == "AB12-CD34") }
+      precondition(recovering.profile.pendingLoginUpgrade == nil && recovering.profile.pendingBrowserRepositories == nil)
+      precondition(recovering.profile.usesBrowser(for: repo.https) == (original == 30))
+      precondition(!recovering.profile.usesBrowser(for: "https://github.com/Example/orphan.git"))
+      if original != 30 {
+        do {
+          _ = try recovering.syncService.open(root, repo.https)
+          fatalError("Wrong account could open Git")
+        } catch {}
+      }
+    }
     let combinedRestarted = Store(root: combinedFolder, syncService: service, memberService: combinedMember)
     await combinedRestarted.inbox.refresh()
     precondition(combinedRestarted.inbox.items.count == 1)
@@ -287,6 +326,23 @@ extension RepositorySyncTests {
     precondition(collaborationRestarted.profile.directory?.usesBrowserAuthorization == true)
     let memberToken = try await collaborationRestarted.memberToken(for: repo)
     precondition(memberToken == "gho_repository" && memberSecrets.readCount == 0)
+    precondition(!collaborationRestarted.canReuseLoginForMembers(at: repo.https))
+    // Simulate an already consented repository whose first roster fetch never finished.
+    let savedProfile = collaborationRestarted.profile
+    collaborationRestarted.profile.setDirectory(nil, for: repo, current: true)
+    precondition(collaborationRestarted.canReuseLoginForMembers(at: repo.https))
+    precondition(!collaborationRestarted.canReuseLoginForMembers(at: unrelatedRepo.https))
+    collaborationRestarted.profile.browserCollaborationAccess = false
+    precondition(!collaborationRestarted.canReuseLoginForMembers(at: repo.https))
+    collaborationRestarted.profile.browserCollaborationAccess = true
+    collaborationRestarted.profile.browserRepositories = nil
+    precondition(!collaborationRestarted.canReuseLoginForMembers(at: repo.https))
+    collaborationRestarted.profile = savedProfile
+    collaborationRestarted.profile.setDirectory(nil, for: repo, current: true)
+    try await collaborationRestarted.refreshMembers(usingBrowserAuthorization: true, for: repo.https)
+    precondition(collaborationRestarted.profile.directory?.usesBrowserAuthorization == true)
+    let afterReuse = await combinedServer.deviceRequests
+    precondition(afterReuse == renewedRequests && memberSecrets.readCount == 0)
     try await collaborationRestarted.refreshMembers()
     await combinedServer.prepare(other: true)
     do {
@@ -311,12 +367,20 @@ extension RepositorySyncTests {
     try await collaborationRestarted.refreshMembers()
     try collaborationRestarted.clearMembers()
     precondition(collaborationRestarted.profile.directory == nil && collaborationRestarted.profile.usesBrowser(for: repo.https))
+    let afterRemoval = Store(root: combinedFolder, syncService: service, memberService: combinedMember)
+    precondition(!afterRemoval.canReuseLoginForMembers(at: repo.https))
     precondition(combinedSecrets.read("30") == "gho_repository" && memberSecrets.readCount == 0)
     do {
       try await collaborationRestarted.refreshMembers()
       fatalError("Used browser credentials without collaboration consent")
     } catch {}
     await combinedServer.denyCollaboratorList()
+    do {
+      try await collaborationRestarted.refreshMembers(usingBrowserAuthorization: true, for: repo.https)
+      fatalError("A denied roster must not be saved as verified")
+    } catch is Issue {
+      precondition(collaborationRestarted.profile.directory == nil)
+    }
     try await collaborationRestarted.updateStories(collaborationRestarted.sync, joining: [second.id], expected: head,
       verifyCollaboration: true)
     precondition(collaborationRestarted.workspace!.stories.contains { $0.id == second.id })
@@ -416,7 +480,7 @@ extension RepositorySyncTests {
     let kept = try OrderedJSON(store.query("repos")).rows
     precondition(kept == expected && store.notice == nil && store.workspace!.space.id == personal)
     precondition(store.draft == "local draft" && store.tags.first?.name == "Local")
-    precondition(store.inbox.viewer == bob && store.profile.browserAccount == nil && store.profile.invitationAccount == nil)
+    precondition(store.inbox.viewer == nil && store.profile.browserAccount == nil && store.profile.invitationAccount == nil)
     precondition(store.profile.joinedRepositories == ["32": ["Host/Other"]])
     precondition(store.connections.compactMap(\.address) == [second, old])
     precondition(passwords.read(first) == nil && passwords.read(third) == nil)
@@ -432,10 +496,13 @@ extension RepositorySyncTests {
     precondition(!store.hasAnyTaskDraft)
     let restarted = client()
     let saved = try OrderedJSON(restarted.query("repos")).rows
-    precondition(saved == expected && restarted.accountSignOut?.addresses == [second])
+    precondition(saved == expected && restarted.accountSignOut == nil)
+    restarted.profile.browserAccount = bob
+    precondition(restarted.accountSignOut?.addresses == [second])
     try restarted.signOutAccount(restarted.accountSignOut!)
     precondition(restarted.connections.compactMap(\.address) == [old] && restarted.inbox.viewer == nil)
     precondition(restarted.workspace!.stories.map(\.id) == [personal, unknown])
+    restarted.profile.browserAccount = alice
     restarted.profile.invitationAccount = alice
     invitations.write("invite", for: "31")
     restarted.draft = "keep"

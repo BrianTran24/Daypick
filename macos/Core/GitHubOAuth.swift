@@ -17,6 +17,7 @@ struct GitHubOAuth: Sendable {
       }
     }
   }
+  static let signInAccess: Access = .collaboration
   static let verificationURL = URL(string: "https://github.com/login/device")!
   static var bundledID: String {
     Bundle.main.object(forInfoDictionaryKey: "DaypickGitHubClientID") as? String ?? ""

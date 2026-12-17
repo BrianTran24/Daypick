@@ -7,6 +7,7 @@ extension Array where Element == GitHubMember {
 struct AssigneeAvatars: View {
   let members: [GitHubMember]
   var size: CGFloat = 21
+  var displayNames: String?
 
   var body: some View {
     let visible = members.prefix(members.count > 3 ? 2 : 3)
@@ -20,33 +21,62 @@ struct AssigneeAvatars: View {
           .background(.background, in: Capsule())
       }
     }.fixedSize()
-      .help(members.labels)
-      .accessibilityElement(children: .ignore).accessibilityLabel(L("负责人 ") + members.labels)
+      .help(displayNames ?? members.labels)
+      .accessibilityElement(children: .ignore).accessibilityLabel(L("负责人 ") + (displayNames ?? members.labels))
+  }
+}
+
+extension Store {
+  func assigneeLabels(_ members: [GitHubMember]) -> String {
+    let names = profile.assigneeNames(in: assigneeDirectory)
+    return members.map { AssigneeChoice.display($0, names: names) }.joined(separator: L("、"))
+  }
+
+  func prepareAssignees(_ present: @escaping @MainActor () -> Void) -> Task<Void, Never>? {
+    guard !busy else { return nil }
+    guard let target = currentStoryTarget else { present(); return nil }
+    let reuse = canReuseLoginForMembers(at: target.address)
+    guard assigneeDirectory != nil || reuse else { present(); return nil }
+    return loadBeforeOpening(L("正在读取 GitHub 参与者…")) { [self] in
+      try await refreshMembers(usingBrowserAuthorization: reuse, for: target.address)
+    } present: { [self] in
+      if currentStoryTarget == target { present() }
+    }
   }
 }
 
 struct AssigneeRow: View {
+  @EnvironmentObject private var store: Store
+  @State private var request: Task<Void, Never>?
   @Binding var members: [GitHubMember]
   @State private var open = false
 
   var body: some View {
-    Button { open = true } label: {
+    let labels = store.assigneeLabels(members)
+    Button {
+      request = store.prepareAssignees { open = true }
+    } label: {
       HStack(spacing: 6) {
         Label(L("负责人"), systemImage: "person.2").foregroundStyle(Color.primary.opacity(0.64))
           .fixedSize()
         Spacer(minLength: 4)
-        if members.isEmpty {
+        if request != nil && store.preparingPanel {
+          ProgressView().controlSize(.small)
+        } else if members.isEmpty {
           Text(L("未指派")).foregroundStyle(Color.primary.opacity(0.48))
         } else {
-          AssigneeAvatars(members: members, size: 20)
+          AssigneeAvatars(members: members, size: 20, displayNames: labels)
           if members.count == 1 {
-            Text(members.labels).lineLimit(1).truncationMode(.middle)
+            Text(labels).lineLimit(1).truncationMode(.middle)
           }
         }
       }.frame(minHeight: 32)
     }.buttonStyle(MenuRow())
-      .accessibilityLabel(L("负责人，") + (members.isEmpty ? L("未指派") : members.labels))
-      .help(members.isEmpty ? L("选择 GitHub 仓库协作者") : members.labels)
+      .accessibilityLabel(L("负责人，") + (members.isEmpty ? L("未指派") : labels))
+      .help(members.isEmpty ? L("选择 GitHub 仓库协作者") : labels)
+      .disabled(store.busy)
+      .onDisappear { request?.cancel() }
+      .onChange(of: store.preparingPanel) { _, loading in if !loading { request = nil } }
       .popover(isPresented: $open) {
         MemberPicker(selection: $members) { open = false }
       }
@@ -62,27 +92,23 @@ struct MemberPicker: View {
   @State private var error: String?
   @FocusState private var focused: Bool
 
-  private var directory: MemberDirectory? {
-    store.workspace?.sharingCurrentStory == true ? store.profile.directory : nil
-  }
+  private var directory: MemberDirectory? { store.assigneeDirectory }
 
   var body: some View {
-    let rows = AssigneeChoice.rows(directory: directory, localName: store.profile.localName,
+    let rows = AssigneeChoice.rows(directory: directory, names: store.profile.assigneeNames(in: directory),
       selection: selection, search: search)
     let current = rows.first { $0.id == cursor } ?? rows.first
     VStack(alignment: .leading, spacing: 9) {
       HStack(spacing: 8) {
         Text(selection.isEmpty ? L("指派给") : L("已选 %1$@ 人", selection.count)).font(DaypickStyle.heading)
-        if directory != nil {
-          Button {
+        if directory != nil, let target = store.currentStoryTarget {
+          RefreshIconButton(title: L("刷新仓库协作者"), size: 22,
+            active: store.loadingMembersAddress == target.address, unavailable: store.loadingMembers) {
             Task {
               error = nil
               do { try await store.refreshMembers() } catch { self.error = error.localizedDescription }
             }
-          } label: {
-            Image(systemName: "arrow.clockwise").frame(width: 22, height: 22)
-          }.buttonStyle(MenuRow()).disabled(store.loadingMembers)
-            .help(L("刷新仓库协作者")).accessibilityLabel(L("刷新仓库协作者"))
+          }
         }
         Spacer()
         if !selection.isEmpty {
@@ -127,24 +153,36 @@ struct MemberPicker: View {
       }
       if let error {
         Text(error).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-      } else if store.sync.repository != nil && store.workspace?.sharingCurrentStory != true {
-        Text(L("只有共享故事可以指派给仓库协作者。")).foregroundStyle(.secondary)
-      } else if directory == nil {
-        let connected = store.sync.repository != nil
-        Text(connected ? L("验证当前仓库的协作权限后即可指派任务。") : L("连接 GitHub 仓库后可选择协作者。"))
-          .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        if store.panel == nil {
-          Button(connected ? L("署名与仓库权限…") : L("连接 GitHub 仓库…")) {
-            store.panel = connected ? .collaboration : .sync()
-          }.buttonStyle(.link)
+      } else if let setup = store.assigneeSetupPanel {
+        switch setup {
+        case .sync(.association(.currentStory)):
+          Text(store.connections.isEmpty
+            ? L("为当前故事连接 GitHub 仓库后可选择协作者。")
+            : L("当前故事尚未关联仓库。可选择已连接的仓库，或添加新仓库。"))
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          setupButton(store.connections.isEmpty ? L("连接 GitHub 仓库…") : L("关联仓库…"), panel: setup)
+        case .repositoryAccess:
+          Text(L("验证当前仓库的协作权限后即可指派任务。"))
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          setupButton(L("仓库权限与协作者…"), panel: setup)
+        default:
+          EmptyView()
         }
       }
     }
     .padding(12).frame(width: 288).font(DaypickStyle.body)
     .onAppear { focused = true }
-    .task {
-      // Only refresh verified members here. Invitations belong to the avatar menu.
-      if directory != nil { try? await store.refreshMembers() }
+  }
+
+  @ViewBuilder private func setupButton(_ title: String, panel: Panel) -> some View {
+    if store.panel == nil {
+      Button(title) {
+        switch panel {
+        case .repositoryAccess(let address): store.openRepositoryAccess(address)
+        case .sync(let action): store.openSync(action)
+        default: store.panel = panel
+        }
+      }.buttonStyle(.link).disabled(store.busy)
     }
   }
 
@@ -171,139 +209,73 @@ struct MemberPicker: View {
   }
 }
 
-private struct CollaborationTokenGuide: View {
-  let repo: GitHubRepository
-  @State private var kind = CollaborationTokenKind.fineGrained
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 9) {
-      Text(L("仓库令牌用于验证此仓库的协作权限。查看成员和指派任务只需名单读取权限。"))
-      Text(L("请登录自己的 GitHub 账号。读取名单需仓库写入或更高权限。组织仓库还要求组织成员身份，外部协作者即使用 classic 也无法读取名单。"))
-        .foregroundStyle(.secondary)
-      Switcher(title: L("GitHub 个人访问令牌"), options: CollaborationTokenKind.allCases,
-        selection: $kind, expand: true) {
-        $0 == .fineGrained ? L("细粒度令牌") : L("经典令牌 (classic)")
-      }
-      FadingScrollView {
-        VStack(alignment: .leading, spacing: 7) {
-          switch kind {
-          case .fineGrained:
-            Text(L("1. 仓库所有者或符合条件的组织成员优先用细粒度令牌。受邀加入他人个人仓库时，请先接受邀请，再切换到 classic。"))
-            Text(L("2. 链接预填名称、说明、30 天有效期、资源所有者 %1$@ 和 Metadata 只读。请核对后手动选 Only select repositories，仅勾选 %2$@。", repo.owner, repo.path))
-            Text(L("指派任务无需 Contents 或管理权限。仅管理员要发送或撤销邀请时，才需另选 Administration 读写。"))
-          case .classic:
-            Text(L("1. 受邀加入他人个人仓库后，细粒度令牌无法授权该仓库。请用接受邀请的账号创建 classic。"))
-            Text(L("2. 手动选较短有效期。链接预选 repo 和 read:org，若未勾选请手动补齐。读取协作者名单需要这两项。"))
-            Text(L("repo 无法限定单个仓库，泄露后他人可能读写你有权访问的公开和私有代码。read:org 可读取组织和团队成员关系及组织项目。"))
-          }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-      }.frame(height: 148).id(kind)
-      Link(L("在 GitHub 创建令牌"), destination: kind.creationURL(for: repo))
-      Text(L("3. 在 GitHub 核对权限并自行生成令牌，在下方输入后点「验证并保存」。令牌仅保存在本机钥匙串，请勿分享。"))
-        .foregroundStyle(.secondary)
-    }.fixedSize(horizontal: false, vertical: true)
-  }
-}
-
-struct CollaborationPanel: View {
+struct AttributionPanel: View {
   @EnvironmentObject private var store: Store
-  @State private var token = ""
-  @State private var name = ""
-  @State private var message: String?
-  @State private var showToken = false
-  @State private var upgrading: GitHubRepository?
-  private var directory: MemberDirectory? { store.profile.directory }
 
   var body: some View {
-    if let repo = upgrading {
-      GitHubLoginPanel(upgradeCollaboration: true, cancel: { upgrading = nil }) {
-        upgrading = nil
-        if store.sync.repository == repo { verify(usingBrowserAuthorization: true) }
-      }
-    } else {
-      settings
-    }
-  }
-
-  private var settings: some View {
     VStack(alignment: .leading, spacing: 14) {
       HStack {
-        Text(L("署名与仓库权限")).font(DaypickStyle.panelTitle)
+        Text(L("本机署名")).font(DaypickStyle.panelTitle)
         Spacer()
         Button { store.panel = nil } label: { Image(systemName: "xmark.circle.fill") }
           .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel(L("关闭"))
       }
-      if let repo = store.sync.repository {
-        Label(repo.path, systemImage: "person.2").font(DaypickStyle.heading)
-          .lineLimit(1).truncationMode(.middle).help(repo.path)
-        if let directory {
-          HStack {
-            Text(directory.viewer.label).fontWeight(.medium).lineLimit(1)
-              .truncationMode(.middle).help(directory.viewer.label)
-            Text(L("· %1$@ 位参与者", directory.members.count)).foregroundStyle(.secondary).fixedSize()
-            Spacer()
-            Button(L("刷新")) { verify() }
-          }
-          Text(L("新记录使用此账号署名。上次更新 %1$@", directory.fetched.formatted(.dateTime.locale(Localization.shared.locale).year().month().day().hour().minute())))
-            .foregroundStyle(.secondary)
-          Text(directory.usesBrowserAuthorization == true ? L("凭据来源：GitHub 登录") : L("凭据来源：仓库令牌"))
-            .foregroundStyle(.secondary)
-          Button(L("移除此仓库的协作授权")) {
-            do { try store.clearMembers(); message = nil; token = ""; showToken = false }
-            catch { message = error.localizedDescription }
-          }.buttonStyle(.link)
-        } else {
-          Text(L("验证后可查看此仓库的协作者、指派任务，并用验证的账号记录更新人。"))
-            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-          if let account = store.browserAccountForCollaboration {
-            Button(L("使用 %1$@ 的 GitHub 授权", account.label)) { verify(usingBrowserAuthorization: true) }
-              .buttonStyle(.borderedProminent)
-          } else if store.profile.browserAccount != nil {
-            Button(L("授权仓库同步与协作…")) { upgrading = repo }.buttonStyle(.borderedProminent)
-          }
-        }
-        DisclosureGroup(directory == nil ? L("使用仓库令牌") : L("更换仓库令牌"), isExpanded: $showToken) {
-          CollaborationTokenGuide(repo: repo)
-            .padding(.top, 8)
-          HStack {
-            SecureField(L("仓库协作令牌"), text: $token).textFieldStyle(.roundedBorder)
-            Button(L("验证并保存")) { verify(token) }.disabled(token.clean.isEmpty)
-              .buttonStyle(.borderedProminent)
-          }
-        }
-      } else {
-        Text(L("加入别人的故事可先登录 GitHub 查看邀请。管理协作者时再连接仓库。"))
-          .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        GitHubJoinButton()
-      }
-      if directory == nil {
-        Divider()
-        Text(L("本地署名")).font(DaypickStyle.heading)
-        Text(L("未验证时，新记录标明「本地」，署名随记录同步。验证后，本机选人列表会在你的账号旁显示署名。修改署名不影响历史记录。"))
-          .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        HStack {
-          TextField(L("本地署名"), text: $name).textFieldStyle(.roundedBorder)
-          Button(L("保存署名")) {
-            do { try store.setLocalName(name); store.panel = nil }
-            catch { message = error.localizedDescription }
-          }.disabled(name.clean.isEmpty || name.clean == store.profile.localName)
-        }
-      }
-      if store.loadingMembers { ProgressView(L("正在读取 GitHub 参与者…")).controlSize(.small) }
-      if let message { Text(message).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-    }.disabled(store.loadingMembers)
-      .onAppear { name = store.profile.localName }
-  }
-
-  private func verify(_ credential: String = "", usingBrowserAuthorization: Bool = false) {
-    token = ""
-    message = nil
-    Task {
-      do {
-        try await store.refreshMembers(token: credential, usingBrowserAuthorization: usingBrowserAuthorization)
-        showToken = false
-      }
-      catch { message = error.localizedDescription }
+      AttributionEditor(address: nil, viewer: nil)
     }
+  }
+}
+
+struct AttributionEditor: View {
+  @EnvironmentObject private var store: Store
+  let address: String?
+  let viewer: GitHubMember?
+  @State private var name = ""
+  @State private var message: String?
+
+  private var info: SyncInfo? { address.flatMap(store.connection) }
+  private var sharingViewer: GitHubMember? {
+    guard let address, let viewer, store.signatureViewer(for: address)?.id == viewer.id else { return nil }
+    return viewer
+  }
+  private var savedName: String {
+    if let info, let viewer = sharingViewer,
+      let saved = store.profile.assigneeNames(in: store.profile.members(for: info))[String(viewer.id)] { return saved }
+    return store.profile.localName(for: info?.repository)
+  }
+  private var unchanged: Bool {
+    guard let path = info?.repository?.path.lowercased(), let viewer = sharingViewer else { return name.clean == savedName }
+    if let pending = store.profile.pendingSignatures?[path], pending.id == viewer.id { return pending.name == name.clean }
+    return store.profile.sharedSignatures?[path]?[String(viewer.id)] == name.clean
+  }
+  private var title: String { address == nil ? L("本地署名") : L("我的署名") }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      if address != nil && info == nil {
+        Text(L("仓库状态已变更。")).foregroundStyle(.secondary)
+      } else {
+        if address == nil {
+          Text(L("此署名用于本机故事的新记录，也是仓库未单独设置署名时的默认值。"))
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        HStack {
+          if address != nil {
+            let hint = sharingViewer == nil ? L("此署名用于该仓库未验证身份时的新记录。历史记录保留原有署名。")
+              : L("下次同步时加密共享给此仓库成员。")
+            Text(title).font(DaypickStyle.heading).fixedSize().help(hint).accessibilityHint(hint)
+          }
+          TextField(title, text: $name).textFieldStyle(.roundedBorder).accessibilityLabel(title)
+          Button(address == nil ? L("保存署名") : sharingViewer == nil ? L("保存") : L("保存并共享")) {
+            do { try store.setLocalName(name, for: address, sharingAs: sharingViewer); store.panel = nil }
+            catch { message = error.localizedDescription }
+          }.keyboardShortcut(sharingViewer == nil ? .defaultAction : nil).buttonStyle(.borderedProminent)
+            .disabled(name.clean.isEmpty || unchanged)
+        }
+        if sharingViewer != nil {
+          Text(L("下次同步时加密共享给此仓库成员。")).font(DaypickStyle.detail).foregroundStyle(.secondary)
+        }
+      }
+      if let message { Text(message).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+    }.onChange(of: sharingViewer?.id, initial: true) { _, _ in name = savedName }
   }
 }

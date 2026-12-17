@@ -8,6 +8,33 @@ import SwiftUI
   #else
     @StateObject private var store = Store()
     private let title = "Daypick"
+    // Local installs can replace the executable without changing the app version.
+    private static let installation: String? = {
+      guard let url = Bundle.main.executableURL,
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+        let file = attributes[.systemFileNumber] as? NSNumber,
+        let created = attributes[.creationDate] as? Date else { return nil }
+      return "\(file.uint64Value)-\(created.timeIntervalSince1970)"
+    }()
+    @State private var preparingKeychain = false
+    @State private var loginReady = false
+    @State private var upgradeFailed = false
+  #endif
+  #if !DAYPICK_LIVE
+  private func startUpgrade() {
+    guard !preparingKeychain else { return }
+    preparingKeychain = true
+    upgradeFailed = false
+    Task { @MainActor in
+      defer { preparingKeychain = false }
+      do {
+        try await store.upgradeGitHubLogin(using: .shared)
+        if let installation = Self.installation { await store.prepareKeychain(for: installation) }
+        loginReady = true
+        store.monitorRepository()
+      } catch { upgradeFailed = true }
+    }
+  }
   #endif
   // Silent checks read public version tags only. An SSH check is always user initiated.
   @AppStorage("lastAppTagCheck") private var lastAppTagCheck = 0.0
@@ -19,10 +46,16 @@ import SwiftUI
         #if DAYPICK_LIVE
           LiveHost()
         #else
-          Root()
+          if loginReady { Root() }
+          else if upgradeFailed {
+            VStack(spacing: 12) {
+              Text(L("无法移除本机钥匙串中的 GitHub 令牌。"))
+              Button(L("重试")) { startUpgrade() }
+              Button(L("继续本地使用")) { loginReady = true }
+            }
+          } else { ProgressView().controlSize(.small) }
         #endif
       }.environmentObject(store)
-        .onAppear { store.monitorRepository() }
         #if !DAYPICK_LIVE
         .task(id: scenePhase) {
           guard scenePhase == .active, Date().timeIntervalSince1970 - lastAppTagCheck >= 86400,
@@ -35,9 +68,25 @@ import SwiftUI
           }
         }
         #endif
-        .onChange(of: scenePhase) { _, phase in
-          if phase == .active { store.monitorRepository() }
-          else { store.flushInspector() }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+          guard phase == .active else { store.flushInspector(); return }
+          #if !DAYPICK_LIVE
+          guard !preparingKeychain else { return }
+          guard loginReady else {
+            if !upgradeFailed { startUpgrade() }
+            return
+          }
+          if let installation = Self.installation {
+            preparingKeychain = true
+            Task { @MainActor in
+              await store.prepareKeychain(for: installation)
+              preparingKeychain = false
+              store.monitorRepository()
+            }
+            return
+          }
+          #endif
+          store.monitorRepository()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
           store.flushInspector()
@@ -52,13 +101,13 @@ import SwiftUI
       CommandGroup(after: .appInfo) {
         LanguageMenu()
         #if !DAYPICK_LIVE
-        Button(store.appUpdateTitle) { store.panel = .appUpdate }
+        Button(store.appUpdateTitle) { store.openAppUpdate() }
           .disabled(!store.editable || store.busy)
         #endif
       }
       CommandGroup(replacing: .newItem) {
         Button(L("添加卡片")) { store.focusID = UUID() }.keyboardShortcut("n").disabled(!store.editable)
-        Button(L("GitHub 仓库同步…")) { store.panel = .sync() }.keyboardShortcut(",").disabled(
+        Button(L("GitHub 仓库同步…")) { store.openSync() }.keyboardShortcut(",").disabled(
           !store.editable)
         Button(L("在访达中显示数据文件夹")) { NSWorkspace.shared.open(store.root) }
       }

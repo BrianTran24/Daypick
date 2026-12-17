@@ -219,7 +219,7 @@ struct SyncInfo: Codable {
   func deletionBlock(for story: String, viewer: GitHubMember?) -> String? {
     if needsScope && head != nil { return L("请先更新旧连接，确认故事所属的仓库。") }
     guard shares(story), !isOwner(viewer) else { return nil }
-    if viewer == nil { return L("只有仓库所有者能删除共享故事。请先在「署名与仓库权限」验证 GitHub 身份。") }
+    if viewer == nil { return L("只有仓库所有者能删除共享故事。请先在「仓库权限与协作者」验证 GitHub 身份。") }
     return L("只有仓库所有者能删除共享故事。")
   }
   func canRename(_ story: String, viewer: GitHubMember?) -> Bool {

@@ -12,83 +12,260 @@ extension SyncSecrets {
   func read(_ address: String, allowingInteraction: Bool) throws -> String? { try read(address) }
 }
 
-final class SyncKeychain: SyncSecrets, @unchecked Sendable {
-  enum Scope { case repository, account }
-  // These items use the macOS login keychain. Its interaction setting applies
-  // to the process, so silent queries and foreground operations share a lock.
-  private static let lock = NSLock()
+struct KeychainItem: Hashable, Sendable {
   let service: String
-  let scope: Scope
-  private var unlocked = [String: String]()
-  init(service: String = (Bundle.main.bundleIdentifier ?? "app.daypick.desktop") + ".sync",
-    scope: Scope = .repository) {
-    self.service = service
-    self.scope = scope
+  let account: String
+}
+
+protocol KeychainItems: Sendable {
+  func data(_ item: KeychainItem, interactive: Bool) throws -> Data?
+  func store(_ data: Data, at item: KeychainItem, replacing: Bool) throws
+  func delete(_ item: KeychainItem, interactive: Bool) throws
+  func deleteLegacy(service: String) throws
+}
+
+private struct LoginKeychain: KeychainItems {
+  private func query(_ item: KeychainItem) -> [String: Any] {
+    [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: item.service,
+      kSecAttrAccount as String: item.account]
   }
-  private func account(_ address: String) throws -> String {
-    switch scope {
-    case .repository: return try GitHubRepository(address).path.lowercased()
-    case .account:
-      guard let id = Int64(address), id > 0 else { throw Issue(L("无法确认 GitHub 用户。")) }
-      return String(id)
+
+  // The login keychain interaction setting is process-wide. DaypickKeychain
+  // serializes foreground and silent operations under the same lock.
+  private func perform<T>(_ interactive: Bool, _ work: () throws -> T) throws -> T {
+    if interactive { return try work() }
+    var previous: DarwinBoolean = false
+    guard SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess,
+      SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else {
+      throw Issue(L("无法读取加密口令，请检查本机钥匙串。"))
+    }
+    defer { if previous.boolValue { _ = SecKeychainSetUserInteractionAllowed(true) } }
+    return try work()
+  }
+
+  func data(_ item: KeychainItem, interactive: Bool) throws -> Data? {
+    try perform(interactive) {
+      var request = query(item)
+      request[kSecReturnData as String] = true
+      var result: CFTypeRef?
+      let status = SecItemCopyMatching(request as CFDictionary, &result)
+      if status == errSecItemNotFound { return nil }
+      guard status == errSecSuccess, let data = result as? Data else {
+        throw Issue(L("无法读取加密口令，请检查本机钥匙串。"))
+      }
+      return data
     }
   }
-  private func query(_ account: String) -> [String: Any] {
-    [
-      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-      kSecAttrAccount as String: account,
-    ]
+
+  func store(_ data: Data, at item: KeychainItem, replacing: Bool) throws {
+    let request = query(item)
+    let values = [kSecValueData as String: data]
+    let status: OSStatus
+    if replacing {
+      status = SecItemUpdate(request as CFDictionary, values as CFDictionary)
+    } else {
+      var attributes = request.merging(values) { _, value in value }
+      attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+      status = SecItemAdd(attributes as CFDictionary, nil)
+    }
+    guard status == errSecSuccess else { throw Issue(L("无法在本机钥匙串保存加密口令。")) }
   }
+
+  func deleteLegacy(service: String) throws {
+    // Request metadata only. Some file-based keychains reject a bulk delete
+    // even when the owner can remove each individual password.
+    let request: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: service,
+      kSecReturnAttributes as String: true,
+      kSecMatchLimit as String: kSecMatchLimitAll
+    ]
+    var result: CFTypeRef?
+    let status = SecItemCopyMatching(request as CFDictionary, &result)
+    if status == errSecItemNotFound { return }
+    let failure = Issue(L("无法移除本机钥匙串中的 GitHub 令牌。"))
+    guard status == errSecSuccess, let entries = result as? [[String: Any]] else { throw failure }
+    for entry in entries {
+      guard let account = entry[kSecAttrAccount as String] as? String else { throw failure }
+      try delete(KeychainItem(service: service, account: account), interactive: true)
+    }
+    guard SecItemCopyMatching(request as CFDictionary, nil) == errSecItemNotFound else { throw failure }
+  }
+
+  func delete(_ item: KeychainItem, interactive: Bool) throws {
+    try perform(interactive) {
+      let status = SecItemDelete(query(item) as CFDictionary)
+      guard status == errSecSuccess || status == errSecItemNotFound else {
+        throw Issue(L("无法清除钥匙串中的同步口令。"))
+      }
+    }
+  }
+}
+
+// One system authorization boundary, with separate namespaces for repository
+// passwords, personal tokens, browser logins and the invitation-only account.
+final class DaypickKeychain: @unchecked Sendable {
+  static let shared = DaypickKeychain(items: LoginKeychain())
+  private static let lock = NSLock()
+  private let items: any KeychainItems
+  private let identifier: String
+  private let item: KeychainItem
+  private struct Archive: Codable {
+    var version = 1
+    var entries = [String: [String: String]]()
+  }
+  private var cached: Archive?
+
+  struct Unavailable: LocalizedError {
+    var errorDescription: String? { L("无法读取加密口令，请检查本机钥匙串。") }
+  }
+
+  init(items: any KeychainItems, identifier: String = Bundle.main.bundleIdentifier ?? "app.daypick.desktop") {
+    self.items = items
+    self.identifier = identifier
+    self.item = KeychainItem(service: identifier + ".credentials", account: "Daypick")
+  }
+
+  private func load(interactive: Bool) throws -> Archive? {
+    if let cached { return cached }
+    do {
+      guard let data = try items.data(item, interactive: interactive) else { return nil }
+      let archive = try JSONDecoder().decode(Archive.self, from: data)
+      guard archive.version == 1 else { throw Unavailable() }
+      cached = archive
+      return archive
+    } catch { throw Unavailable() }
+  }
+
+  private func save(_ archive: Archive) throws {
+    let data = try JSONEncoder().encode(archive)
+    do {
+      try items.store(data, at: item, replacing: cached != nil)
+      cached = archive
+    } catch {
+      cached = nil
+      throw error
+    }
+  }
+
+  // A login upgrade is not account sign-out. Keep every workspace password,
+  // including disconnected repositories, and never touch the system Git helper.
+  struct ResetResult {
+    var cleared = false
+    var legacyRemovalFailed = false
+  }
+  func resetGitHubCredentials() throws -> ResetResult {
+    try Self.lock.withLock {
+      let services = [".github-members", ".github-invitations", ".github-oauth"].map { identifier + $0 }
+      cached = nil
+      let archive = try load(interactive: true)
+      var result = ResetResult()
+      for service in services {
+        do { try items.deleteLegacy(service: service) }
+        catch { result.legacyRemovalFailed = true }
+      }
+      guard var next = archive else { return result }
+      let before = next.entries.count
+      for service in services { next.entries[service] = nil }
+      guard next.entries.count != before else { return result }
+      if next.entries.isEmpty {
+        try items.delete(item, interactive: true)
+        cached = nil
+      } else {
+        try save(next)
+      }
+      result.cleared = true
+      return result
+    }
+  }
+
+  func read(_ key: KeychainItem, interactive: Bool) throws -> String? {
+    try Self.lock.withLock {
+      var archive = try load(interactive: interactive) ?? Archive()
+      if let value = archive.entries[key.service]?[key.account] { return value }
+      // Never revive a legacy login, even if macOS denied deleting it.
+      guard key.service == identifier + ".sync" else { return nil }
+      guard let data = try items.data(key, interactive: interactive) else { return nil }
+      guard let value = String(data: data, encoding: .utf8) else {
+        throw Issue(L("无法读取加密口令，请检查本机钥匙串。"))
+      }
+      if interactive {
+        archive.entries[key.service, default: [:]][key.account] = value
+        do {
+          try save(archive)
+          // Never prompt again for cleanup. Leave the original intact unless
+          // the persisted replacement can be independently verified.
+          if let saved = try items.data(item, interactive: false),
+            try JSONDecoder().decode(Archive.self, from: saved).entries[key.service]?[key.account] == value {
+            try items.delete(key, interactive: false)
+          }
+        } catch { /* A failed migration must not prevent use of the original. */ }
+      }
+      return value
+    }
+  }
+
+  func write(_ value: String, for key: KeychainItem) throws {
+    try Self.lock.withLock {
+      var archive = try load(interactive: true) ?? Archive()
+      if archive.entries[key.service]?[key.account] == value { return }
+      archive.entries[key.service, default: [:]][key.account] = value
+      try save(archive)
+    }
+  }
+
+  func remove(_ key: KeychainItem) throws {
+    try Self.lock.withLock {
+      let archive = try load(interactive: true)
+      // Only sync passphrases still have a legacy fallback.
+      if key.service == identifier + ".sync" { try items.delete(key, interactive: true) }
+      guard var next = archive, next.entries[key.service]?.removeValue(forKey: key.account) != nil else { return }
+      if next.entries[key.service]?.isEmpty == true { next.entries[key.service] = nil }
+      if next.entries.isEmpty {
+        try items.delete(item, interactive: true)
+        cached = nil
+      } else {
+        try save(next)
+      }
+    }
+  }
+}
+
+final class SyncKeychain: SyncSecrets, @unchecked Sendable {
+  enum Scope { case repository, account }
+  private let service: String
+  private let scope: Scope
+  private let keychain: DaypickKeychain
+
+  init(service: String = (Bundle.main.bundleIdentifier ?? "app.daypick.desktop") + ".sync",
+    scope: Scope = .repository, keychain: DaypickKeychain = .shared) {
+    self.service = service
+    self.scope = scope
+    self.keychain = keychain
+  }
+
+  private func item(_ address: String) throws -> KeychainItem {
+    let account: String
+    switch scope {
+    case .repository: account = try GitHubRepository(address).path.lowercased()
+    case .account:
+      guard let id = Int64(address), id > 0 else { throw Issue(L("无法确认 GitHub 用户。")) }
+      account = String(id)
+    }
+    return KeychainItem(service: service, account: account)
+  }
+
   func read(_ address: String) throws -> String? {
     try read(address, allowingInteraction: true)
   }
   func read(_ address: String, allowingInteraction: Bool) throws -> String? {
-    let key = try account(address)
-    return try Self.lock.withLock {
-      if let password = unlocked[key] { return password }
-      var request = query(key)
-      request[kSecReturnData as String] = true
-      let failure = Issue(L("无法读取加密口令，请检查本机钥匙串。"))
-      var previous: DarwinBoolean = false
-      if !allowingInteraction {
-        guard SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess,
-          SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else { throw failure }
-      }
-      defer { if previous.boolValue { _ = SecKeychainSetUserInteractionAllowed(true) } }
-      var result: CFTypeRef?
-      let status = SecItemCopyMatching(request as CFDictionary, &result)
-      if status == errSecItemNotFound { return nil }
-      guard status == errSecSuccess, let bytes = result as? Data,
-        let password = String(data: bytes, encoding: .utf8)
-      else { throw failure }
-      unlocked[key] = password
-      return password
-    }
+    try keychain.read(item(address), interactive: allowingInteraction)
   }
   func write(_ password: String, for address: String) throws {
-    let key = try account(address)
-    try Self.lock.withLock {
-      let request = query(key)
-      let values = [kSecValueData as String: Data(password.utf8)]
-      var item = request.merging(values) { _, value in value }
-      item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-      var status = SecItemAdd(item as CFDictionary, nil)
-      if status == errSecDuplicateItem {
-        status = SecItemUpdate(request as CFDictionary, values as CFDictionary)
-      }
-      guard status == errSecSuccess else { throw Issue(L("无法在本机钥匙串保存加密口令。")) }
-      unlocked[key] = password
-    }
+    try keychain.write(password, for: item(address))
   }
   func remove(_ address: String) throws {
-    let key = try account(address)
-    try Self.lock.withLock {
-      let status = SecItemDelete(query(key) as CFDictionary)
-      guard status == errSecSuccess || status == errSecItemNotFound else {
-        throw Issue(L("无法清除钥匙串中的同步口令。"))
-      }
-      unlocked[key] = nil
-    }
+    try keychain.remove(item(address))
   }
 }
 
@@ -131,10 +308,10 @@ struct SyncService: Sendable {
     return RemoteVersion(head: head, content: try catalog.content(nil, git: git, password: password).json)
   }
 
-  func invitedSnapshot(root: URL, path: String, password: String) throws -> (String, RemoteVersion) {
-    let target = try GitStore.probe(input: path) { try open(root, $0) }
-    guard target.exists else { throw Issue(L("仓库里没有可载入的数据。")) }
-    return (target.address, try read(target.git, password: password))
+  func invitedSnapshot(root: URL, address: String, password: String) throws -> RemoteVersion {
+    let git = try open(root, address)
+    guard try git.hasSnapshot() else { throw Issue(L("仓库里没有可载入的数据。")) }
+    return try read(git, password: password)
   }
 
   func load(root: URL, address: String, password: String) throws -> RemoteVersion {

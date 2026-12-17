@@ -63,23 +63,37 @@ struct AppToast: Identifiable {
   let text: String
   let kind: Kind
 }
-enum SyncAction { case retry(StoryTarget, conversion: Bool), add, join(String), link(String), manage(String) }
+enum RepositoryAssociation: Equatable {
+  case connections, currentStory(String)
+
+  var canSelectConnected: Bool { self != .connections }
+
+  var panel: Panel { .sync(.association(self)) }
+}
+struct PreparedSync {
+  var gitAvailable: Bool
+  var connection: SyncInfo?
+  var catalog: RepositoryCatalog?
+}
+
+enum SyncAction {
+  case retry(StoryTarget, conversion: Bool), join(String), association(RepositoryAssociation), manage(String)
+}
 enum Panel: Identifiable {
   case create(Naming)
   case column(BoardColumn?)
   case deleteStory(Story)
-  case associate(String)
   case leaveStory(Story)
   case archive(Archive)
   case close(repo: String, branch: Branch, deleting: Bool)
-  case merge, backup, collaboration, collaborators, receivedInvitations, githubLogin, renewGitHubLogin, appUpdate
+  case repositoryAccess(String), attribution
+  case merge, backup, receivedInvitations, githubLogin, renewGitHubLogin, appUpdate(GitHubUpdate.Check)
   case sync(SyncAction? = nil)
   var id: String {
     switch self {
     case .create: "create"
     case .column: "column"
     case .deleteStory: "deleteStory"
-    case .associate: "associate"
     case .leaveStory: "leaveStory"
     case .archive: "archive"
     case .close: "close"
@@ -87,8 +101,8 @@ enum Panel: Identifiable {
     case .merge: "merge"
     case .sync: "sync"
     case .backup: "backup"
-    case .collaboration: "collaboration"
-    case .collaborators: "collaborators"
+    case .repositoryAccess(let address): "repositoryAccess-\(address)"
+    case .attribution: "attribution"
     case .receivedInvitations: "receivedInvitations"
     case .githubLogin: "githubLogin"
     case .renewGitHubLogin: "renewGitHubLogin"
@@ -119,8 +133,21 @@ struct AccountSignOut: Equatable {
     didSet { if page != oldValue { flushInspector() } }
   }
   @Published var panel: Panel? {
-    didSet { if panel != nil { flushInspector() } }
+    didSet {
+      openingTask?.cancel()
+      switch panel {
+      case .repositoryAccess: preparedSync = nil
+      case .sync: preparedAccess = nil
+      default: preparedAccess = nil; preparedSync = nil
+      }
+      if panel != nil { flushInspector() }
+    }
   }
+  private var openingTask: Task<Void, Never>?
+  @Published private(set) var preparingPanel = false
+  var preparedAccess: RepositoryAccessSnapshot?
+  var rejectedCredentials = Set<String>()
+  private(set) var preparedSync: PreparedSync?
   @Published var error: String?
   @Published var notice: String?
   @Published var focusID = UUID()
@@ -143,9 +170,14 @@ struct AccountSignOut: Equatable {
   let inbox: InvitationInbox
   var hasAvatarNotification: Bool { !inbox.items.isEmpty }
   @Published var profile = CollaborationProfile() {
-    didSet { inbox.configure(profile) }
+    didSet {
+      if oldValue.browserAccount?.id != profile.browserAccount?.id { rejectedCredentials.removeAll() }
+      inbox.configure(profile)
+    }
   }
-  @Published var loadingMembers = false
+  @Published var loadingMembersAddress: String?
+  var loadingMembers: Bool { loadingMembersAddress != nil }
+  @Published var confirmedRepositoryManagers: [String: RepositoryManagementCheck] = [:]
   let memberService: MemberService
   @Published var tags = [TaskTag]()
   @Published var deadline: Date?
@@ -227,12 +259,17 @@ struct AccountSignOut: Equatable {
   private func syncService(allowingKeychainInteraction: Bool) -> SyncService {
     var service = baseSyncService
     service.allowsKeychainInteraction = allowingKeychainInteraction
-    guard let account = profile.browserAccount, let paths = profile.browserRepositories, !paths.isEmpty
-      else { return service }
+    if profile.pendingLoginUpgrade == true {
+      service.open = { _, _ in throw Issue(L("请重新登录 GitHub 后继续。")) }
+      return service
+    }
+    let account = profile.browserAccount, paths = profile.browserRepositories ?? []
+    let blocked = Set(connections.filter { needsLoginConsent($0) }.compactMap(\.address))
     let open = baseSyncService.open, secrets = memberService.browserSecrets
     service.open = { root, address in
+      if blocked.contains(address) { throw Issue(L("请在「选择故事」中授权此仓库。")) }
       var git = try open(root, address)
-      if let repo = try? GitHubRepository(address), address == repo.https,
+      if let account, let repo = try? GitHubRepository(address), address == repo.https,
         paths.contains(repo.path.lowercased()), git.remote == address {
         guard let token = try secrets.read(String(account.id), allowingInteraction: allowingKeychainInteraction),
           token.hasPrefix("gho_") else {
@@ -350,7 +387,10 @@ struct AccountSignOut: Equatable {
       profile = preparedProfile
     } else if sync.repository != next.currentConnection?.repository ||
       connections.map(\.address) != next.connections.map(\.address) {
+      rejectedCredentials.formIntersection(next.connections.compactMap(\.address))
       let previousInvitations = profile.invitationConnections
+      let previousPauses = profile.pausedCollaboration
+      let oldPending = profile.pendingSignatures, oldNames = profile.sharedSignatures
       var updated = profile
       updated.align(with: next)
       let removed = profile.directories.filter { !paths.contains($0.path.lowercased()) }
@@ -358,7 +398,9 @@ struct AccountSignOut: Equatable {
         draftAssignee = nil
       }
       profile = updated
-      if !removed.isEmpty || updated.invitationConnections != previousInvitations {
+      if !removed.isEmpty || updated.invitationConnections != previousInvitations ||
+        updated.pausedCollaboration != previousPauses || updated.pendingSignatures != oldPending ||
+        updated.sharedSignatures != oldNames {
         do {
           try updated.save(to: root)
           for old in removed where old.usesBrowserAuthorization != true {
@@ -468,6 +510,132 @@ struct AccountSignOut: Equatable {
     }
   }
 
+  // The source stays visible until the requested data is ready. A dismissed or
+  // superseded source must never present a delayed result over a different task.
+  @discardableResult
+  func loadBeforeOpening<Value>(_ message: String,
+    load: @escaping @MainActor () async throws -> Value,
+    present: @escaping @MainActor (Value) -> Void) -> Task<Void, Never>? {
+    guard !busy, !preparingPanel, pendingSignOut == nil else { return nil }
+    let source = panel?.id, story = workspace?.space.storyID, originPage = page
+    let account = profile.browserAccount?.id
+    busy = true
+    preparingPanel = true
+    showToast(message, kind: .progress)
+    let progress = toast?.id
+    let task = Task { @MainActor in
+      @MainActor func current() -> Bool {
+        !Task.isCancelled && panel?.id == source && story == workspace?.space.storyID
+          && page == originPage && profile.browserAccount?.id == account
+      }
+      @MainActor func finish() {
+        if toast?.id == progress { toast = nil }
+        openingTask = nil
+        preparingPanel = false
+        busy = false
+      }
+      do {
+        try Task.checkCancellation()
+        let result = try await load()
+        finish()
+        if current() { present(result) }
+      } catch {
+        finish()
+        if current(), !(error is CancellationError) {
+          showToast(error.localizedDescription, kind: .warning)
+        }
+      }
+    }
+    openingTask = task
+    return task
+  }
+
+  @discardableResult
+  func openRepositoryAssociation() -> Task<Void, Never>? {
+    guard panel == nil, workspace != nil else { return nil }
+    return openSync(.association(.connections))
+  }
+
+  @discardableResult
+  func openRepositoryStoryPicker(for target: String? = nil) -> Task<Void, Never>? {
+    guard panel == nil, !connections.isEmpty else { return nil }
+    if let address = target ?? (connections.count == 1 ? connections.first?.address : nil) {
+      guard connection(address) != nil else { return nil }
+      return openSync(.manage(address))
+    }
+    return openSync()
+  }
+
+  func needsLoginConsent(_ info: SyncInfo) -> Bool {
+    guard profile.oauthOnly == true, let address = info.address, address == info.repository?.https else { return false }
+    return !profile.usesBrowser(for: address)
+  }
+
+  @discardableResult
+  func openSync(_ action: SyncAction? = nil) -> Task<Void, Never>? {
+    if profile.pendingLoginUpgrade == true {
+      panel = .githubLogin
+      return nil
+    }
+    let address: String? = if case .manage(let address) = action { address } else { nil }
+    return loadBeforeOpening(address == nil ? L("正在检查系统 Git…") : L("正在读取仓库故事…")) { [self] in
+      let available = await Task.detached(priority: .userInitiated) { GitTools.available() }.value
+      try Task.checkCancellation()
+      var result = PreparedSync(gitAvailable: available)
+      if available, let address {
+        guard let info = connection(address) else { throw Issue(L("仓库状态已变更。")) }
+        if needsLoginConsent(info) { return result }
+        do { result.catalog = try await storyCatalog(for: info, password: "", restore: true) }
+        catch is SyncService.NeedsPassword { /* The next step is the passphrase form. */ }
+        guard let current = connection(address), current.head == info.head else {
+          throw Issue(L("仓库状态已变更。"))
+        }
+        result.connection = current
+      }
+      return result
+    } present: { [self] result in
+      preparedSync = result
+      panel = .sync(action)
+    }
+  }
+
+  func storyCatalog(for info: SyncInfo, password: String, restore: Bool) async throws -> RepositoryCatalog {
+    guard let address = info.address else { throw Issue(L("仓库状态已变更。")) }
+    if restore && info.needsScope && info.head != nil {
+      try await restoreScope(password: password, for: info)
+    }
+    try Task.checkCancellation()
+    let root = root, service = syncService
+    let catalog = try await Task.detached {
+      try service.catalog(root: root, address: address, password: password)
+    }.value
+    try Task.checkCancellation()
+    guard !catalog.head.isEmpty || (info.head == nil && info.needsPull != true) else {
+      throw Issue(L("仓库中的同步分支已移除，请检查仓库。"))
+    }
+    return catalog
+  }
+
+  var assigneeDirectory: MemberDirectory? {
+    guard let target = currentStoryTarget, let info = connection(target.address) else { return nil }
+    return profile.members(for: info)
+  }
+
+  var assigneeSetupPanel: Panel? {
+    guard let workspace else { return nil }
+    if workspace.sharingCurrentStory {
+      if assigneeDirectory == nil, let address = currentStoryTarget?.address { return .repositoryAccess(address) }
+      return nil
+    }
+    return repositoryAssociationPanel(for: workspace.space.storyID)
+  }
+
+  func repositoryAssociationPanel(for id: String) -> Panel? {
+    guard let workspace, workspace.stories.contains(where: { $0.id == id }),
+      workspace.connection(for: id) == nil else { return nil }
+    return RepositoryAssociation.currentStory(id).panel
+  }
+
   var currentStoryTarget: StoryTarget? {
     guard let id = workspace?.space.storyID, let info = workspace?.connection(for: id),
       let address = info.address, info.shares(id), !info.paused else { return nil }
@@ -534,6 +702,10 @@ struct AccountSignOut: Equatable {
   func updateStory(_ target: StoryTarget, automatic: Bool = false, password: String = "",
     allowConversion: Bool = false) async {
     guard !busy, flushInspector(), isLinked(target), let info = connection(target.address) else { return }
+    if profile.pendingLoginUpgrade == true || needsLoginConsent(info) {
+      if !automatic { openSync(.manage(target.address)) }
+      return
+    }
     queuedStories.removeAll { $0 == target }
     let name = workspace?.stories.first { $0.id == target.id }?.name ?? L("共享故事")
     busy = true
@@ -619,8 +791,9 @@ struct AccountSignOut: Equatable {
       }
       if let command = LocalAction(rawValue: action) {
         guard let workspace else { throw Issue(L("无法载入工作区")) }
-        let author = workspace.sharingCurrentStory ? profile.author
-          : ChangeAuthor(github: nil, localName: profile.localName)
+        let author = workspace.sharingCurrentStory
+          ? profile.author(for: sync.repository, using: profile.members(for: sync))
+          : profile.author(for: nil, using: nil)
         let target = (fields["space"] as? String).map { scope(of: $0) } ?? sync
         var commands = LocalCommands(workspace, author: author, verifiedViewer: viewer(for: target))
         try commands.run(command, request)
@@ -678,11 +851,89 @@ struct AccountSignOut: Equatable {
     if connection?.needsPull == false, let story = workspace?.space.storyID { next.storyIDs = [story] }
     return change("sync", ["sync": next.dictionary])
   }
+  private(set) var requiresCredentialCleanup = false
+
+  // Discard previous authentication without removing stories or changing their
+  // authors. Preserve ownership provenance without trusting a cached roster.
+  func upgradeGitHubLogin(using vault: DaypickKeychain) async throws {
+    guard workspace != nil else { return }
+    let legacy = profile.invitationAccount != nil || profile.directories.contains { $0.usesBrowserAuthorization != true }
+    if profile.oauthOnly != true || legacy {
+      var next = profile
+      var owners = next.invitationConnections ?? [:]
+      var approvals = next.pendingBrowserRepositories ?? [:]
+      for info in connections {
+        if let path = info.repository?.path.lowercased(), let owner = next.accountID(for: info) {
+          owners[path] = owner
+          if let address = info.address, next.usesBrowser(for: address), next.browserAccount?.id == owner {
+            approvals[path] = owner
+          }
+        }
+      }
+      next.pendingBrowserRepositories = approvals.isEmpty ? nil : approvals
+      next.invitationConnections = owners.isEmpty ? nil : owners
+      let prompt = legacy || next.browserAccount != nil || !next.directories.isEmpty ||
+        next.browserRepositories?.isEmpty == false || next.pendingLoginUpgrade == true
+      next.browserAccount = nil
+      next.invitationAccount = nil
+      next.directory = nil
+      next.otherDirectories = nil
+      next.browserRepositoryAccess = nil
+      next.browserCollaborationAccess = nil
+      next.browserRepositories = nil
+      next.oauthOnly = nil
+      next.pendingLoginUpgrade = true
+      requiresCredentialCleanup = true
+      // On failure the old on-disk marker is unchanged, so a new launch can retry.
+      profile = next
+      confirmedRepositoryManagers = [:]
+      let result = try await Task.detached { try vault.resetGitHubCredentials() }.value
+      next.pendingLoginUpgrade = prompt || result.cleared || result.legacyRemovalFailed
+      next.oauthOnly = true
+      try next.save(to: root)
+      profile = next
+      requiresCredentialCleanup = false
+      if result.legacyRemovalFailed {
+        showToast(L("无法移除本机钥匙串中的 GitHub 令牌。"), kind: .warning)
+      }
+    }
+    if profile.pendingLoginUpgrade == true { panel = .githubLogin }
+  }
+
+  // Only the foreground launch path calls this. Reuse the same keychain
+  // instances as sync, collaboration and invitations, including their caches.
+  func prepareKeychain(for installation: String, defaults: UserDefaults = .standard) async {
+    let marker = "keychainPreparationInstallation"
+    guard !requiresCredentialCleanup, workspace != nil, !installation.isEmpty, defaults.string(forKey: marker) != installation else { return }
+    // An authorization sheet can reactivate the app. Claim this installation
+    // before the first await, including when the user denies a request.
+    defaults.set(installation, forKey: marker)
+    let generation = inbox.generation
+    func prepare(_ secrets: any SyncSecrets, _ key: String) async -> Bool {
+      await Task.detached(priority: .userInitiated) {
+        do { _ = try secrets.read(key, allowingInteraction: true) }
+        catch is DaypickKeychain.Unavailable { return false }
+        catch { /* An individual legacy item can be skipped. */ }
+        return true
+      }.value
+    }
+    if let account = profile.browserAccount {
+      guard await prepare(memberService.browserSecrets, String(account.id)) else { return }
+    }
+    var visited = Set<String>()
+    for info in connections {
+      guard !Task.isCancelled, inbox.generation == generation else { return }
+      guard let address = info.address, let repo = info.repository,
+        visited.insert(repo.path.lowercased()).inserted, connection(address) != nil else { continue }
+      guard await prepare(baseSyncService.secrets, address) else { return }
+    }
+  }
+
   // Poll the ref first. Only a new head on a selective connection needs a
   // directory comparison. Polling never applies or publishes changes.
   func monitorRepository() {
     monitor?.cancel()
-    guard connections.contains(where: { !$0.paused }) else { return }
+    guard profile.pendingLoginUpgrade != true, connections.contains(where: { !$0.paused }) else { return }
     let interval = poll
     monitor = Task { [weak self] in
       while self != nil && !Task.isCancelled {
@@ -699,19 +950,23 @@ struct AccountSignOut: Equatable {
     for info in connections where !info.paused {
       guard !busy, !Task.isCancelled, generation == inbox.generation, let address = info.address else { return }
       do {
-        let (head, changes) = try await Task.detached(priority: .utility) { () -> (String?, [String]?) in
+        let (head, changes, names) = try await Task.detached(priority: .utility) { () -> (String?, [String]?, [String: String]?) in
           let git = try service.open(root, address)
-          guard let head = try git.remoteHead() else { return (nil, nil) }
-          if head == info.head { return (head, info.storyBases == nil ? nil : info.incomingStoryIDs) }
-          guard info.checksStories else { return (head, nil) }
-          if head == info.ignoredHead { return (head, []) }
-          if head == info.incomingHead, let changes = info.incomingStoryIDs { return (head, changes) }
-          return (head, try service.changedStories(git: git, info: info, head: head))
+          guard let head = try git.remoteHead() else { return (nil, nil, nil) }
+          if head == info.head { return (head, info.storyBases == nil ? nil : info.incomingStoryIDs, nil) }
+          guard info.checksStories else { return (head, nil, nil) }
+          if head == info.ignoredHead { return (head, [], nil) }
+          if head == info.incomingHead, let changes = info.incomingStoryIDs { return (head, changes, nil) }
+          let delta = try service.directoryChanges(git: git, info: info, head: head)
+          return (head, delta.stories, delta.names)
         }.value
         guard !Task.isCancelled, !busy, let current = connection(address),
           current.head == info.head, current.incomingHead == info.incomingHead,
           current.ignoredHead == info.ignoredHead, current.storyIDs == info.storyIDs,
           current.localIDs == info.localIDs, current.leftStoryIDs == info.leftStoryIDs else { continue }
+        if let names, let path = info.repository?.path, generation == inbox.generation {
+          cacheSignatures(names, for: path)
+        }
         try noteRemoteHead(head, address: address, changes: changes)
         if head == nil && info.head != nil { throw Issue(L("仓库中的同步分支已移除，请检查仓库。")) }
       } catch {
@@ -841,6 +1096,7 @@ struct AccountSignOut: Equatable {
     let base = try await Task.detached {
       try service.commonBase(root: root, info: info, password: password)
     }.value
+    try Task.checkCancellation()
     let verified = try query("preview", ["content": base])
     let lines = try JSONDecoder().decode([Space].self, from: Data(verified.utf8))
     let ids = Set(lines.map(\.storyID))
@@ -972,18 +1228,79 @@ struct AccountSignOut: Equatable {
     monitorRepository()
   }
 
+  func completeRepositoryAssociation(_ entry: RepositoryAssociation, with request: SyncInfo,
+    catalog: RepositoryCatalog, password: String, choice: StoryAssociationChoice? = nil,
+    verifyCollaboration: Bool = false) async throws {
+    switch entry {
+    case .connections:
+      guard let address = request.address, let path = request.repository?.path.lowercased(),
+        !connections.contains(where: { $0.repository?.path.lowercased() == path }) else {
+        throw Issue(L("此仓库已连接。"))
+      }
+      guard password.clean.utf16.count >= 12 else {
+        throw Issue(L("请输入至少 12 个字符的加密口令。"))
+      }
+      let root = root, service = syncService
+      try await Task.detached {
+        let latest = try service.catalog(root: root, address: address, password: password)
+        guard latest.head == catalog.head else { throw Issue(L("仓库已变化，请再次更新。")) }
+        try Task.checkCancellation()
+        try service.secrets.write(password, for: address)
+      }.value
+      guard !connections.contains(where: { $0.repository?.path.lowercased() == path })
+      else { throw Issue(L("此仓库已连接。")) }
+      let saved = SyncInfo(address: address, head: catalog.head.isEmpty ? nil : catalog.head,
+        storyIDs: [], selectedOnly: true)
+      try apply(query("putConnection", ["sync": saved.dictionary]))
+    case .currentStory(let id):
+      guard let choice, repositoryAssociationPanel(for: id) != nil else { throw Issue(L("故事已变更，请重新选择")) }
+      try catalog.validateAssociation(choice, story: id)
+      let matching = choice != .publishNew
+      try await updateStories(request, adding: matching ? [] : [id], password: password, expected: catalog.head,
+        allowConversion: catalog.isLegacy && !matching, only: id,
+        verifyCollaboration: verifyCollaboration, matchingExisting: matching)
+    }
+  }
+
+  func matchingRepositoryStory(_ story: String, with request: SyncInfo,
+    catalog: RepositoryCatalog, password: String) async throws -> StoryDirectory.Item? {
+    guard let address = request.address, repositoryAssociationPanel(for: story) != nil else {
+      throw Issue(L("故事已变更，请重新选择"))
+    }
+    let info = connection(address) ?? request
+    guard let entry = catalog.directory.stories.first(where: { $0.id == story }),
+      !info.remoteStoryIDs.contains(story), info.localIDs?[story] == nil, info.remoteID(story) == story else { return nil }
+    let rows = try OrderedJSON(query("repos")).rows.filter { $0.storyID == story }
+    let root = root, service = syncService
+    let matches = try await Task.detached {
+      let git = try service.open(root, address)
+      let pass = try service.password(address, typed: password)
+      do { return try catalog.matchingContent(story, local: rows, git: git, password: pass) != nil }
+      catch is Vault.AuthenticationFailure where password.isEmpty { throw SyncService.NeedsPassword() }
+    }.value
+    guard matches, repositoryAssociationPanel(for: story) != nil,
+      try OrderedJSON(query("repos")).rows.filter({ $0.storyID == story }) == rows else { return nil }
+    return entry
+  }
+
   // Stage the workspace and the encrypted commit before publishing. A competing
   // writer invalidates the lease. Recompute against their version, never force it.
   @discardableResult func updateStories(_ request: SyncInfo, adding: Set<String> = [],
     joining: Set<String> = [], password: String = "", expected: String? = nil,
     allowConversion: Bool = false, only story: String? = nil, allowingKeychainInteraction: Bool = true,
-    verifyCollaboration: Bool = false) async throws -> Bool {
+    verifyCollaboration: Bool = false, matchingExisting: Bool = false) async throws -> Bool {
     guard flushInspector(), let address = request.address, let path = request.repository?.path.lowercased(),
       let workspace, !connections.contains(where: {
         $0.address != address && $0.repository?.path.lowercased() == path
       }) else { throw Issue(L("仓库状态已变更。")) }
+    if matchingExisting && (story == nil || !adding.isEmpty || !joining.isEmpty) {
+      throw Issue(L("故事已变更，请重新选择"))
+    }
     let existing = connection(address)
+    var binding = adding
+    if matchingExisting, let story { binding.insert(story) }
     if let existing, existing.needsScope, existing.head != nil {
+      guard story == nil || binding.isEmpty else { throw Issue(L("请先更新旧连接，确认故事所属的仓库。")) }
       try await restoreScope(password: password, for: existing, allowingKeychainInteraction: allowingKeychainInteraction)
       guard let restored = connection(address) else { throw Issue(L("仓库状态已变更。")) }
       return try await updateStories(restored, adding: adding, joining: joining, password: password,
@@ -992,23 +1309,26 @@ struct AccountSignOut: Equatable {
     }
     let info = existing ?? SyncInfo(address: address, storyIDs: [])
     if let story {
-      guard info.shares(story), adding.isEmpty, joining.isEmpty, info.needsPull != true else {
+      guard (binding == [story] || (binding.isEmpty && info.shares(story))),
+        joining.isEmpty, info.needsPull != true else {
         throw Issue(L("故事已变更，请重新选择"))
       }
     }
     let target = story.map(info.remoteID)
-    if !adding.isEmpty && connections.contains(where: { $0.address != address && $0.needsScope && $0.head != nil }) {
+    if !binding.isEmpty && connections.contains(where: { $0.address != address && $0.needsScope && $0.head != nil }) {
       throw Issue(L("请先更新旧连接，确认故事所属的仓库。"))
     }
-    guard existing != nil || !adding.isEmpty || !joining.isEmpty,
+    guard existing != nil || !binding.isEmpty || !joining.isEmpty,
       existing?.head == request.head, existing?.storyIDs == request.storyIDs || existing == nil,
-      adding.allSatisfy({ id in workspace.stories.contains { $0.id == id } && workspace.connection(for: id) == nil
+      binding.allSatisfy({ id in workspace.stories.contains { $0.id == id } && workspace.connection(for: id) == nil
         && info.localIDs?[id] == nil && info.remoteID(id) == id })
     else { throw Issue(L("故事已变更，请重新选择")) }
-    if info.paused && adding.isEmpty && joining.isEmpty { return false }
+    if info.paused && binding.isEmpty && joining.isEmpty { return false }
     let old = json, previous = try query("repos")
     let root = root, service = syncService(allowingKeychainInteraction: allowingKeychainInteraction)
-    if let head = info.head, !info.hasUpdate, !hasChanges(in: info), adding.isEmpty, joining.isEmpty,
+    // Joining and matching existing stories must remain read-only.
+    let signature = joining.isEmpty && !matchingExisting ? pendingSignature(for: address) : nil
+    if signature == nil, let head = info.head, !info.hasUpdate, !hasChanges(in: info), binding.isEmpty, joining.isEmpty,
       password.isEmpty, expected == nil {
       let latest = try await Task.detached { try service.open(root, address).remoteHead() }.value
       guard old == json || (story != nil && connection(address)?.head == head && !hasChanges(in: info))
@@ -1021,7 +1341,7 @@ struct AccountSignOut: Equatable {
     }
     let owner = info.isOwner(viewer(for: info))
     var scope = info
-    scope.storyIDs = (info.storyIDs ?? []) + adding.sorted()
+    scope.storyIDs = (info.storyIDs ?? []) + binding.sorted()
     let staged = try query("putConnection", ["sync": scope.dictionary])
     let local = scope.storyIDs?.isEmpty == true ? "[]" : try storage.run(staged, "shared", ["target": address])
     func selected(_ content: String) throws -> String {
@@ -1033,31 +1353,37 @@ struct AccountSignOut: Equatable {
     // transfer. Rebuild the candidate against the latest workspace in that case.
     func checkLocal() throws {
       let stale = Issue(L("本机数据已变化，请重新更新。"))
+      if let signature, pendingSignature(for: address) != signature { throw stale }
       guard owner == info.isOwner(viewer(for: info)) else { throw stale }
       if story != nil, inspectorEdit != nil, !flushInspector() { throw stale }
       if json == old { return }
-      guard story != nil, let current = connection(address), current.head == info.head,
+      guard story != nil, binding.isEmpty, let current = connection(address), current.head == info.head,
         current.storyIDs == info.storyIDs, current.localIDs == info.localIDs, current.storyBases == info.storyBases,
         try selected(query("shared", ["target": address])) == originalStory else { throw stale }
     }
     var pending = Set(storyDrafts.keys)
     if hasTaskDraft { pending.insert(workspace.space.storyID) }
-    let copies = Dictionary(uniqueKeysWithValues: pending.filter { workspace.connection(for: $0) == nil && !adding.contains($0) }
+    let copies = Dictionary(uniqueKeysWithValues: pending.filter { workspace.connection(for: $0) == nil && !binding.contains($0) }
       .map { ($0, UUID().uuidString.lowercased()) })
-    let samplesOnly = connections.isEmpty && adding.isEmpty && pending.isEmpty
+    let samplesOnly = connections.isEmpty && binding.isEmpty && pending.isEmpty
       && workspace.initialSampleHash == Vault.hash(previous)
     for attempt in 0..<3 {
       let plan = try await Task.detached {
         try service.prepare(root: root, info: info, password: password, local: local, adding: adding,
-          joining: joining, owner: owner, expected: expected, allowConversion: allowConversion, only: target)
+          joining: joining, owner: owner, expected: expected, allowConversion: allowConversion,
+          only: target, matchingExisting: matchingExisting, signature: signature)
       }.value
+      if matchingExisting && (plan.publishing || plan.content != originalStory) {
+        throw Issue(L("本机故事与仓库故事的内容不同，无法安全关联。两边的内容均已保留。"))
+      }
       try Task.checkCancellation()
       try checkLocal()
       var next = scope
       next.storyIDs = scope.storyIDs?.filter { plan.present.contains(info.remoteID($0)) }
       next.head = plan.head
       next.storyBases = plan.bases
-      next.hash = story == nil || plan.bases == nil ? Vault.hash(plan.content) : nil
+      let partial = story != nil || (!joining.isEmpty && adding.isEmpty && !info.remoteStoryIDs.isEmpty)
+      next.hash = !partial || plan.bases == nil ? Vault.hash(plan.content) : nil
       next.visibleHash = nil
       next.selectedOnly = true
       next.time = Date.now.timeIntervalSince1970 * 1000
@@ -1106,8 +1432,9 @@ struct AccountSignOut: Equatable {
       try checkLocal()
       if json != preparedFor { (value, decoded) = try candidate() }
       try apply(value, snapshot: decoded, draftCopies: copies)
+      cacheSignatures(plan.signatures, for: path, sent: signature)
       cancelReview()
-      if (replacing || !adding.isEmpty) && (story == nil || story == self.workspace?.space.storyID) {
+      if (replacing || !binding.isEmpty) && (story == nil || story == self.workspace?.space.storyID) {
         undoJSON = nil
         notice = nil
         if let target = taskTarget, self.workspace?.lines.contains(where: {
@@ -1115,12 +1442,11 @@ struct AccountSignOut: Equatable {
         }) != true { taskTarget = self.workspace?.selection }
       }
       finishConnection(path)
-      if verifyCollaboration, browserAccountForCollaboration != nil,
-        profile.usesBrowser(for: address), profile.members(for: next) == nil {
+      if verifyCollaboration, canReuseLoginForMembers(at: address) {
         do { try await refreshMembers(usingBrowserAuthorization: true, for: address) }
         catch {
           if !Task.isCancelled {
-            showToast(L("故事已同步。可在「署名与仓库权限」重试协作验证。"), kind: .warning)
+            showToast(L("故事已同步。可在「仓库权限与协作者」重试协作验证。"), kind: .warning)
           }
         }
       }

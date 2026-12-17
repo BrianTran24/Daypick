@@ -5,21 +5,21 @@ struct GitHubLoginPanel: View {
   @Environment(\.openURL) private var openURL
   var repository: String?
   var renew = false
-  var upgradeCollaboration = false
+  var collaborationRepository: String?
+  private var upgradeCollaboration: Bool { collaborationRepository != nil }
   let cancel: () -> Void
   let completed: () -> Void
   @State private var clientID = ""
   @State private var code: String?
   @State private var issue: String?
   @State private var request: Task<Void, Never>?
-  @State private var enableRepositoryAccess = false
 
   private var canReuseAuthorization: Bool {
     repository != nil && !renew && store.profile.hasBrowserRepositoryAccess
   }
   private var access: GitHubOAuth.Access {
     if canReuseAuthorization || (renew && repository == nil) { return store.profile.browserAccess }
-    return repository != nil || enableRepositoryAccess || upgradeCollaboration ? .collaboration : .invitations
+    return GitHubOAuth.signInAccess
   }
   private var title: String {
     if renew && repository == nil { return L("重新验证 GitHub 登录") }
@@ -40,8 +40,12 @@ struct GitHubLoginPanel: View {
         } label: { Image(systemName: "xmark.circle.fill") }
           .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel(L("关闭"))
       }
+      if store.profile.pendingLoginUpgrade == true {
+        Text(L("登录方式已升级，不再支持手动令牌。请重新登录 GitHub，故事和加密口令已保留。"))
+          .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
       if repository != nil || upgradeCollaboration {
-        Text(verbatim: repository ?? store.sync.repository?.path ?? "")
+        Text(verbatim: repository ?? collaborationRepository ?? "")
           .font(DaypickStyle.heading).lineLimit(1).truncationMode(.middle)
         if let account = store.profile.browserAccount {
           Text(verbatim: account.label).foregroundStyle(.secondary)
@@ -50,17 +54,14 @@ struct GitHubLoginPanel: View {
         Text(L("请使用 %1$@ 重新验证现有权限。", store.profile.browserAccount?.label ?? ""))
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       } else {
-        Text(L("登录后即可查看和接受故事邀请。"))
+        Text(L("登录可查看和接受故事邀请，并一次授权仓库同步与协作。Daypick 只会连接你确认的仓库。"))
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        if request == nil {
-          Toggle(L("同时授权仓库同步与协作"), isOn: $enableRepositoryAccess)
-        }
       }
       if access == .collaboration {
         Text(L("repo 可读写账号有权访问的公开和私有仓库。read:org 可读取组织及团队成员关系和组织项目，用于验证协作者名单。"))
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       } else if access == .repository && code != nil {
-        Text(L("请使用 %1$@ 授权。GitHub 的 repo 权限可读写该账号有权访问的所有公开和私有仓库。Daypick 只用于你单独授权的仓库。也可以返回使用本机 Git 凭据。", store.profile.browserAccount?.label ?? ""))
+        Text(L("请使用 %1$@ 授权。GitHub 的 repo 权限可读写该账号有权访问的所有公开和私有仓库。Daypick 只用于你单独授权的仓库。", store.profile.browserAccount?.label ?? ""))
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
       if let code {
@@ -116,6 +117,10 @@ struct GitHubLoginPanel: View {
     request = Task { @MainActor in
       defer { code = nil; request = nil }
       do {
+        if store.requiresCredentialCleanup {
+          try await store.upgradeGitHubLogin(using: .shared)
+          try Task.checkCancellation()
+        }
         try await store.authorizeGitHub(oauth, repository: repository, renew: renew) {
           if !Task.isCancelled { code = $0 }
         }
@@ -135,12 +140,12 @@ struct GitHubJoinButton: View {
       if let viewer = store.inbox.viewer {
         GitHubAvatar(member: viewer, size: 22)
         Text(viewer.label).lineLimit(1)
-        Button(store.inbox.title) { store.panel = .receivedInvitations }
+        Button(store.inbox.title) { store.openInvitationInbox() }
       } else {
         Button(L("登录 GitHub")) { store.panel = .githubLogin }.buttonStyle(.borderedProminent)
       }
       Spacer()
-      Button(L("连接 GitHub 仓库…")) { store.panel = .sync() }
+      Button(L("连接 GitHub 仓库…")) { store.openSync() }
     }
   }
 }

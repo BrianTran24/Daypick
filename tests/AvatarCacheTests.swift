@@ -44,6 +44,8 @@ extension NativeTests {
     let store = Store(root: local)
     precondition(store.accountAvatar == nil)
     store.profile.invitationAccount = viewer
+    precondition(store.accountAvatar == nil)
+    store.profile.browserAccount = viewer
     try store.profile.save(to: local)
     let expected = AvatarSource(member: viewer)
     precondition(store.accountAvatar?.key == expected.key && store.accountAvatar?.initial == "G")
@@ -60,6 +62,7 @@ extension NativeTests {
     precondition(store.accountAvatar?.key == expected.key && store.accountAvatar?.key != repositoryAvatar.key)
     precondition(store.sync.otherOwner(of: story, viewer: store.verifiedViewer) == repo)
     store.profile.directory = nil
+    store.profile.browserAccount = nil
     precondition(store.accountAvatar == nil && store.sync.repository == repo)
     print("Account avatar before and after linking, restart, roster and sign-out passed")
 
