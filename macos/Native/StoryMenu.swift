@@ -35,7 +35,8 @@ struct StoryMenu: View {
         StoryOptions(stories: workspace.stories, current: workspace.space.storyID) { story, panel in
           showing = false
           if let panel {
-            store.panel = panel
+            if case .sync(let action) = panel { store.openSync(action) }
+            else { store.panel = panel }
           } else if let story, story.id != workspace.space.storyID, let first = story.lines.first {
             store.select(first.id)
           }
@@ -197,8 +198,8 @@ private struct StoryOptions: View {
         action(L("编辑"), "pencil") { perform(.create(.editStory(story))) }
       }
       action(L("新建主线"), "plus") { perform(.create(.line(story.id))) }
-      if source.address == nil {
-        action(L("关联仓库…"), "link") { perform(.associate(story.id)) }
+      if let association = store.repositoryAssociationPanel(for: story.id) {
+        action(L("关联仓库…"), "link") { perform(association) }
       }
       if showsLeave(story.id) {
         action(L("退出故事"), "rectangle.portrait.and.arrow.right") { perform(.leaveStory(story)) }

@@ -2,7 +2,22 @@ import Foundation
 
 /// GitHub OAuth device authorization. Only the short user code goes to the UI.
 struct GitHubOAuth: Sendable {
-  enum Access: String { case invitations = "repo:invite", repository = "repo" }
+  enum Access: String {
+    case invitations = "repo:invite"
+    case repository = "repo"
+    case collaboration = "repo read:org"
+
+    func isGranted(by scope: String) -> Bool {
+      let scopes = Set(scope.split { $0 == "," || $0.isWhitespace })
+      switch self {
+      case .invitations: return scopes.contains("repo:invite") || scopes.contains("repo")
+      case .repository: return scopes.contains("repo")
+      case .collaboration:
+        return scopes.contains("repo") && !scopes.isDisjoint(with: ["read:org", "write:org", "admin:org"])
+      }
+    }
+  }
+  static let signInAccess: Access = .collaboration
   static let verificationURL = URL(string: "https://github.com/login/device")!
   static var bundledID: String {
     Bundle.main.object(forInfoDictionaryKey: "DaypickGitHubClientID") as? String ?? ""
@@ -89,8 +104,7 @@ struct GitHubOAuth: Sendable {
       }
       guard result.token_type?.lowercased() == "bearer", let token = result.access_token,
         token.hasPrefix("gho_"), token.count > 4, !token.contains(where: \.isWhitespace) else { throw invalid }
-      let scopes = (result.scope ?? "").split { $0 == "," || $0 == " " }
-      guard scopes.contains(where: { $0 == access.rawValue || $0 == "repo" }) else {
+      guard access.isGranted(by: result.scope ?? "") else {
         throw Issue(L("GitHub 未授予所需权限，请重新授权。"))
       }
       return token

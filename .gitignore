@@ -9,3 +9,24 @@ workspace.json
 collaboration.json
 Backups/
 *.enc
+
+# IDE state and the local preview project's machine-specific signing config
+.idea/
+*.iml
+xcuserdata/
+*.xcuserstate
+DerivedData/
+/DaypickPreview/DaypickPreview.xcodeproj/project.xcproj
+
+# Private keys, signing credentials and local keychains
+*.key
+*.pem
+*.p8
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile
+*.keychain
+*.keychain-db
+id_rsa
+id_ed25519

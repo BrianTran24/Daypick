@@ -111,6 +111,7 @@ private struct Composer: View {
   @Environment(\.dismiss) private var dismiss
   @FocusState private var focus: Bool
   @State private var field: Field?
+  @State private var assigneeRequest: Task<Void, Never>?
   private enum Flow { case manual, guided, quickAdd }
   @State private var flow: Flow = .manual
   let workspace: Workspace
@@ -152,10 +153,14 @@ private struct Composer: View {
   }
 
   private func advance(_ next: Field) {
-    field = flow == .guided ? next : nil
+    if flow == .guided && next == .assignee {
+      assigneeRequest = store.prepareAssignees { field = .assignee }
+    } else {
+      field = flow == .guided ? next : nil
+    }
   }
   private var afterBranch: Field {
-    store.profile.directory?.members.isEmpty == false ? .assignee : .deadline
+    store.assigneeDirectory?.members.isEmpty == false ? .assignee : .deadline
   }
 
   var body: some View {
@@ -203,6 +208,8 @@ private struct Composer: View {
     .frame(width: 336).fixedSize(horizontal: false, vertical: true)
     .font(DaypickStyle.body).fontDesign(.rounded)
     .onAppear { focus = true }
+    .onDisappear { assigneeRequest?.cancel() }
+    .onChange(of: store.preparingPanel) { _, loading in if !loading { assigneeRequest = nil } }
     .onExitCommand {
       if field == nil { dismiss() } else { field = nil }
     }
@@ -210,7 +217,10 @@ private struct Composer: View {
       field = nil
       focus = true
     }
-    .onChange(of: field) { if field == nil { focus = true } }
+    .onChange(of: field) {
+      if field != .assignee { assigneeRequest?.cancel() }
+      if field == nil { focus = true }
+    }
   }
 
   @ViewBuilder private var controls: some View {
@@ -219,7 +229,7 @@ private struct Composer: View {
       icon(.branch, "arrow.triangle.branch", nil, L("支线"), branch?.name)
     }
     icon(.assignee, "person.2", "person.2.fill", L("负责人"),
-      store.draftAssignees.isEmpty ? nil : store.draftAssignees.labels)
+      store.draftAssignees.isEmpty ? nil : store.assigneeLabels(store.draftAssignees))
     icon(
       .deadline, "calendar", "calendar.circle.fill", L("截止时间（必填）"),
       store.composerDeadline.map(Clock.stamp))
@@ -235,10 +245,16 @@ private struct Composer: View {
   ) -> some View {
     Button {
       flow = .manual
-      field = field == option ? nil : option
+      if option == .assignee && field != option {
+        assigneeRequest = store.prepareAssignees { field = .assignee }
+      } else {
+        field = field == option ? nil : option
+      }
     } label: {
       ZStack {
-        if value == nil {
+        if option == .assignee && assigneeRequest != nil && store.preparingPanel {
+          ProgressView().controlSize(.small)
+        } else if value == nil {
           Image(systemName: outline).foregroundStyle(.secondary)
         } else if let filled {
           Image(systemName: filled).foregroundStyle(.tint)
@@ -253,6 +269,7 @@ private struct Composer: View {
       }.font(.system(size: 15, weight: .medium)).frame(width: 31, height: 31)
     }
     .buttonStyle(MenuRow(selected: field == option))
+    .disabled(store.preparingPanel)
     .accessibilityLabel(name).accessibilityValue(value ?? L("未设置"))
     .help(value.map { name + " · " + $0 } ?? L("选择%1$@", name))
   }
