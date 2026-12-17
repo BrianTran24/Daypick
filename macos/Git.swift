@@ -81,15 +81,7 @@ struct GitStore {
   let remote: String
   var browserToken: String?
 
-  static func address(_ input: String) throws -> String {
-    try GitHubRepository(input).ssh
-  }
-
-  // Prefer the existing SSH setup. HTTPS users can also use their Mac's Git credentials.
-  static func connect(root: URL, input: String) throws -> (address: String, needsPull: Bool) {
-    try connect(input: input) { try GitStore(root: root, address: $0) }
-  }
-
+  #if DAYPICK_TEST
   static func connect(input: String, open: (String) throws -> GitStore) throws
     -> (address: String, needsPull: Bool)
   {
@@ -118,6 +110,7 @@ struct GitStore {
     }
     return (address, git, exists)
   }
+  #endif
 
   init(root: URL, address: String) throws {
     let repo = try GitHubRepository(address)
@@ -245,6 +238,7 @@ struct GitStore {
     return String(parts[0])
   }
   func hasSnapshot() throws -> Bool { try remoteHead() != nil }
+  #if DAYPICK_TEST
   func fetch() throws -> [String: String] {
     guard try hasSnapshot() else { return ["head": ""] }
     return try readSnapshot()
@@ -255,6 +249,7 @@ struct GitStore {
     let bytes = try snapshotData(at: head)
     return ["head": head, "data": bytes.base64EncodedString()]
   }
+  #endif
 
   // A depth-one fetch may leave the previous snapshot only in the local object
   // cache. Recover just that commit if needed, without disturbing FETCH_HEAD.
@@ -276,6 +271,7 @@ struct GitStore {
     try Self.envelope(bytes)
     return bytes
   }
+  #if DAYPICK_TEST
   func push(_ bytes: Data, base: String) throws -> String {
     try Self.envelope(bytes)
     if !base.isEmpty {
@@ -287,6 +283,7 @@ struct GitStore {
     try publish(head, base: base)
     return head
   }
+  #endif
 
   // Build a private chain locally. Only the final encrypted directory is ever
   // advertised as the branch head, guarded by the exact head that we read.

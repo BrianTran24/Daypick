@@ -12,7 +12,7 @@ struct LocalCommands {
   let today: String
   let now: Int64
   let makeID: () -> String
-  let author: ChangeAuthor
+  let author: ChangeAuthor?
   let verifiedViewer: GitHubMember?
   private(set) var touched = Set<String>()
   // Source identities let storage retain fields unknown to this version.
@@ -20,7 +20,7 @@ struct LocalCommands {
   var integratedFrom = [String: String]()
   var tagChange: TagChange?
 
-  init(_ state: Workspace, author: ChangeAuthor, verifiedViewer: GitHubMember? = nil, today: String = Clock.today,
+  init(_ state: Workspace, author: ChangeAuthor?, verifiedViewer: GitHubMember? = nil, today: String = Clock.today,
     now: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
     makeID: @escaping () -> String = { UUID().uuidString.lowercased() }) {
     self.state = state

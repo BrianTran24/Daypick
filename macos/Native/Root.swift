@@ -48,7 +48,6 @@ struct Root: View {
             case .sync(let action): SyncPanel(action: action, prepared: store.preparedSync)
             case .backup: SyncPanel(local: true)
             case .repositoryAccess(let address): RepositoryAccessPanel(address: address, prepared: store.preparedAccess, rejected: store.rejectedCredentials.contains(address))
-            case .attribution: AttributionPanel()
             case .receivedInvitations: ReceivedInvitationsPanel()
             case .githubLogin:
               GitHubLoginPanel(cancel: { store.panel = nil }, completed: { store.monitorRepository(); store.openInvitationInbox() })
@@ -90,7 +89,7 @@ struct Root: View {
     } message: {
       Text(L("断开后会移除本机的同步口令和参与者列表。任务、变更记录和仓库里的加密快照都会保留。"))
     }
-    .confirmationDialog(L("退出账号 %1$@？", store.pendingSignOut?.account.label ?? ""),
+    .confirmationDialog(L("退出账号 %1$@？", store.pendingSignOut.map { store.accountLabel($0.account, for: store.storyRepository) } ?? ""),
       isPresented: Binding(get: { store.pendingSignOut != nil }, set: { if !$0 { store.pendingSignOut = nil } }),
       titleVisibility: .visible, presenting: store.pendingSignOut
     ) { target in
@@ -152,7 +151,7 @@ struct Root: View {
   }
 
   private var repositoryLabel: String {
-    let viewer = store.inbox.viewer.map { $0.label + " · " } ?? ""
+    let viewer = store.inbox.viewer.map { store.displayName($0) + " · " } ?? ""
     let repository = store.sync.repository.map { L("GitHub 仓库 %1$@", $0.path) }
       ?? (store.inbox.viewer == nil ? L("登录 GitHub") : L("收到的邀请"))
     let filtered = store.filter >= 0 && (store.page == .board || store.page == .heat)
@@ -298,7 +297,7 @@ struct Root: View {
       FlatToolbarItem(placement: .primaryAction) {
         Menu {
           if let account = store.inbox.viewer {
-            Text(verbatim: account.label)
+            Text(verbatim: store.displayName(account))
           }
           if store.profile.browserAccount == nil {
             Button(L("登录 GitHub"), systemImage: "person.crop.circle") { store.panel = .githubLogin }
@@ -328,7 +327,6 @@ struct Root: View {
               }
             }
           }
-          Button(L("本机署名…"), systemImage: "person.text.rectangle") { store.panel = .attribution }
           if store.inbox.viewer != nil {
             Button(L("退出账号"), systemImage: "rectangle.portrait.and.arrow.right") {
               store.requestSignOut()
@@ -364,7 +362,8 @@ struct Root: View {
           GitHubAvatar(
             source: store.accountAvatar, size: 25,
             hasUpdate: store.hasAvatarNotification,
-            filtered: store.filter >= 0 && (store.page == .board || store.page == .heat)
+            filtered: store.filter >= 0 && (store.page == .board || store.page == .heat),
+            displayName: store.inbox.viewer.map(store.displayName)
           ).modifier(ToolbarTarget())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()

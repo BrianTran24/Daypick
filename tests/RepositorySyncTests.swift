@@ -219,7 +219,7 @@ private actor InvitationServer {
     var chosen = [GitHubMember]()
     both[1].toggle(in: &chosen)
     precondition(chosen == [renamed])
-    precondition(AssigneeChoice.display(other, names: ["20": "bad\nname"]) == "@editor")
+    precondition(other.displayName(using: ["20": "bad\nname"]) == "@editor")
     precondition(rows("", name: "  ").last?.label == "@new-login")
     precondition(selected == [former, viewer])
     let unavailable = rows("former")[0]
@@ -287,7 +287,7 @@ private actor InvitationServer {
     }
     let store = device()
     precondition(store.setRepository((address, false)))
-    try store.setLocalName("本地编辑")
+    try store.setRepositoryName("本地编辑", for: address)
     let token = "gho_example"
     try setLogin(store, user: viewer, token: token)
     try await store.refreshMembers(usingBrowserAuthorization: true)
@@ -338,18 +338,18 @@ private actor InvitationServer {
     let reopened = device()
     precondition(reopened.profile.directory?.viewer == viewer && keys.readCount == reads)
     precondition(reopened.workspace?.branch.tasks.first?.assignee == recipient)
-    try reopened.setLocalName("Bruce")
-    try reopened.setLocalName("Bruce", for: address)
+    precondition(reopened.profile.localAuthor == ChangeAuthor(github: viewer, localName: nil))
+    try reopened.setRepositoryName("Bruce", for: address)
     let cached = device().profile
-    let choices = AssigneeChoice.rows(directory: cached.directory, names: cached.assigneeNames(in: cached.directory),
+    let choices = AssigneeChoice.rows(directory: cached.directory, names: cached.displayNames(for: reopened.sync.repository),
       selection: [recipient], search: "Bruce")
     precondition(choices.count == 1 && choices[0].label == "Bruce" && choices[0].member == viewer)
     let unchangedTasks = try reopened.query("repos")
-    precondition(unchangedTasks == raw && cached.author.github == viewer && cached.author.localName == nil)
-    try reopened.setLocalName("本地编辑")
-    // Changing the default must not replace the explicit repository name.
-    precondition(reopened.profile.localName(for: reopened.sync.repository) == "Bruce")
-    try reopened.setLocalName("本地编辑", for: address)
+    precondition(unchangedTasks == raw && cached.repositoryAuthor(for: reopened.sync) == ChangeAuthor(github: viewer, localName: nil))
+    // Repository aliases never replace the signed-in handle on personal stories.
+    precondition(reopened.profile.displayName(viewer, for: nil) == viewer.label)
+    precondition(reopened.profile.repositoryName(for: reopened.sync.repository) == "Bruce")
+    try reopened.setRepositoryName("本地编辑", for: address)
     reopened.draft = "失效的指派"
     reopened.deadline = Date()
     reopened.draftAssignee = recipient
@@ -438,8 +438,25 @@ private actor InvitationServer {
     loaded.draftAssignees = []
     loaded.add()
     let personalHistory = try loaded.read("history", as: [Event].self)
-    precondition(loaded.error == nil && personalHistory.first?.author?.localName == loaded.profile.localName)
-    precondition(personalHistory.first?.author?.github == nil)
+    precondition(loaded.error == nil && personalHistory.first?.author == ChangeAuthor(github: viewer, localName: nil))
+    let legacyData = Data(#"{"localName":"Retired name","browserAccount":{"id":10,"login":"editor"},"repositoryNames":{"example/work":"Bruce"}}"#.utf8)
+    var legacy = try JSONDecoder().decode(CollaborationProfile.self, from: legacyData)
+    precondition(legacy.localAuthor?.github == viewer && legacy.displayName(viewer, for: nil) == "@editor")
+    precondition(legacy.repositoryName(for: group.sync.repository) == "Bruce")
+    let migrated = try JSONEncoder().encode(legacy)
+    precondition(!String(decoding: migrated, as: UTF8.self).contains("Retired name"))
+    legacy.browserAccount = nil
+    legacy.invitationAccount = viewer
+    precondition(legacy.localAuthor == nil)
+    loaded.profile.browserAccount = nil
+    loaded.draft = "退出后新增 明天"
+    loaded.add()
+    let unsigned = try loaded.read("history", as: [Event].self)
+    precondition(loaded.error == nil && unsigned.count == personalHistory.count + 1)
+    precondition(unsigned[0].author == nil && unsigned[1].author?.github == viewer)
+    let persisted = Store(root: loaded.root, memberService: service)
+    let stored = try persisted.read("history", as: [Event].self)
+    precondition(stored[0].author == nil && stored[1].author?.github == viewer)
     print("Multiple assignees, membership checks, history, clearing and reopening passed")
     print("Participant paging, identity, key isolation, offline assignment and attribution passed")
   }

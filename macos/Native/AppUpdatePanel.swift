@@ -75,7 +75,7 @@ struct AppUpdatePanel: View {
       }.controlSize(.small).fixedSize(horizontal: false, vertical: true)
       if needsAccess {
         if let account = store.profile.browserAccount {
-          Button(L("使用 %1$@ 读取 Daypick 私有发布", account.label)) {
+          Button(L("使用 %1$@ 读取 Daypick 私有发布", store.accountLabel(account, for: store.storyRepository))) {
             Task {
               do {
                 let value = try await store.verifiedLoginToken(for: account)

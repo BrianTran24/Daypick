@@ -372,28 +372,4 @@ extension Store {
     return result
   }
 
-  func loadInvitation(_ path: String, password: String) async throws {
-    guard let viewer = inbox.viewer, awaitingConnection.contains(path) else {
-      throw Issue(L("邀请已变更或失效，请检查最新列表。"))
-    }
-    guard password.clean.utf16.count >= 12 else { throw Issue(L("请输入至少 12 个字符的加密口令。")) }
-    let service = syncService, root = root
-    let address = try GitHubRepository(path).https
-    guard profile.usesBrowser(for: address) else { throw MemberService.InvalidCredential() }
-    let remote = try await Task.detached {
-      try service.invitedSnapshot(root: root, address: address, password: password)
-    }.value
-    try Task.checkCancellation()
-    guard inbox.viewer == viewer, awaitingConnection.contains(path) else {
-      throw Issue(L("邀请已变更或失效，请检查最新列表。"))
-    }
-    // An invitation may only add an existing snapshot. Never initialize or publish a local story.
-    let checked = try query("preview", ["content": remote.content])
-    try await enableSync(SyncInfo(address: address, needsPull: true), password: password,
-      accepting: RemoteVersion(head: remote.head, content: checked))
-    if let info = connection(address), let first = workspace?.repos.first(where: { info.shares($0.storyID) }) {
-      select(first.id)
-      page = .board
-    }
-  }
 }

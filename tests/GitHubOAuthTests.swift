@@ -142,7 +142,9 @@ extension RepositorySyncTests {
     let guest = client()
     let after = try Data(contentsOf: guest.file)
     precondition(before == after && guest.inbox.viewer?.id == 30 && guest.connections.isEmpty)
-    precondition(guest.profile.browserClientID == id && guest.verifiedViewer == nil && guest.profile.author.github == nil)
+    precondition(guest.profile.browserClientID == id && guest.verifiedViewer == nil)
+    precondition(guest.profile.localAuthor?.github?.id == 30 && guest.profile.localAuthor?.localName == nil)
+    precondition(guest.profile.repositoryAuthor(for: SyncInfo(address: repo.https)) == nil)
     await guest.inbox.refresh()
     precondition(guest.hasAvatarNotification && guest.inbox.items.count == 1)
     guest.panel = .receivedInvitations

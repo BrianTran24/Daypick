@@ -182,7 +182,7 @@ struct RepositoryAccessPanel: View {
                   if !busy && canWrite { confirmation = .cancel(invite) }
                 }
                   .disabled(accessRequiresRefresh)
-                  .accessibilityLabel(L("撤销给 %1$@ 的邀请", invite.label))
+                  .accessibilityLabel(L("撤销给 %1$@ 的邀请", invite.invitee.map { store.profile.displayName($0, for: repo) } ?? invite.label))
               }
             }.frame(height: RosterLayout.rowHeight)
           }
@@ -207,9 +207,10 @@ struct RepositoryAccessPanel: View {
   }
 
   private func account(_ user: GitHubMember) -> some View {
-    HStack(spacing: 8) {
-      GitHubAvatar(member: user, size: 24)
-      Text(user.label).font(DaypickStyle.heading).lineLimit(1).truncationMode(.middle).help(user.label)
+    let name = store.profile.displayName(user, for: info?.repository)
+    return HStack(spacing: 8) {
+      GitHubAvatar(member: user, size: 24, displayName: name)
+      Text(name).font(DaypickStyle.heading).lineLimit(1).truncationMode(.middle).help(name)
     }
   }
 
@@ -227,13 +228,13 @@ struct RepositoryAccessPanel: View {
     switch action {
     case .send(let user):
       return Alert(
-        title: Text(L("邀请 %1$@？", user.label)),
-        message: Text(L("将以 %1$@ 的身份邀请对方读写整个 %2$@ 仓库。请另行提供工作区加密口令。", viewer.label, repo.path)),
+        title: Text(L("邀请 %1$@？", store.accountLabel(user, for: repo))),
+        message: Text(L("将以 %1$@ 的身份邀请对方读写整个 %2$@ 仓库。请另行提供工作区加密口令。", store.accountLabel(viewer, for: repo), repo.path)),
         primaryButton: .default(Text(L("发送邀请"))) { perform() }, secondaryButton: .cancel(Text(L("取消"))))
     case .cancel(let invite):
       return Alert(
-        title: Text(L("撤销给 %1$@ 的邀请？", invite.label)),
-        message: Text(L("将以 %1$@ 的身份撤销 %2$@ 的仓库邀请。", viewer.label, repo.path)),
+        title: Text(L("撤销给 %1$@ 的邀请？", invite.invitee.map { store.accountLabel($0, for: repo) } ?? invite.label)),
+        message: Text(L("将以 %1$@ 的身份撤销 %2$@ 的仓库邀请。", store.accountLabel(viewer, for: repo), repo.path)),
         primaryButton: .destructive(Text(L("撤销邀请"))) { perform() }, secondaryButton: .cancel(Text(L("取消"))))
     }
   }

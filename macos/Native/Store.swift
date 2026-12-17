@@ -86,7 +86,7 @@ enum Panel: Identifiable {
   case leaveStory(Story)
   case archive(Archive)
   case close(repo: String, branch: Branch, deleting: Bool)
-  case repositoryAccess(String), attribution
+  case repositoryAccess(String)
   case merge, backup, receivedInvitations, githubLogin, renewGitHubLogin, appUpdate(GitHubUpdate.Check)
   case sync(SyncAction? = nil)
   var id: String {
@@ -102,7 +102,6 @@ enum Panel: Identifiable {
     case .sync: "sync"
     case .backup: "backup"
     case .repositoryAccess(let address): "repositoryAccess-\(address)"
-    case .attribution: "attribution"
     case .receivedInvitations: "receivedInvitations"
     case .githubLogin: "githubLogin"
     case .renewGitHubLogin: "renewGitHubLogin"
@@ -288,8 +287,10 @@ struct AccountSignOut: Equatable {
   func hasChanges(in info: SyncInfo) -> Bool {
     info.address.map { pendingAddresses.contains($0) } ?? false
   }
+  #if DAYPICK_TEST
   private(set) var mergeReview: MergeReview?
   func cancelReview() { mergeReview = nil }
+  #endif
   var hasSyncUpdate: Bool { connections.contains { $0.hasUpdate } }
   var connections: [SyncInfo] { workspace?.connections ?? [] }
   func connection(_ address: String) -> SyncInfo? {
@@ -495,7 +496,9 @@ struct AccountSignOut: Equatable {
     undoJSON = nil
     undoStories.removeAll()
     notice = nil
+  #if DAYPICK_TEST
     if let review = mergeReview, target.addresses.contains(review.address) { cancelReview() }
+  #endif
     checkError = nil
     if connections.isEmpty { monitor?.cancel() }
   }
@@ -739,7 +742,12 @@ struct AccountSignOut: Equatable {
       }
     }
     var request = fields
-    if ["shared", "withParent", "reconcile"].contains(action), request["target"] == nil {
+    #if DAYPICK_TEST
+    let scoped = ["shared", "withParent", "reconcile"].contains(action)
+    #else
+    let scoped = action == "shared"
+    #endif
+    if scoped, request["target"] == nil {
       request["target"] = sync.address
     }
     return try storage.run(json, action, request)
@@ -791,9 +799,7 @@ struct AccountSignOut: Equatable {
       }
       if let command = LocalAction(rawValue: action) {
         guard let workspace else { throw Issue(L("无法载入工作区")) }
-        let author = workspace.sharingCurrentStory
-          ? profile.author(for: sync.repository, using: profile.members(for: sync))
-          : profile.author(for: nil, using: nil)
+        let author = workspace.sharingCurrentStory ? profile.repositoryAuthor(for: sync) : profile.localAuthor
         let target = (fields["space"] as? String).map { scope(of: $0) } ?? sync
         var commands = LocalCommands(workspace, author: author, verifiedViewer: viewer(for: target))
         try commands.run(command, request)
@@ -846,11 +852,13 @@ struct AccountSignOut: Equatable {
       return false
     }
   }
+  #if DAYPICK_TEST || DAYPICK_TEST_FIXTURES
   @discardableResult func setRepository(_ connection: (address: String, needsPull: Bool)?) -> Bool {
     var next = SyncInfo(address: connection?.address, needsPull: connection?.needsPull)
     if connection?.needsPull == false, let story = workspace?.space.storyID { next.storyIDs = [story] }
     return change("sync", ["sync": next.dictionary])
   }
+  #endif
   private(set) var requiresCredentialCleanup = false
 
   // Discard previous authentication without removing stories or changing their
@@ -1004,7 +1012,7 @@ struct AccountSignOut: Equatable {
     guard let info = workspace.connection(for: id), let address = info.address else {
       throw Issue(L("只能退出他人共享的故事。"))
     }
-    var commands = LocalCommands(workspace, author: profile.author, verifiedViewer: viewer(for: info))
+    var commands = LocalCommands(workspace, author: profile.repositoryAuthor(for: info), verifiedViewer: viewer(for: info))
     try commands.leaveStory(id)
     busy = true
     defer { busy = false }
@@ -1041,7 +1049,9 @@ struct AccountSignOut: Equatable {
     }
     let value = try storage.commit(previous, previous: workspace, commands: commands)
     try apply(storage.run(value, "putConnection", ["sync": next.dictionary]))
+    #if DAYPICK_TEST
     cancelReview()
+    #endif
     undoJSON = nil
     notice = nil
     if workspace.space.storyID == id { filter = -1 }
@@ -1073,7 +1083,9 @@ struct AccountSignOut: Equatable {
 
   private func forgetConnection(_ address: String) async {
     monitor?.cancel()
+    #if DAYPICK_TEST
     cancelReview()
+    #endif
     checkError = nil
     if let path = try? GitHubRepository(address).path.lowercased(),
       profile.browserRepositories?.contains(path) == true {
@@ -1109,6 +1121,7 @@ struct AccountSignOut: Equatable {
     try apply(query("putConnection", ["sync": next.dictionary]))
   }
 
+  #if DAYPICK_TEST
   func enableSync(_ info: SyncInfo, password: String, accepting remote: RemoteVersion? = nil)
     async throws
   {
@@ -1212,6 +1225,7 @@ struct AccountSignOut: Equatable {
     }
     finishConnection(path)
   }
+  #endif
 
   private func finishConnection(_ path: String) {
     if let user = inbox.viewer, let joined = profile.joinedRepositories?[String(user.id)],
@@ -1433,7 +1447,9 @@ struct AccountSignOut: Equatable {
       if json != preparedFor { (value, decoded) = try candidate() }
       try apply(value, snapshot: decoded, draftCopies: copies)
       cacheSignatures(plan.signatures, for: path, sent: signature)
+      #if DAYPICK_TEST
       cancelReview()
+      #endif
       if (replacing || !binding.isEmpty) && (story == nil || story == self.workspace?.space.storyID) {
         undoJSON = nil
         notice = nil
@@ -1455,6 +1471,7 @@ struct AccountSignOut: Equatable {
     throw Issue(L("仓库已变化，请再次更新。"))
   }
 
+  #if DAYPICK_TEST
   func previewUpdate(_ info: SyncInfo, password: String = "") async throws -> RemoteVersion? {
     guard let address = info.address else { throw Issue(L("请先连接仓库。")) }
     if info.paused { return nil }
@@ -1587,6 +1604,7 @@ struct AccountSignOut: Equatable {
     }
     return rows
   }
+  #endif
 
   func undo() {
     guard flushInspector() else { return }

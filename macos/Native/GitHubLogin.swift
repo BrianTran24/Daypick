@@ -48,10 +48,11 @@ struct GitHubLoginPanel: View {
         Text(verbatim: repository ?? collaborationRepository ?? "")
           .font(DaypickStyle.heading).lineLimit(1).truncationMode(.middle)
         if let account = store.profile.browserAccount {
-          Text(verbatim: account.label).foregroundStyle(.secondary)
+          let repo = (repository ?? collaborationRepository).flatMap { try? GitHubRepository($0) }
+          Text(verbatim: store.accountLabel(account, for: repo)).foregroundStyle(.secondary)
         }
       } else if renew {
-        Text(L("请使用 %1$@ 重新验证现有权限。", store.profile.browserAccount?.label ?? ""))
+        Text(L("请使用 %1$@ 重新验证现有权限。", store.profile.browserAccount.map { store.accountLabel($0, for: store.storyRepository) } ?? ""))
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       } else {
         Text(L("登录可查看和接受故事邀请，并一次授权仓库同步与协作。Daypick 只会连接你确认的仓库。"))
@@ -61,7 +62,7 @@ struct GitHubLoginPanel: View {
         Text(L("repo 可读写账号有权访问的公开和私有仓库。read:org 可读取组织及团队成员关系和组织项目，用于验证协作者名单。"))
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       } else if access == .repository && code != nil {
-        Text(L("请使用 %1$@ 授权。GitHub 的 repo 权限可读写该账号有权访问的所有公开和私有仓库。Daypick 只用于你单独授权的仓库。", store.profile.browserAccount?.label ?? ""))
+        Text(L("请使用 %1$@ 授权。GitHub 的 repo 权限可读写该账号有权访问的所有公开和私有仓库。Daypick 只用于你单独授权的仓库。", store.profile.browserAccount.map { store.accountLabel($0, for: store.storyRepository) } ?? ""))
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
       if let code {
@@ -138,8 +139,9 @@ struct GitHubJoinButton: View {
   var body: some View {
     HStack {
       if let viewer = store.inbox.viewer {
-        GitHubAvatar(member: viewer, size: 22)
-        Text(viewer.label).lineLimit(1)
+        let name = store.displayName(viewer)
+        GitHubAvatar(member: viewer, size: 22, displayName: name)
+        Text(name).lineLimit(1)
         Button(store.inbox.title) { store.openInvitationInbox() }
       } else {
         Button(L("登录 GitHub")) { store.panel = .githubLogin }.buttonStyle(.borderedProminent)

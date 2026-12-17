@@ -185,7 +185,7 @@ struct Schedule: View {
       .accessibilityElement(children: .ignore)
       .accessibilityAddTraits(.isButton)
       .accessibilityAction { inspect(item.id) }
-      .accessibilityLabel(item.taskLabel(columns, origin: scope.origins[item.id]))
+      .accessibilityLabel(item.taskLabel(columns, origin: scope.origins[item.id], assigneeLabels: store.assigneeLabels(item.assignees)))
       .accessibilityAddTraits(selected ? .isSelected : [])
       .help([scope.origins[item.id], item.title, item.stamp].compactMap { $0 }.joined(separator: " · "))
   }

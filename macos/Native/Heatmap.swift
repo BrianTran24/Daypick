@@ -159,8 +159,9 @@ private struct HeatmapSection: View {
         switch group.id {
         case .assignee(let id):
           if let member = group.tasks.first?.assignees.first(where: { $0.id == id }) {
-            GitHubAvatar(member: member, size: 20)
-            Text(member.label)
+            let name = store.displayName(member)
+            GitHubAvatar(member: member, size: 20, displayName: name)
+            Text(name)
           } else {
             Image(systemName: "person.crop.circle").font(.system(size: 17)).foregroundStyle(.secondary)
             Text(L("未指派"))
@@ -212,7 +213,7 @@ private struct HeatmapSection: View {
         focused: isSelected || (selectedID == nil && focusedCard == item.id)))
     }
     .buttonStyle(.plain).focused($focusedCard, equals: item.id).focusEffectDisabled()
-    .accessibilityLabel(item.taskLabel(columns, origin: scope.origins[item.id]))
+    .accessibilityLabel(item.taskLabel(columns, origin: scope.origins[item.id], assigneeLabels: store.assigneeLabels(item.assignees)))
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .help([scope.origins[item.id], item.title, item.stamp].compactMap { $0 }
       .filter { !$0.isEmpty }.joined(separator: " · "))

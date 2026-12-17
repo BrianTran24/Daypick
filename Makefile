@@ -39,3 +39,7 @@ check-staged:
 
 test-hooks:
 	python3 -B scripts/test_check_staged.py
+
+.PHONY: test-package
+test-package:
+	bash macos/test-package.sh

@@ -146,12 +146,12 @@ extension RepositorySyncTests {
 
     await guest.openRepositoryStoryPicker(for: existing)?.value
     precondition(guest.panel == nil && guest.connections.isEmpty)
-    let originalName = guest.profile.localName
+    let originalAuthor = guest.profile.localAuthor
     do {
-      try guest.setLocalName("Missing repository", for: existing)
+      try guest.setRepositoryName("Missing repository", for: existing)
       fatalError("A stale repository rename changed the default attribution")
     } catch is Issue {
-      precondition(guest.profile.localName == originalName && guest.profile.repositoryNames == nil)
+      precondition(guest.profile.localAuthor == originalAuthor && guest.profile.repositoryNames == nil)
     }
     await guest.openRepositoryAssociation()?.value
     guard case .sync(.association(let menu)) = guest.panel else { fatalError("Missing avatar association entry") }
@@ -310,16 +310,16 @@ extension RepositorySyncTests {
     guard case .sync(.manage(let chosenAddress)) = guest.panel else { fatalError("Missing targeted story picker") }
     precondition(chosenAddress == existing && guest.currentStoryTarget?.address == newStoryRepo)
     guest.panel = nil
-    try guest.setLocalName("Default fixture name")
-    try guest.setLocalName("First repository name", for: existing)
-    try guest.setLocalName("Empty repository name", for: empty)
+    let privateAuthor = guest.profile.localAuthor
+    try guest.setRepositoryName("First repository name", for: existing)
+    try guest.setRepositoryName("Empty repository name", for: empty)
     let reloaded = Store(root: guest.root, syncService: service, memberService: members)
     let firstRepo = try GitHubRepository(existing), secondRepo = try GitHubRepository(empty)
     let unknownRepo = try GitHubRepository(newStoryRepo)
-    precondition(reloaded.profile.localName == "Default fixture name")
-    precondition(reloaded.profile.localName(for: firstRepo) == "First repository name")
-    precondition(reloaded.profile.localName(for: secondRepo) == "Empty repository name")
-    precondition(reloaded.profile.localName(for: unknownRepo) == "Default fixture name")
+    precondition(reloaded.profile.localAuthor == privateAuthor)
+    precondition(reloaded.profile.repositoryName(for: firstRepo) == "First repository name")
+    precondition(reloaded.profile.repositoryName(for: secondRepo) == "Empty repository name")
+    precondition(reloaded.profile.repositoryName(for: unknownRepo) == nil && reloaded.profile.repositoryAuthor(for: guest.sync) == nil)
     guest.select(original)
     task(guest, "Local attribution for second repository")
     precondition(guest.workspace!.space.events.last?.author?.localName == "Empty repository name")
@@ -427,11 +427,11 @@ extension RepositorySyncTests {
         fatalError("A missing management permission must leave access through the story picker")
       }
       guest.panel = nil
-      try guest.setLocalName(name, for: address)
+      try guest.setRepositoryName(name, for: address)
       let repo = try GitHubRepository(address)
-      precondition(guest.profile.localName(for: repo) == name && !guest.canManageCollaborators(for: address))
+      precondition(guest.profile.repositoryName(for: repo) == name && !guest.canManageCollaborators(for: address))
     }
-    precondition(guest.profile.localName(for: firstRepo) == "First repository name")
+    precondition(guest.profile.repositoryName(for: firstRepo) == "First repository name")
     memberKeys.write("gho_menu_read", for: "302")
     try await guest.refreshMembers(for: existing)
     precondition(!guest.canManageCollaborators(for: existing))

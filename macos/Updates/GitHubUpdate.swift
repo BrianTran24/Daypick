@@ -2,7 +2,7 @@ import Foundation
 
 // No task repository, collaboration credentials or workspace state enter these requests.
 struct GitHubUpdate {
-  static let repository = "ChenShayZeak/Daypick"
+  static let repository = "ltfishchan/Daypick"
   static let archive = "Daypick-macOS.zip"
   static let website = URL(string: "https://github.com/" + repository + "/releases")!
   static let maximumBytes = 64 * 1024 * 1024
@@ -152,11 +152,15 @@ struct GitHubUpdate {
 
 final class ReleaseRedirects: NSObject, URLSessionTaskDelegate {
   static func checked(_ request: URLRequest) -> URLRequest? {
-    guard let url = request.url, url.scheme == "https", let host = url.host?.lowercased(),
+    guard request.httpMethod == "GET", let url = request.url, url.scheme == "https", let host = url.host?.lowercased(),
       url.user == nil, url.password == nil, url.port == nil || url.port == 443,
-      host == "github.com" || host.hasSuffix(".githubusercontent.com") else { return nil }
+      host == "api.github.com" || host == "github.com" || host.hasSuffix(".githubusercontent.com")
+    else { return nil }
+    // Repository transfers redirect to api.github.com/repositories/<id>. Never forward credentials.
     var clean = request
     clean.setValue(nil, forHTTPHeaderField: "Authorization")
+    clean.setValue(nil, forHTTPHeaderField: "Cookie")
+    clean.httpShouldHandleCookies = false
     return clean
   }
 

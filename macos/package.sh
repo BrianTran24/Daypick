@@ -1,11 +1,29 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+mode="${1:-local}"
+case "$mode" in
+  local|release) ;;
+  *) echo "未知的打包模式" >&2; exit 1 ;;
+esac
+if [[ "$mode" == release && ! -f "$HOME/.config/daypick-release/ed25519.key" ]]; then
+  echo "未找到发布签名密钥。仅打本地包请运行 make package。" >&2
+  exit 1
+fi
+
+# Compile a snapshot. Never take a ZIP or a signature from a previous build.
+root="$PWD/dist/macos"
+mkdir -p "$root"
+work="$(mktemp -d "$root/.package.XXXXXXXX")"
+trap 'rm -rf -- "$work"' EXIT
+cp -R macos "$work/"
+cd "$work"
+mkdir tmp
+export TMPDIR="$work/tmp"
 DAYPICK_UNIVERSAL=1 bash macos/build.sh
 
 out=dist/macos/installer
 app="$out/Daypick.app"
-work="$(mktemp -d "${TMPDIR:-/tmp}/daypick-package.XXXXXXXX")"
 resources="$work/Resources"
 version="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
 minimum="$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")"
@@ -80,7 +98,4 @@ for lang in zh-Hans zh-Hant en; do
   cmp "macos/Resources/$lang.lproj/Localizable.strings" "$payload/Contents/Resources/$lang.lproj/Localizable.strings"
 done
 unzip -tq "$out/Daypick-macOS.zip"
-mv "$work/$name.pkg" "$out/"
-mv "$out/Daypick-macOS.zip" "$out/$name.zip"
-(cd "$out" && shasum -a 256 "$name.pkg" "$name.zip" > "$name.sha256")
-echo "Verified $out/$name.pkg and $out/$name.zip"
+/bin/zsh -f macos/collect-package.sh "$mode" "$root" "$out"

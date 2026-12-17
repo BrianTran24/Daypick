@@ -7,9 +7,10 @@ extension InvitationInbox {
 }
 
 private extension ReceivedInvitation {
-  var detail: String {
+  func detail(profile: CollaborationProfile) -> String {
     let role = repositoryRole(permissions)
-    return inviter.map { L("%1$@ 邀请你 · %2$@", $0.label, role) } ?? role
+    let repository = try? GitHubRepository(path)
+    return inviter.map { L("%1$@ 邀请你 · %2$@", profile.displayName($0, for: repository), role) } ?? role
   }
 }
 
@@ -20,7 +21,7 @@ struct InvitationMenu: View {
   var body: some View {
     // Keep the usual avatar actions reachable even with a large inbox.
     ForEach(inbox.items.prefix(2)) { invite in
-      Section(invite.path + " · " + invite.detail) {
+      Section(invite.path + " · " + invite.detail(profile: store.profile)) {
         Button(L("接受邀请"), systemImage: "checkmark.circle") { handle(.accept, invite) }
         Button(L("拒绝邀请"), systemImage: "xmark.circle", role: .destructive) { handle(.decline, invite) }
       }
@@ -66,7 +67,7 @@ struct ReceivedInvitationsPanel: View {
       HStack(spacing: 10) {
         Text(inbox.title).font(DaypickStyle.panelTitle)
         if let viewer = inbox.viewer {
-          Text(viewer.label).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+          Text(store.displayName(viewer)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
         }
         Spacer()
         if writing {
@@ -125,11 +126,12 @@ struct ReceivedInvitationsPanel: View {
   }
 
   private func invitationRow(_ invite: ReceivedInvitation) -> some View {
-    HStack(spacing: 10) {
+    let detail = invite.detail(profile: store.profile)
+    return HStack(spacing: 10) {
       Image(systemName: "envelope.open").foregroundStyle(.tint).font(.title3)
       VStack(alignment: .leading, spacing: 4) {
         Text(invite.path).font(DaypickStyle.heading).help(invite.path)
-        Text(invite.detail).foregroundStyle(.secondary).help(invite.detail)
+        Text(detail).foregroundStyle(.secondary).help(detail)
       }.lineLimit(1).truncationMode(.middle)
       Spacer(minLength: 0)
       Button(L("拒绝"), role: .destructive) { Task { await store.respondToInvitation(.decline, to: invite) } }
