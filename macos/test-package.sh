@@ -10,7 +10,7 @@ cd "$work"
 export HOME="$work/home" CFFIXED_USER_HOME="$work/home"
 unset DAYPICK_REVEAL_PACKAGE
 swift_home="$(xcrun swift -e 'import Foundation; print(FileManager.default.homeDirectoryForCurrentUser.path)')"
-[[ "$swift_home" -ef "$HOME" ]] || { echo "未隔离测试主目录" >&2; exit 1; }
+[[ "$swift_home" -ef "$HOME" ]] || { echo "The test home directory is not isolated" >&2; exit 1; }
 key="$(xcrun swift macos/SignUpdate.swift init)"
 plutil -replace DaypickUpdatePublicKey -string "$key" macos/Info.plist
 plist=out/Daypick.app/Contents/Info.plist
@@ -46,6 +46,6 @@ check_assets "$folder/build7" 5
 check_assets "$folder/build7-2" 5
 cmp out/Daypick-macOS.zip "$folder/build7-2/Daypick-macOS.zip"
 plutil -replace DaypickUpdatePublicKey -string mismatch macos/Info.plist
-if collect release; then echo "错误地接受了不匹配的密钥" >&2; exit 1; fi
+if collect release; then echo "Wrongly accepted a mismatched key" >&2; exit 1; fi
 test ! -e "$folder/build7-3"
-echo "打包目录、校验清单、重复构建和签名失败保护通过"
+echo "Package folder, checksum manifest, repeat build and signing-failure protection passed"

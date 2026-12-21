@@ -32,11 +32,11 @@ import Foundation
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let settings = Localization(defaults: defaults, preferred: ["zh-TW"])
-    precondition(settings.choice == .system && settings.text("添加列表") == "新增清單")
+    precondition(settings.choice == .system && settings.text("Add List") == "新增清單")
     settings.choice = .english
-    precondition(Localization(defaults: defaults).text("添加列表") == "Add List")
+    precondition(Localization(defaults: defaults).text("Add List") == "Add List")
     settings.choice = .system
-    precondition(settings.text("添加列表") == "新增清單")
+    precondition(settings.text("Add List") == "新增清單")
 
     let language = Localization.shared
     defer { language.choice = .system }
@@ -53,7 +53,7 @@ import Foundation
     let storage = WorkspaceStorage()
     // Opening a saved workspace must not replace either of the previous sample stories.
     do {
-      let old = [SampleWorkspace.blank(L("设计工作室")), SampleWorkspace.blank(L("旅行计划"))]
+      let old = [SampleWorkspace.blank(L("Design Studio")), SampleWorkspace.blank(L("Travel Plans"))]
       let saved: OrderedJSON = ["repos": try OrderedJSON(encoding: old)]
       let loaded = try storage.run(saved.json, "load")
       let workspace = try JSONDecoder().decode(Workspace.self, from: Data(loaded.utf8))

@@ -1,9 +1,9 @@
 import SwiftUI
 
 private let palette: [(key: String, title: String, color: Color)] = [
-  ("red", "红色", .red), ("orange", "橙色", .orange), ("yellow", "黄色", .yellow),
-  ("green", "绿色", .green), ("teal", "青色", .teal), ("blue", "蓝色", .blue),
-  ("purple", "紫色", .purple), ("pink", "粉色", .pink),
+  ("red", "Red", .red), ("orange", "Orange", .orange), ("yellow", "Yellow", .yellow),
+  ("green", "Green", .green), ("teal", "Teal", .teal), ("blue", "Blue", .blue),
+  ("purple", "Purple", .purple), ("pink", "Pink", .pink),
 ]
 
 extension TaskTag {
@@ -16,7 +16,7 @@ struct TagDots: View {
 
   var body: some View {
     if !tags.isEmpty {
-      let names = tags.map(\.name).joined(separator: L("、"))
+      let names = tags.map(\.name).joined(separator: L("List separator"))
       HStack(spacing: 4) {
         ForEach(tags.prefix(limit)) { tag in
           Circle().fill(tag.tint).frame(width: 8, height: 8)
@@ -25,7 +25,7 @@ struct TagDots: View {
           Text("+\(tags.count - limit)").font(.caption2).foregroundStyle(.secondary)
         }
       }.fixedSize().help(names).accessibilityElement(children: .ignore)
-        .accessibilityLabel(L("标签，") + names)
+        .accessibilityLabel(L("Tags, ") + names)
     }
   }
 }
@@ -92,11 +92,11 @@ struct TagPanel: View {
     let existing = choices.first { $0.id == name.clean.lowercased() }
     return VStack(alignment: .leading, spacing: 12) {
       HStack {
-        Text(L("标签")).font(DaypickStyle.heading)
+        Text(L("Tags")).font(DaypickStyle.heading)
         Spacer()
-        Button(L("清空")) { tags = [] }.disabled(tags.isEmpty)
+        Button(L("Clear All")) { tags = [] }.disabled(tags.isEmpty)
           .buttonStyle(.plain).foregroundStyle(.secondary)
-        Button(finish == nil ? L("完成") : L("添加卡片")) {
+        Button(finish == nil ? L("Done") : L("Add Card")) {
           if !name.clean.isEmpty { add() }
           done()
         }.buttonStyle(.borderedProminent)
@@ -104,17 +104,17 @@ struct TagPanel: View {
       if !choices.isEmpty { tagList(choices) }
       VStack(spacing: 9) {
         HStack {
-          TextField(L("新标签名称"), text: $name).textFieldStyle(.plain).focused($editing).onSubmit(add)
+          TextField(L("New tag name"), text: $name).textFieldStyle(.plain).focused($editing).onSubmit(add)
             .onAppear { if choices.isEmpty { editing = true } }
           Button(action: add) {
             Image(systemName: existing == nil ? "plus.circle.fill" : "checkmark.circle.fill")
               .font(.title2).foregroundStyle(.tint)
           }.buttonStyle(.plain).disabled(name.clean.isEmpty)
-            .accessibilityLabel(existing == nil ? L("添加标签") : L("选用已有标签"))
+            .accessibilityLabel(existing == nil ? L("Add tag") : L("Use existing tag"))
         }.padding(.horizontal, 10).frame(height: 32)
           .background(.primary.opacity(0.055), in: .rect(cornerRadius: 9))
         if let existing {
-          Label(L("使用已有的「%1$@」", existing.name), systemImage: "tag.fill")
+          Label(L("Use existing tag “%1$@”", existing.name), systemImage: "tag.fill")
             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
         } else {
           TagPalette(color: $color)
@@ -142,14 +142,14 @@ struct TagPanel: View {
                   }
                 }.padding(.horizontal, 10).frame(height: DaypickStyle.menuRow)
               }.buttonStyle(MenuRow(selected: listFocused && cursor == tag.id))
-                .accessibilityValue(selected ? L("已选") : L("未选"))
+                .accessibilityValue(selected ? L("Selected") : L("Not selected"))
               Button {
                 target = store.workspace?.tagTarget(tag)
               } label: {
                 Image(systemName: "pencil").foregroundStyle(.secondary)
                   .frame(width: DaypickStyle.menuRow, height: DaypickStyle.menuRow)
-              }.buttonStyle(MenuRow()).help(L("编辑标签"))
-                .accessibilityLabel(L("编辑标签「%1$@」", tag.name))
+              }.buttonStyle(MenuRow()).help(L("Edit Tag"))
+                .accessibilityLabel(L("Edit tag “%1$@”", tag.name))
             }
           }
         }
@@ -174,7 +174,7 @@ struct TagPanel: View {
         }
         return .handled
       }
-      .help(L("上下键选择，空格勾选，Tab 新建，回车完成"))
+      .help(L("Use ↑ and ↓ to navigate, Space to select, Tab to create, and Return to finish."))
     }
   }
 }
@@ -223,37 +223,37 @@ private struct TagEditor: View {
     let duplicate = tag.id != target.tag.id && choices.contains { $0.id == tag.id }
     let canSave = !tag.name.isEmpty && !duplicate && tag != target.tag
     VStack(alignment: .leading, spacing: 12) {
-      Text(L("编辑标签")).font(DaypickStyle.heading)
+      Text(L("Edit Tag")).font(DaypickStyle.heading)
       HStack(spacing: 9) {
         Circle().fill(tag.tint).frame(width: 9, height: 9)
-        TextField(L("标签名称"), text: $name).textFieldStyle(.plain).focused($focused)
+        TextField(L("Tag name"), text: $name).textFieldStyle(.plain).focused($focused)
           .onSubmit { if canSave { commit(TagChange(target: target, replacement: tag)) } }
       }.padding(.horizontal, 10).frame(height: 32)
         .background(.primary.opacity(0.055), in: .rect(cornerRadius: 9))
       TagPalette(color: $color)
       if duplicate {
-        Text(L("标签名称已存在")).font(.caption).foregroundStyle(.red)
+        Text(L("This tag name is already in use.")).font(.caption).foregroundStyle(.red)
       } else {
-        Text(L("当前故事中有 %1$@ 个任务使用此标签。", target.uses.count))
+        Text(L("Tasks using this tag in this story: %1$@", target.uses.count))
           .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
       HStack {
         Button(role: .destructive) { confirming = true } label: {
-          Label(L("删除标签"), systemImage: "trash")
+          Label(L("Delete Tag"), systemImage: "trash")
         }.buttonStyle(.plain).foregroundStyle(.red)
         Spacer()
-        Button(L("取消"), action: cancel)
-        Button(L("保存")) { commit(TagChange(target: target, replacement: tag)) }
+        Button(L("Cancel"), action: cancel)
+        Button(L("Save")) { commit(TagChange(target: target, replacement: tag)) }
           .buttonStyle(.borderedProminent).disabled(!canSave)
       }
     }
     .onAppear { focused = true }
     .onExitCommand(perform: cancel)
-    .alert(L("删除标签「%1$@」？", target.tag.name), isPresented: $confirming) {
-      Button(L("取消"), role: .cancel) {}
-      Button(L("删除标签"), role: .destructive) { commit(TagChange(target: target, replacement: nil)) }
+    .alert(L("Delete tag “%1$@”?", target.tag.name), isPresented: $confirming) {
+      Button(L("Cancel"), role: .cancel) {}
+      Button(L("Delete Tag"), role: .destructive) { commit(TagChange(target: target, replacement: nil)) }
     } message: {
-      Text(L("将从当前故事的 %1$@ 个任务和草稿中移除此标签。任务、其他标签和历史记录都会保留。", target.uses.count))
+      Text(L("This removes the tag from %1$@ task(s) and any draft in this story. All tasks, other tags and history will be kept.", target.uses.count))
     }
   }
 }

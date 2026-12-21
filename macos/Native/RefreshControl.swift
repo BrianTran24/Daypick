@@ -35,7 +35,7 @@ struct RefreshIconButton: View {
     }
     .buttonStyle(MenuRow()).disabled(unavailable || active)
     .help(title).accessibilityLabel(title)
-    .accessibilityValue(active ? L("正在处理…") : "")
+    .accessibilityValue(active ? L("Working…") : "")
   }
 }
 
@@ -50,6 +50,6 @@ struct RefreshLabel: View {
       RefreshGlyph(active: active).frame(width: 14, height: 14)
     }
     .labelStyle(.titleAndIcon)
-    .accessibilityValue(active ? L("正在处理…") : "")
+    .accessibilityValue(active ? L("Working…") : "")
   }
 }

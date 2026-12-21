@@ -1,10 +1,10 @@
-# 工作区兼容性样本
+# Workspace compatibility fixtures
 
-这些文件取自迁移前的 Daypick 测试和演示数据，不含用户工作区。测试时无需运行旧版本。用 `gzip -dc 文件名` 查看压缩的 JSON Lines。
+These files come from Daypick's test and demo data from before the migration, and contain no user workspaces. You don't need to run an old version to test. Use `gzip -dc FILE` to view the compressed JSON Lines.
 
-- `legacy-workspace.json` 和 `legacy-backup.base64` 是同一份演示工作区及其 DPK1 加密备份。固定测试口令见 `StorageTests.swift`。测试会比对解密后的记录，并使用原盐和随机数重建密文，核对每个字节。
-- `migration.jsonl.gz` 按 `MigrationTests.swift` 中的命令顺序记录了 78 条旧版结果，包含拒绝原因、扩展字段和图形数据。
-- `commands.jsonl.gz` 来自 26 个并行支线测试，记录 215 次操作各自的初始状态、参数、时间、标识符和结果。旧调用若省略更新人，录制时给该操作指定测试身份。对成功的旧式单人指派，录制时将该成员作为已核实协作者传入。无效输入和拒绝结果保留原样。
-- `merges.jsonl.gz` 保存 35 组共同版本、本机版本和仓库版本，以及旧版合并后的记录、冲突判定和胜出次数。
+- `legacy-workspace.json` and `legacy-backup.base64` are the same demo workspace and its DPK1 encrypted backup. The fixed test passphrase is in `StorageTests.swift`. The tests compare the decrypted records and rebuild the ciphertext with the original salt and nonce, checking every byte.
+- `migration.jsonl.gz` records 78 results from the old version, in the command order of `MigrationTests.swift`, including rejection reasons, extension fields and graph data.
+- `commands.jsonl.gz` comes from 26 parallel-branch tests and records the initial state, parameters, time, identifiers and result of each of 215 operations. When an old call omitted the updater, the recording assigned that operation a test identity. For a successful old-style single assignment, the recording passed that member in as a verified collaborator. Invalid inputs and rejected results are kept as they were.
+- `merges.jsonl.gz` stores 35 sets of common versions, local versions and repository versions, together with the old version's merged records, conflict decisions and win counts.
 
-修改格式时，保留这些历史样本，另加覆盖新行为的用例。
+When you change a format, keep these historical fixtures and add cases that cover the new behavior.

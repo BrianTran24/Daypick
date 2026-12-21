@@ -894,7 +894,7 @@ import Foundation
     precondition(store.workspace!.tagTarget(recolored).uses.map(\.tag) == Array(repeating: recolored, count: 3))
     precondition(change(recolored, nil))
     precondition(store.draft == "Unsubmitted" && store.tags == [other])
-    let preset = store.workspace!.tagChoices().first { $0.name == L("工作") }!
+    let preset = store.workspace!.tagChoices().first { $0.name == L("Work") }!
     precondition(change(preset, updated))
     let reload = Store(root: folder)
     precondition(reload.workspace!.tagChoices().contains(updated) && !reload.workspace!.tagChoices().contains(preset))

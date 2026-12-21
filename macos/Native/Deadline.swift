@@ -34,14 +34,14 @@ struct DeadlinePanel: View {
   var body: some View {
     VStack(spacing: 14) {
       HStack {
-        Text(mode == .edit ? L("截止日期") : L("截止时间（必填）")).font(DaypickStyle.heading)
+        Text(mode == .edit ? L("Due date") : L("Deadline (required)")).font(DaypickStyle.heading)
         Spacer()
         Text(selection, format: .dateTime.month().day().weekday(.wide))
           .foregroundStyle(.secondary).font(DaypickStyle.detail)
       }
       let today = Clock.calendar.startOfDay(for: Date())
       Switcher(
-        title: L("快捷日期"), options: [0, 1, 2],
+        title: L("Quick dates"), options: [0, 1, 2],
         selection: Binding(
           get: {
             Clock.calendar.dateComponents(
@@ -51,7 +51,7 @@ struct DeadlinePanel: View {
           set: { choose(Clock.add(today, $0)) }
         ),
         expand: true
-      ) { [L("今天"), L("明天"), L("后天")][$0] }
+      ) { [L("Today"), L("Tomorrow"), L("In 2 days")][$0] }
       VStack(spacing: 7) {
         DateSwitcher(
           unit: .month,
@@ -82,25 +82,25 @@ struct DeadlinePanel: View {
       }
       HStack(spacing: 7) {
         Image(systemName: "clock").foregroundStyle(.secondary)
-        Text(L("时间"))
+        Text(L("Time"))
         Spacer()
-        Button(L("当天结束")) {
+        Button(L("End of day")) {
           selection = Clock.date(Clock.key(selection), 1439)
         }
         .font(.caption).buttonStyle(.plain).foregroundStyle(.secondary)
-        DatePicker(L("截止时间"), selection: $selection, displayedComponents: .hourAndMinute)
+        DatePicker(L("Deadline"), selection: $selection, displayedComponents: .hourAndMinute)
           .datePickerStyle(.field).labelsHidden().fixedSize()
       }.padding(.horizontal, 10).frame(height: 38)
         .background(.primary.opacity(0.045), in: .rect(cornerRadius: 10))
       HStack(spacing: 10) {
         if canClear {
-          Button(L("清除")) { commit(nil) }.buttonStyle(.plain).foregroundStyle(.secondary)
+          Button(L("Clear")) { commit(nil) }.buttonStyle(.plain).foregroundStyle(.secondary)
         }
         Spacer()
-        Button(L("取消")) {
+        Button(L("Cancel")) {
           if let cancel { cancel() } else { dismiss() }
         }.keyboardShortcut(.cancelAction)
-        Button(mode == .quickAdd ? L("确定并添加") : L("确定")) { commit(selection) }
+        Button(mode == .quickAdd ? L("Add Task") : L("Confirm")) { commit(selection) }
           .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
       }.controlSize(.regular)
     }

@@ -8,7 +8,7 @@ plist="$out/Daypick.app/Contents/Info.plist"
 version="$(plutil -extract CFBundleShortVersionString raw "$plist")"
 build="$(plutil -extract CFBundleVersion raw "$plist")"
 if ! [[ "$version" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' && "$build" =~ '^[0-9]+(\.[0-9]+){0,2}$' ]]; then
-  print -u2 "版本号或构建号无效。"
+  print -u2 "Invalid version or build number."
   exit 1
 fi
 name="Daypick-$version-build$build-universal"
@@ -49,11 +49,11 @@ while [[ -e "$dest" || -L "$dest" ]]; do
 done
 mv assets "$dest"
 if [[ "$mode" == release ]]; then
-  print "发布包已验证。请将以下目录中的 5 个文件一起上传到 GitHub Release v$version。"
+  print "Release package verified. Upload all 5 files in the folder below to GitHub Release v$version."
 else
-  print "本地打包完成，共 3 个文件。"
+  print "Local package complete: 3 files."
 fi
 print -r -- "$dest"
 if [[ "${DAYPICK_REVEAL_PACKAGE:-0}" == 1 ]]; then
-  open "$dest" || print -u2 "请在访达中打开上面的目录。"
+  open "$dest" || print -u2 "Open the folder above in Finder."
 fi

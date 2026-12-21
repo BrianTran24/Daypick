@@ -22,10 +22,10 @@ struct GitHubLoginPanel: View {
     return GitHubOAuth.signInAccess
   }
   private var title: String {
-    if renew && repository == nil { return L("重新验证 GitHub 登录") }
-    if access == .repository { return L("授权仓库同步") }
-    if repository != nil || upgradeCollaboration { return L("授权仓库同步与协作") }
-    return L("登录 GitHub")
+    if renew && repository == nil { return L("Verify GitHub Sign-In Again") }
+    if access == .repository { return L("Authorize Repository Sync") }
+    if repository != nil || upgradeCollaboration { return L("Authorize Repository Sync and Collaboration") }
+    return L("Sign In to GitHub")
   }
 
   var body: some View {
@@ -38,10 +38,10 @@ struct GitHubLoginPanel: View {
           request?.cancel()
           cancel()
         } label: { Image(systemName: "xmark.circle.fill") }
-          .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel(L("关闭"))
+          .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel(L("Close"))
       }
       if store.profile.pendingLoginUpgrade == true {
-        Text(L("登录方式已升级，不再支持手动令牌。请重新登录 GitHub，故事和加密口令已保留。"))
+        Text(L("Manual tokens are no longer supported. Sign in to GitHub again. Your stories and encryption passphrases are safe."))
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
       if repository != nil || upgradeCollaboration {
@@ -52,21 +52,21 @@ struct GitHubLoginPanel: View {
           Text(verbatim: store.accountLabel(account, for: repo)).foregroundStyle(.secondary)
         }
       } else if renew {
-        Text(L("请使用 %1$@ 重新验证现有权限。", store.profile.browserAccount.map { store.accountLabel($0, for: store.storyRepository) } ?? ""))
+        Text(L("Verify your existing access again using %1$@.", store.profile.browserAccount.map { store.accountLabel($0, for: store.storyRepository) } ?? ""))
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       } else {
-        Text(L("登录可查看和接受故事邀请，并一次授权仓库同步与协作。Daypick 只会连接你确认的仓库。"))
+        Text(L("Sign in to view and accept story invitations and authorize repository sync and collaboration in one step. Daypick connects only to repositories you confirm."))
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
       if access == .collaboration {
-        Text(L("repo 可读写账号有权访问的公开和私有仓库。read:org 可读取组织及团队成员关系和组织项目，用于验证协作者名单。"))
+        Text(L("The repo scope grants read and write access to public and private repositories your account can access. The read:org scope allows reading organization and team memberships and organization projects to verify collaborators."))
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       } else if access == .repository && code != nil {
-        Text(L("请使用 %1$@ 授权。GitHub 的 repo 权限可读写该账号有权访问的所有公开和私有仓库。Daypick 只用于你单独授权的仓库。", store.profile.browserAccount.map { store.accountLabel($0, for: store.storyRepository) } ?? ""))
+        Text(L("Authorize as %1$@. The GitHub repo scope allows reading and writing all public and private repositories available to this account. Daypick only uses it for repositories you approve.", store.profile.browserAccount.map { store.accountLabel($0, for: store.storyRepository) } ?? ""))
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
       if let code {
-        Text(L("在 GitHub 输入下方验证码并确认授权。请勿分享验证码。"))
+        Text(L("Enter this code on GitHub and confirm. Do not share the code."))
           .fixedSize(horizontal: false, vertical: true)
         Text(verbatim: code).font(.system(size: 24, weight: .semibold, design: .monospaced))
           .textSelection(.enabled).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -74,7 +74,7 @@ struct GitHubLoginPanel: View {
         HStack {
           Link("github.com/login/device", destination: GitHubOAuth.verificationURL)
           Spacer()
-          Button(L("复制验证码并打开 GitHub")) {
+          Button(L("Copy Code and Open GitHub")) {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(code, forType: .string)
             openURL(GitHubOAuth.verificationURL)
@@ -84,21 +84,21 @@ struct GitHubLoginPanel: View {
       if request != nil {
         HStack {
           ProgressView().controlSize(.small)
-          Text(code == nil ? L("正在检查 GitHub 授权…") : L("正在等待浏览器授权…")).foregroundStyle(.secondary)
+          Text(code == nil ? L("Checking GitHub authorization…") : L("Waiting for browser authorization…")).foregroundStyle(.secondary)
         }
       } else {
         if GitHubOAuth.bundledID.isEmpty && (repository == nil || !GitHubOAuth.validID(clientID)) {
-          Text(L("此构建需要 Daypick 的 OAuth Client ID。只填公开的 Client ID，不要输入密钥或令牌。"))
+          Text(L("Enter Daypick’s public OAuth Client ID for this build. Never enter a client secret or token."))
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
           TextField(String("Client ID"), text: $clientID).textFieldStyle(.roundedBorder)
-          Link(L("注册 OAuth App 并启用 Device Flow"),
+          Link(L("Register an OAuth App and enable Device Flow"),
             destination: URL(string: "https://github.com/settings/applications/new")!)
         }
         if let issue { Text(issue).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
         HStack {
-          Button(repository == nil && !renew && !upgradeCollaboration ? L("继续本地使用") : L("返回"), action: cancel)
+          Button(repository == nil && !renew && !upgradeCollaboration ? L("Continue Offline") : L("Back"), action: cancel)
           Spacer()
-          Button(canReuseAuthorization ? L("继续") : L("获取 GitHub 验证码"), action: start)
+          Button(canReuseAuthorization ? L("Continue") : L("Get GitHub Code"), action: start)
             .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             .disabled(!GitHubOAuth.validID(clientID.clean))
         }
@@ -144,10 +144,10 @@ struct GitHubJoinButton: View {
         Text(name).lineLimit(1)
         Button(store.inbox.title) { store.openInvitationInbox() }
       } else {
-        Button(L("登录 GitHub")) { store.panel = .githubLogin }.buttonStyle(.borderedProminent)
+        Button(L("Sign In to GitHub")) { store.panel = .githubLogin }.buttonStyle(.borderedProminent)
       }
       Spacer()
-      Button(L("连接 GitHub 仓库…")) { store.openSync() }
+      Button(L("Connect GitHub Repository…")) { store.openSync() }
     }
   }
 }

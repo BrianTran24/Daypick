@@ -153,10 +153,10 @@ struct DateSwitcher: View {
   private func arrow(_ delta: Int) -> some View {
     let name =
       switch unit {
-      case .year: delta < 0 ? L("上一年") : L("下一年")
-      case .month: delta < 0 ? L("上个月") : L("下个月")
-      case .weekOfYear: delta < 0 ? L("上一周") : L("下一周")
-      default: delta < 0 ? L("上一天") : L("下一天")
+      case .year: delta < 0 ? L("Previous year") : L("Next year")
+      case .month: delta < 0 ? L("Previous month") : L("Next month")
+      case .weekOfYear: delta < 0 ? L("Previous week") : L("Next week")
+      default: delta < 0 ? L("Previous day") : L("Next day")
       }
     return Button {
       focused = true

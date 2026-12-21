@@ -12,7 +12,7 @@ extension StagedUpdate {
     terminate: @MainActor () -> Void = { NSApp.terminate(nil) },
     canQuit: @MainActor () -> Bool
   ) async throws {
-    let refused = UpdateIssue.message(L("Daypick 未能退出，更新已取消。请关闭其他弹窗后重试。"))
+    let refused = UpdateIssue.message(L("Daypick couldn’t quit. The update was cancelled. Close any other dialogs and try again."))
     let deadline = ContinuousClock.now + timeout
     do {
       while isModal() {
@@ -23,7 +23,7 @@ extension StagedUpdate {
       guard canQuit() else { throw refused }
       let installer: Process
       do { installer = try launchHelper() }
-      catch { throw UpdateIssue.message(L("无法启动安装程序，当前应用已保留。")) }
+      catch { throw UpdateIssue.message(L("Couldn’t start the installer. Your current app is unchanged.")) }
 
       terminate()
       // A normal quit exits this process. If it survives, recover the UI.

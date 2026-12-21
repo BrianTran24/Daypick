@@ -37,7 +37,7 @@ private struct LoginKeychain: KeychainItems {
     var previous: DarwinBoolean = false
     guard SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess,
       SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else {
-      throw Issue(L("无法读取加密口令，请检查本机钥匙串。"))
+      throw Issue(L("Can’t read the encryption passphrase. Check Keychain on this Mac."))
     }
     defer { if previous.boolValue { _ = SecKeychainSetUserInteractionAllowed(true) } }
     return try work()
@@ -51,7 +51,7 @@ private struct LoginKeychain: KeychainItems {
       let status = SecItemCopyMatching(request as CFDictionary, &result)
       if status == errSecItemNotFound { return nil }
       guard status == errSecSuccess, let data = result as? Data else {
-        throw Issue(L("无法读取加密口令，请检查本机钥匙串。"))
+        throw Issue(L("Can’t read the encryption passphrase. Check Keychain on this Mac."))
       }
       return data
     }
@@ -68,7 +68,7 @@ private struct LoginKeychain: KeychainItems {
       attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
       status = SecItemAdd(attributes as CFDictionary, nil)
     }
-    guard status == errSecSuccess else { throw Issue(L("无法在本机钥匙串保存加密口令。")) }
+    guard status == errSecSuccess else { throw Issue(L("Can’t save the encryption passphrase in Keychain.")) }
   }
 
   func deleteLegacy(service: String) throws {
@@ -83,7 +83,7 @@ private struct LoginKeychain: KeychainItems {
     var result: CFTypeRef?
     let status = SecItemCopyMatching(request as CFDictionary, &result)
     if status == errSecItemNotFound { return }
-    let failure = Issue(L("无法移除本机钥匙串中的 GitHub 令牌。"))
+    let failure = Issue(L("Can’t remove the GitHub token from Keychain."))
     guard status == errSecSuccess, let entries = result as? [[String: Any]] else { throw failure }
     for entry in entries {
       guard let account = entry[kSecAttrAccount as String] as? String else { throw failure }
@@ -96,7 +96,7 @@ private struct LoginKeychain: KeychainItems {
     try perform(interactive) {
       let status = SecItemDelete(query(item) as CFDictionary)
       guard status == errSecSuccess || status == errSecItemNotFound else {
-        throw Issue(L("无法清除钥匙串中的同步口令。"))
+        throw Issue(L("Can’t remove the sync passphrase from Keychain."))
       }
     }
   }
@@ -117,7 +117,7 @@ final class DaypickKeychain: @unchecked Sendable {
   private var cached: Archive?
 
   struct Unavailable: LocalizedError {
-    var errorDescription: String? { L("无法读取加密口令，请检查本机钥匙串。") }
+    var errorDescription: String? { L("Can’t read the encryption passphrase. Check Keychain on this Mac.") }
   }
 
   init(items: any KeychainItems, identifier: String = Bundle.main.bundleIdentifier ?? "app.daypick.desktop") {
@@ -187,7 +187,7 @@ final class DaypickKeychain: @unchecked Sendable {
       guard key.service == identifier + ".sync" else { return nil }
       guard let data = try items.data(key, interactive: interactive) else { return nil }
       guard let value = String(data: data, encoding: .utf8) else {
-        throw Issue(L("无法读取加密口令，请检查本机钥匙串。"))
+        throw Issue(L("Can’t read the encryption passphrase. Check Keychain on this Mac."))
       }
       if interactive {
         archive.entries[key.service, default: [:]][key.account] = value
@@ -249,7 +249,7 @@ final class SyncKeychain: SyncSecrets, @unchecked Sendable {
     switch scope {
     case .repository: account = try GitHubRepository(address).path.lowercased()
     case .account:
-      guard let id = Int64(address), id > 0 else { throw Issue(L("无法确认 GitHub 用户。")) }
+      guard let id = Int64(address), id > 0 else { throw Issue(L("Couldn’t verify the GitHub user.")) }
       account = String(id)
     }
     return KeychainItem(service: service, account: account)
@@ -275,7 +275,7 @@ struct SyncService: Sendable {
   var open: @Sendable (URL, String) throws -> GitStore = { try GitStore(root: $0, address: $1) }
 
   struct NeedsPassword: LocalizedError {
-    var errorDescription: String? { L("请重新输入工作区加密口令。") }
+    var errorDescription: String? { L("Reenter the workspace passphrase.") }
   }
 
   func password(_ address: String, typed: String = "") throws -> String {
@@ -287,7 +287,7 @@ struct SyncService: Sendable {
 
   func commonBase(root: URL, info: SyncInfo, password typed: String) throws -> String {
     guard let address = info.address, let head = info.head else {
-      throw Issue(L("没有共同的同步版本，请先导出本机备份。两份数据均已保留。"))
+      throw Issue(L("No common sync version was found. Export a local backup first. Both copies have been preserved."))
     }
     let git = try open(root, address)
     let pass = try password(address, typed: typed)
@@ -302,7 +302,7 @@ struct SyncService: Sendable {
     }
     catch is Vault.AuthenticationFailure where typed.isEmpty { throw NeedsPassword() }
     guard Vault.hash(base) == info.hash else {
-      throw Issue(L("无法确认上次同步的内容，已停止合并。"))
+      throw Issue(L("Merge stopped because the last synced content couldn’t be verified."))
     }
     return base
   }
@@ -323,14 +323,14 @@ struct SyncService: Sendable {
     let original = Dictionary(grouping: try lines(parent), by: \.story)
     let updates = try lines(proposed)
     guard Set(original.keys).isSubset(of: Set(updates.map(\.story))) else {
-      throw Issue(L("本机缺少仓库中的共享故事。只有仓库所有者能删除共享故事，已停止同步。"))
+      throw Issue(L("Sync stopped because a shared story is missing on this Mac. Only the repository owner can delete shared stories."))
     }
     for line in updates {
       // Only an explicitly confirmed new story may extend a collaborator's scope.
       if line.story == story && original[line.story] == nil { continue }
       guard let previous = original[line.story]?.first, line.name == previous.name,
         line.nameChangedAt == previous.nameChangedAt else {
-        throw Issue(L("只有仓库所有者能修改共享故事的名称。"))
+        throw Issue(L("Only the repository owner can rename a shared story."))
       }
     }
   }

@@ -39,7 +39,7 @@ struct LocalCommands {
 
   func line(_ id: String) throws -> Int {
     guard let i = state.repos.firstIndex(where: { $0.id == id }), state.repos[i].storyID == state.space.storyID
-    else { throw Issue(L("请选择当前故事的主线")) }
+    else { throw Issue(L("Choose a main line from this story.")) }
     return i
   }
 
@@ -59,7 +59,7 @@ struct LocalCommands {
       let repo: String = try fields.required("repo")
       let branch = fields["branch"] as? String ?? "main"
       guard state.repos.contains(where: { $0.id == repo && $0.branches.contains { $0.id == branch } })
-      else { throw Issue(L("所选主线或支线已不存在")) }
+      else { throw Issue(L("The selected main line or branch no longer exists.")) }
       select(repo, branch)
     case .theme: state.theme = try fields.required("name", as: String.self)
     case .project, .renameSpace, .deleteSpace, .newLine, .renameLine: try story(action, fields)
@@ -72,7 +72,9 @@ struct LocalCommands {
   }
 
   private func project(_ name: String, story: Space? = nil) -> Space {
+    // "任务" is the stored name of a new main branch (Tasks).
     let main = Branch(id: "main", name: "任务", tasks: [])
+    // Stored activity title: 创建空间「name」 "Created workspace", 创建主线「name」 "Created main line".
     let title = (story == nil ? "创建空间" : "创建主线") + "「" + name + "」"
     let id = makeID()
     let root = LogEntry(id: makeID(), title: title, branch: "main", kind: "root")
@@ -84,7 +86,7 @@ struct LocalCommands {
   mutating func leaveStory(_ id: String) throws {
     guard state.connection(for: id)?.otherOwner(of: id, viewer: verifiedViewer) != nil,
       state.repos.contains(where: { $0.storyID == id }) else {
-      throw Issue(L("只能退出他人共享的故事。"))
+      throw Issue(L("You can only leave a story shared by someone else."))
     }
     removeFromList(id)
   }
@@ -93,7 +95,7 @@ struct LocalCommands {
     let selected = state.space.storyID == id
     state.repos.removeAll { $0.storyID == id }
     if state.repos.isEmpty {
-      let next = project(L("我的故事"))
+      let next = project(L("My Story"))
       state.repos.append(next)
       touched.insert(next.id)
     }
@@ -102,9 +104,9 @@ struct LocalCommands {
 
   private mutating func story(_ action: LocalAction, _ fields: [String: Any]) throws {
     let name = (fields["name"] as? String ?? "").clean
-    if action != .deleteSpace && name.isEmpty { throw Issue(L("名称不能为空")) }
+    if action != .deleteSpace && name.isEmpty { throw Issue(L("Enter a name.")) }
     if action == .project {
-      guard !state.repos.contains(where: { $0.name == name }) else { throw Issue(L("故事名称已存在")) }
+      guard !state.repos.contains(where: { $0.name == name }) else { throw Issue(L("A story with this name already exists.")) }
       let next = project(name)
       state.repos.append(next)
       touched.insert(next.id)
@@ -113,21 +115,21 @@ struct LocalCommands {
     }
     let key: String = try fields.required("space")
     let lines = state.repos.filter { $0.storyID == key }
-    guard let first = lines.first else { throw Issue(L("故事已变更，请重新选择")) }
+    guard let first = lines.first else { throw Issue(L("The story has changed. Select it again.")) }
     if action == .deleteSpace {
       if let reason = state.connection(for: key)?.deletionBlock(for: key, viewer: verifiedViewer) {
         throw Issue(reason)
       }
       if let info = state.connection(for: key), info.shares(key), state.stories(in: info).count == 1 {
-        throw Issue(L("这是仓库中最后一个共享故事。如只想从本机移除，请先断开仓库连接。"))
+        throw Issue(L("This is the last shared story in the repository. Disconnect first to remove it only from this Mac."))
       }
       removeFromList(key)
     } else if action == .renameSpace {
       if state.connection(for: key)?.canRename(key, viewer: verifiedViewer) == false {
-        throw Issue(L("只有仓库所有者能修改共享故事的名称。"))
+        throw Issue(L("Only the repository owner can rename a shared story."))
       }
       guard !state.repos.contains(where: { $0.storyID != key && $0.name == name }) else {
-        throw Issue(L("故事名称已存在"))
+        throw Issue(L("A story with this name already exists."))
       }
       for var line in lines where line.name != name {
         line.name = name
@@ -136,9 +138,9 @@ struct LocalCommands {
       }
     } else {
       let id = fields["repo"] as? String
-      guard !lines.contains(where: { $0.lineTitle == name && $0.id != id }) else { throw Issue(L("主线名称已存在")) }
+      guard !lines.contains(where: { $0.lineTitle == name && $0.id != id }) else { throw Issue(L("A main line with this name already exists.")) }
       if action == .renameLine {
-        guard var line = lines.first(where: { $0.id == id }) else { throw Issue(L("请选择当前故事的主线")) }
+        guard var line = lines.first(where: { $0.id == id }) else { throw Issue(L("Choose a main line from this story.")) }
         if line.lineTitle != name { line.lineNameChangedAt = now }
         line.lineName = name
         replace(line)
@@ -154,7 +156,7 @@ struct LocalCommands {
 
 extension Dictionary where Key == String, Value == Any {
   func required<T>(_ key: String, as: T.Type = T.self) throws -> T {
-    guard let value = self[key] as? T else { throw Issue(L("工作区操作缺少有效参数（%1$@）", key)) }
+    guard let value = self[key] as? T else { throw Issue(L("Missing or invalid workspace parameter (%1$@).", key)) }
     return value
   }
 }

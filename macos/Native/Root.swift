@@ -65,8 +65,8 @@ struct Root: View {
             .padding(compact ? 18 : 24).frame(width: compact ? 424 : 480)
             .interactiveDismissDisabled()
             .overlay(alignment: .topTrailing) { ToastOverlay(message: store.toast) }
-            .alert(L("未能完成"), isPresented: problem) {
-              Button(L("好")) { store.error = nil }
+            .alert(L("Action Failed"), isPresented: problem) {
+              Button(L("OK")) { store.error = nil }
             } message: {
               Text(store.error ?? "")
             }
@@ -74,29 +74,29 @@ struct Root: View {
         .environment(\.boardColumns, w.space.boardColumns)
       } else {
         ContentUnavailableView(
-          L("无法打开工作区"), systemImage: "exclamationmark.triangle",
-          description: Text(store.error ?? L("原数据已保留")))
+          L("Can’t Open Workspace"), systemImage: "exclamationmark.triangle",
+          description: Text(store.error ?? L("Your original data is safe.")))
       }
     }
     .confirmationDialog(
-      L("断开与 %1$@ 的连接？", disconnectTarget?.repository?.path ?? "GitHub"),
+      L("Disconnect from %1$@?", disconnectTarget?.repository?.path ?? "GitHub"),
       isPresented: $disconnecting, titleVisibility: .visible
     ) {
-      Button(L("断开连接"), role: .destructive) {
+      Button(L("Disconnect"), role: .destructive) {
         if let address = disconnectTarget?.address { Task { await store.disconnectRepository(address) } }
       }
-      Button(L("取消"), role: .cancel) {}
+      Button(L("Cancel"), role: .cancel) {}
     } message: {
-      Text(L("断开后会移除本机的同步口令和参与者列表。任务、变更记录和仓库里的加密快照都会保留。"))
+      Text(L("Disconnecting removes the sync passphrase and collaborator list from this Mac. Tasks, history and encrypted snapshots in the repository are preserved."))
     }
-    .confirmationDialog(L("退出账号 %1$@？", store.pendingSignOut.map { store.accountLabel($0.account, for: store.storyRepository) } ?? ""),
+    .confirmationDialog(L("Sign out of %1$@?", store.pendingSignOut.map { store.accountLabel($0.account, for: store.storyRepository) } ?? ""),
       isPresented: Binding(get: { store.pendingSignOut != nil }, set: { if !$0 { store.pendingSignOut = nil } }),
       titleVisibility: .visible, presenting: store.pendingSignOut
     ) { target in
-      Button(L("退出账号"), role: .destructive) {
+      Button(L("Sign Out"), role: .destructive) {
         do { try store.signOutAccount(target) } catch { store.error = error.localizedDescription }
       }
-      Button(L("取消"), role: .cancel) {}
+      Button(L("Cancel"), role: .cancel) {}
     } message: { target in
       Text(verbatim: signOutMessage(target))
     }
@@ -110,29 +110,29 @@ struct Root: View {
     .fontDesign(.rounded)
     .tint(scheme == .dark ? Color(red: 0.93, green: 0.75, blue: 0.39) : Color.orange)
     .alert(
-      L("未能完成"),
+      L("Action Failed"),
       isPresented: Binding(
         get: { store.panel == nil && store.workspace != nil && store.error != nil },
         set: { if !$0 { store.error = nil } })
     ) {
-      Button(L("好")) { store.error = nil }
+      Button(L("OK")) { store.error = nil }
     } message: {
       Text(store.error ?? "")
     }
   }
 
   private func signOutMessage(_ target: AccountSignOut) -> String {
-    var message = L("将清除这个账号在本机的登录凭据。")
+    var message = L("This account’s sign-in credentials will be removed from this Mac.")
     if !target.addresses.isEmpty {
-      message += "\n" + L("将从本机移除 %1$@ 个共享故事和 %2$@ 个仓库连接。",
+      message += "\n" + L("This will remove shared stories (%1$@) and repository connections (%2$@) from this Mac.",
         target.storyNames.count, target.addresses.count)
       if !target.storyNames.isEmpty {
         message += "\n" + target.storyNames.prefix(3).joined(separator: " · ")
         if target.storyNames.count > 3 { message += "…" }
-        message += "\n" + L("这些故事的草稿和未同步修改将丢失，无法撤销。")
+        message += "\n" + L("Drafts and unsynced changes in these stories will be lost. This cannot be undone.")
       }
     }
-    return message + "\n\n" + L("私人故事、其他账号及其草稿都会保留。GitHub 远端内容不变。是否继续？")
+    return message + "\n\n" + L("Private stories, other accounts and their drafts will be kept. Nothing on GitHub will change. Continue?")
   }
 
   // Terminating from the install button while its sheet is attached is vetoed by AppKit.
@@ -152,12 +152,12 @@ struct Root: View {
 
   private var repositoryLabel: String {
     let viewer = store.inbox.viewer.map { store.displayName($0) + " · " } ?? ""
-    let repository = store.sync.repository.map { L("GitHub 仓库 %1$@", $0.path) }
-      ?? (store.inbox.viewer == nil ? L("登录 GitHub") : L("收到的邀请"))
+    let repository = store.sync.repository.map { L("GitHub repository %1$@", $0.path) }
+      ?? (store.inbox.viewer == nil ? L("Sign In to GitHub") : L("Received Invitations"))
     let filtered = store.filter >= 0 && (store.page == .board || store.page == .heat)
-    return viewer + repository + L("与更多操作") + (store.sync.repository == nil ? "" : L("，") + store.syncTitle)
-      + (store.inbox.items.isEmpty ? "" : L("，") + store.inbox.title)
-      + (filtered ? L("，已筛选优先级") : "")
+    return viewer + repository + L(" and more actions") + (store.sync.repository == nil ? "" : L(", ") + store.syncTitle)
+      + (store.inbox.items.isEmpty ? "" : L(", ") + store.inbox.title)
+      + (filtered ? L(", priority filter active") : "")
   }
   private func workspace(_ w: Workspace, width: CGFloat) -> some View {
     let scope = w.taskScope
@@ -246,21 +246,21 @@ struct Root: View {
               .modifier(ToolbarTarget())
           }
           .buttonStyle(.plain)
-          .accessibilityLabel(left ? L("隐藏边栏") : L("显示边栏"))
-          .help(left ? L("隐藏边栏") : L("显示边栏"))
+          .accessibilityLabel(left ? L("Hide sidebar") : L("Show sidebar"))
+          .help(left ? L("Hide sidebar") : L("Show sidebar"))
           .id(left)
           StoryMenu(workspace: w)
         }
       }
       FlatToolbarItem(placement: .principal) {
-        Switcher(title: L("视图"), options: Page.allCases, selection: $store.page, symbol: \.symbol) {
+        Switcher(title: L("Views"), options: Page.allCases, selection: $store.page, symbol: \.symbol) {
           L($0.rawValue)
         }
       }
       if store.currentStoryTarget != nil || store.updatingStory != nil {
         let updating = store.updatingStory != nil
         let hasUpdate = store.currentStoryHasUpdate
-        let label = updating ? L("更新中") : (hasUpdate ? L("当前故事有更新") : L("更新当前故事"))
+        let label = updating ? L("Updating") : (hasUpdate ? L("Update available for this story") : L("Update current story"))
         FlatToolbarItem(placement: .primaryAction) {
           Button {
             guard let target = store.currentStoryTarget else { return }
@@ -289,8 +289,8 @@ struct Root: View {
               .modifier(ToolbarTarget())
           }
           .buttonStyle(.plain)
-          .accessibilityLabel(showDetails ? L("隐藏卡片详情") : L("显示卡片详情"))
-          .help(showDetails ? L("隐藏卡片详情") : L("显示卡片详情"))
+          .accessibilityLabel(showDetails ? L("Hide card details") : L("Show card details"))
+          .help(showDetails ? L("Hide card details") : L("Show card details"))
           .id(showDetails)
         }
       }
@@ -300,24 +300,24 @@ struct Root: View {
             Text(verbatim: store.displayName(account))
           }
           if store.profile.browserAccount == nil {
-            Button(L("登录 GitHub"), systemImage: "person.crop.circle") { store.panel = .githubLogin }
+            Button(L("Sign In to GitHub"), systemImage: "person.crop.circle") { store.panel = .githubLogin }
           }
           InvitationMenu()
-          Button(L("关联仓库…"), systemImage: "link") {
+          Button(L("Link Repository…"), systemImage: "link") {
             store.openRepositoryAssociation()
           }.disabled(store.busy)
           if !store.connections.isEmpty {
-            Section(L("全部仓库 · %1$@", store.connections.count)) {
+            Section(L("All Repositories · %1$@", store.connections.count)) {
               ForEach(store.connections, id: \.address) { info in
                 if let address = info.address, let repo = info.repository {
                   Menu(repo.path, systemImage: "book.closed") {
-                    Button(L("选择故事"), systemImage: "checklist") {
+                    Button(L("Choose Stories"), systemImage: "checklist") {
                       store.openRepositoryStoryPicker(for: address)
                     }
-                    Button(L("仓库权限与协作者"), systemImage: "person.2") {
+                    Button(L("Repository Access & Collaborators"), systemImage: "person.2") {
                       store.openRepositoryAccess(address)
                     }
-                    Button(L("断开仓库连接…"), systemImage: "minus.circle") {
+                    Button(L("Disconnect Repository…"), systemImage: "minus.circle") {
                       disconnectTarget = info
                       disconnecting = true
                     }
@@ -328,11 +328,11 @@ struct Root: View {
             }
           }
           if store.inbox.viewer != nil {
-            Button(L("退出账号"), systemImage: "rectangle.portrait.and.arrow.right") {
+            Button(L("Sign Out"), systemImage: "rectangle.portrait.and.arrow.right") {
               store.requestSignOut()
             }.disabled(!store.canSignOut)
           }
-          Button(L("本地备份…"), systemImage: "externaldrive") { store.panel = .backup }
+          Button(L("Local Backup…"), systemImage: "externaldrive") { store.panel = .backup }
           if Bundle.main.bundleIdentifier == "app.daypick.desktop" {
             Button(store.appUpdateTitle, systemImage: "arrow.down.app") { store.openAppUpdate() }
               .disabled(store.busy)
@@ -342,20 +342,20 @@ struct Root: View {
             Section(w.branch.name) {
               BranchActions(repo: w.space.id, branch: w.branch)
               if w.branch.parallel != true {
-                Button(L("合并变更…"), systemImage: "arrow.triangle.merge") { store.panel = .merge }
+                Button(L("Merge Changes…"), systemImage: "arrow.triangle.merge") { store.panel = .merge }
               }
             }
           }
           LanguageMenu()
-          Menu(L("外观"), systemImage: "circle.lefthalf.filled") {
+          Menu(L("Appearance"), systemImage: "circle.lefthalf.filled") {
             Picker(
-              L("外观"),
+              L("Appearance"),
               selection: Binding(
                 get: { store.theme }, set: { store.change("theme", ["name": $0]) })
             ) {
-              Text(L("跟随系统")).tag("system")
-              Text(L("浅色")).tag("light")
-              Text(L("深色")).tag("dark")
+              Text(L("System Default")).tag("system")
+              Text(L("Light")).tag("light")
+              Text(L("Dark")).tag("dark")
             }.pickerStyle(.inline)
           }
         } label: {
@@ -376,7 +376,7 @@ struct Root: View {
       if let message = store.notice {
         HStack(spacing: 15) {
           Text(message)
-          Button(L("撤销")) { store.undo() }.buttonStyle(.link)
+          Button(L("Undo")) { store.undo() }.buttonStyle(.link)
         }
         .padding(.horizontal, 18).padding(.vertical, 10).nativeGlass().padding(.bottom, 20)
       }
@@ -403,7 +403,7 @@ struct BranchActions: View {
   let branch: Branch
   var dismissMenu: () -> Void = {}
   var body: some View {
-    Button(L("完成支线"), systemImage: "checkmark.circle") {
+    Button(L("Complete Branch"), systemImage: "checkmark.circle") {
       dismissMenu()
       if branch.tasks.allSatisfy({ $0.status == 2 }) {
         store.closeBranch(false, false, target: Selection(repoId: repo, branchId: branch.id))
@@ -411,7 +411,7 @@ struct BranchActions: View {
         store.panel = .close(repo: repo, branch: branch, deleting: false)
       }
     }
-    Button(L("删除支线…"), systemImage: "trash", role: .destructive) {
+    Button(L("Delete Branch…"), systemImage: "trash", role: .destructive) {
       dismissMenu()
       store.panel = .close(repo: repo, branch: branch, deleting: true)
     }.foregroundStyle(.red)

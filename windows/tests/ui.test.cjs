@@ -44,16 +44,16 @@ test('create, tag, complete, filter and browse four views with untrusted titles'
   assert.ok($('.avatar svg'))
   assert.equal(w.document.querySelectorAll('.card').length, 5)
   await click('.title [data-a=add]')
-  $('input[name=title]').value = '验收 <img src=x> & 记录'
-  $('#tag').value = '联调'
+  $('input[name=title]').value = 'Review <img src=x> & notes'
+  $('#tag').value = 'Integration'
   await submit()
   assert.equal($('dialog').open, false)
-  assert.equal($('.card b').textContent, '验收 <img src=x> & 记录')
-  assert.equal($('.card .tag').textContent, '联调')
+  assert.equal($('.card b').textContent, 'Review <img src=x> & notes')
+  assert.equal($('.card .tag').textContent, 'Integration')
   assert.equal($('.card img'), null)
   await click('.card .checkbox')
   assert.equal(svc.state.lines[0].branches[0].tasks[0].status, 2)
-  $('#search').value = '验收'
+  $('#search').value = 'Review'
   $('#search').dispatchEvent(new w.Event('input', { bubbles: true }))
   assert.equal(w.document.querySelectorAll('.card').length, 1)
   assert.ok($('.card.done'))
@@ -68,7 +68,7 @@ test('create, tag, complete, filter and browse four views with untrusted titles'
   }
   await click('[data-a=stories]')
   await click('[data-a=createStory]')
-  $('[name=name]').value = '本机'
+  $('[name=name]').value = 'Local'
   await submit()
   assert.equal($('.card'), null)
   assert.equal(svc.state.lines.length, 2)
@@ -137,7 +137,7 @@ test('device sign-in returns no secrets to the page and repository selection req
 })
 test('idle sync follows edited story across switches and ignores private edits', async (t) => {
   const state = m.seed(),
-    other = m.line('私人故事'),
+    other = m.line('Private Story'),
     ops = []
   const id = state.selected
   state.lines.push(other)
@@ -155,9 +155,9 @@ test('idle sync follows edited story across switches and ignores private edits',
   await click('[data-a=selectStory][data-v="' + other.id + '"]')
   assert.equal(svc.state.selected, other.id)
   await click('.title [data-a=add]')
-  $('[name=title]').value = '只保留在本机'
+  $('[name=title]').value = 'Local only'
   await submit()
-  assert.equal(svc.state.lines[1].branches[0].tasks[0].title, '只保留在本机')
+  assert.equal(svc.state.lines[1].branches[0].tasks[0].title, 'Local only')
   assert.equal(timers.length, 1)
   await timers[0]()
   assert.deepEqual(ops, [{ story: id, line: id, repo: 'demo/one' }])

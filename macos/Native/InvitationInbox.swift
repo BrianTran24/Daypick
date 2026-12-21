@@ -27,7 +27,7 @@ extension MemberService {
   }
 
   func respond(to invitation: ReceivedInvitation, decision: InvitationDecision, token: String) async throws {
-    guard invitation.id > 0 else { throw Issue(L("邀请编号无效。")) }
+    guard invitation.id > 0 else { throw Issue(L("Invalid invitation ID.")) }
     _ = try await request("user/repository_invitations/\(invitation.id)", token: token,
       method: decision.rawValue, accepting: [204])
   }
@@ -87,9 +87,9 @@ extension MemberService {
         try secrets.read(key, allowingInteraction: allowingKeychainInteraction)
       }.value
     }
-    catch { throw Issue(L("无法从本机钥匙串读取 GitHub 令牌。")) }
+    catch { throw Issue(L("Can’t read the GitHub token from Keychain.")) }
     if saved?.hasPrefix("gho_") != true { throw MemberService.InvalidCredential() }
-    guard let saved else { throw Issue(L("请先验证 GitHub 身份。")) }
+    guard let saved else { throw Issue(L("Verify your GitHub account first.")) }
     return saved
   }
 
@@ -120,7 +120,7 @@ extension MemberService {
   func respond(_ decision: InvitationDecision, to invite: ReceivedInvitation) async {
     guard let source, responding == nil else { return }
     guard items.contains(invite) else {
-      error = L("邀请已变更或失效，请检查最新列表。")
+      error = L("The invitation changed or expired. Review the updated list.")
       return
     }
     // Invalidate an older in-flight poll so it cannot put a handled invitation back.
@@ -134,12 +134,12 @@ extension MemberService {
     do {
       let token = try await credential(source, allowingKeychainInteraction: true)
       guard try await service.viewer(token: token).id == source.viewer.id else {
-        throw Issue(L("GitHub 账号已变更，请重新验证。"))
+        throw Issue(L("Your GitHub account has changed. Verify it again."))
       }
       let list = try await service.received(by: source.viewer, token: token)
       guard generation == current, !Task.isCancelled else { return }
       items = list
-      guard list.contains(invite) else { throw Issue(L("邀请已变更或失效，请检查最新列表。")) }
+      guard list.contains(invite) else { throw Issue(L("The invitation changed or expired. Review the updated list.")) }
       try await service.respond(to: invite, decision: decision, token: token)
       guard generation == current else { return }
       items.removeAll { $0.id == invite.id }
@@ -156,7 +156,7 @@ extension MemberService {
 extension Store {
   func authorizeGitHub(_ oauth: GitHubOAuth, repository path: String? = nil, renew: Bool = false,
     showCode: @MainActor (String) -> Void) async throws {
-    guard !requiresCredentialCleanup else { throw Issue(L("无法移除本机钥匙串中的 GitHub 令牌。")) }
+    guard !requiresCredentialCleanup else { throw Issue(L("Can’t remove the GitHub token from Keychain.")) }
     let current = profile.browserAccount
     let generation = inbox.generation
     let repository = try path.map(GitHubRepository.init)
@@ -167,13 +167,13 @@ extension Store {
     func checkCurrentAccount() throws {
       try Task.checkCancellation()
       guard generation == inbox.generation, profile.browserAccount == current else {
-        throw Issue(L("GitHub 账号已变更，请重新验证。"))
+        throw Issue(L("Your GitHub account has changed. Verify it again."))
       }
     }
     let secrets = memberService.browserSecrets
     if let repo = repository {
       guard oauth.access != .invitations, let current, oauth.clientID == profile.loginClientID,
-        canAuthorize(repo) else { throw Issue(L("邀请已变更或失效，请检查最新列表。")) }
+        canAuthorize(repo) else { throw Issue(L("The invitation changed or expired. Review the updated list.")) }
       if !renew && oauth.access == profile.browserAccess {
         let key = String(current.id)
         let saved = try await Task.detached { try secrets.read(key) }.value
@@ -181,11 +181,11 @@ extension Store {
           do {
             let verified = try await memberService.viewer(token: saved)
             guard verified.id == current.id else {
-              throw Issue(L("请使用 %1$@ 的 GitHub 账号授权。", current.label))
+              throw Issue(L("Please authorize with the GitHub account %1$@.", current.label))
             }
             try await memberService.verifyAccess(to: repo, token: saved)
             try checkCurrentAccount()
-            guard canAuthorize(repo) else { throw Issue(L("邀请已变更或失效，请检查最新列表。")) }
+            guard canAuthorize(repo) else { throw Issue(L("The invitation changed or expired. Review the updated list.")) }
             var next = profile
             next.allowBrowser(for: repo)
             try next.save(to: root)
@@ -198,21 +198,21 @@ extension Store {
       }
     } else if renew {
       guard current != nil, oauth.access == profile.browserAccess, oauth.clientID == profile.loginClientID else {
-        throw Issue(L("GitHub 账号已变更，请重新验证。"))
+        throw Issue(L("Your GitHub account has changed. Verify it again."))
       }
     } else if current != nil {
       guard oauth.access == .collaboration, profile.browserAccess != .collaboration,
         oauth.clientID == profile.loginClientID, sync.repository != nil else {
-        throw Issue(L("GitHub 账号已变更，请重新验证。"))
+        throw Issue(L("Your GitHub account has changed. Verify it again."))
       }
     }
     try checkCurrentAccount()
     if let repository, !canAuthorize(repository) {
-      throw Issue(L("邀请已变更或失效，请检查最新列表。"))
+      throw Issue(L("The invitation changed or expired. Review the updated list."))
     }
     let token = try await oauth.authorize(showCode: showCode)
     let account = try await memberService.viewer(token: token)
-    if let current, current.id != account.id { throw Issue(L("请使用 %1$@ 的 GitHub 账号授权。", current.label)) }
+    if let current, current.id != account.id { throw Issue(L("Please authorize with the GitHub account %1$@.", current.label)) }
     _ = try await memberService.received(by: account, token: token)
     if let repository { try await memberService.verifyAccess(to: repository, token: token) }
     try checkCurrentAccount()
@@ -234,7 +234,7 @@ extension Store {
     next.browserCollaborationAccess = oauth.access == .collaboration
     if let repository {
       guard canAuthorize(repository) else {
-        throw Issue(L("邀请已变更或失效，请检查最新列表。"))
+        throw Issue(L("The invitation changed or expired. Review the updated list."))
       }
       next.allowBrowser(for: repository)
     }
@@ -260,7 +260,7 @@ extension Store {
     do { try memberService.browserSecrets.remove(String(account.id)) }
     catch {
       try profile.save(to: root)
-      throw Issue(L("无法移除本机钥匙串中的 GitHub 令牌。"))
+      throw Issue(L("Can’t remove the GitHub token from Keychain."))
     }
     profile = next
   }
@@ -281,7 +281,7 @@ extension Store {
       return nil
     }
     let generation = inbox.generation
-    return loadBeforeOpening(L("正在检查邀请…")) { [self] in
+    return loadBeforeOpening(L("Checking for invitations…")) { [self] in
       if inbox.refreshing {
         // Join a foreground or background refresh rather than opening on its old list.
         while inbox.refreshing && inbox.generation == generation {
@@ -338,7 +338,7 @@ extension Store {
     try Task.checkCancellation()
     guard generation == inbox.generation, browserAccountForCollaboration == account,
       !connections.contains(where: { $0.repository?.path.lowercased() == repo.path.lowercased() })
-    else { throw Issue(L("仓库或账号已切换，请重新打开仓库权限面板。")) }
+    else { throw Issue(L("The repository or account changed. Reopen Manage Collaborators.")) }
     let root = root, service = syncService
     let exists = try await Task.detached {
       var git = try service.open(root, repo.https)
@@ -348,7 +348,7 @@ extension Store {
     try Task.checkCancellation()
     guard generation == inbox.generation, browserAccountForCollaboration == account,
       !connections.contains(where: { $0.repository?.path.lowercased() == repo.path.lowercased() })
-    else { throw Issue(L("仓库或账号已切换，请重新打开仓库权限面板。")) }
+    else { throw Issue(L("The repository or account changed. Reopen Manage Collaborators.")) }
     var next = profile
     next.allowBrowser(for: repo)
     try next.save(to: root)
@@ -358,7 +358,7 @@ extension Store {
 
   func probeInvitation(_ path: String) async throws -> (address: String, exists: Bool) {
     guard let account = inbox.viewer, awaitingConnection.contains(path) else {
-      throw Issue(L("邀请已变更或失效，请检查最新列表。"))
+      throw Issue(L("The invitation changed or expired. Review the updated list."))
     }
     let https = try GitHubRepository(path).https
     guard profile.usesBrowser(for: https) else { throw MemberService.InvalidCredential() }
@@ -367,7 +367,7 @@ extension Store {
       (https, try service.open(root, https).hasSnapshot())
     }.value
     guard inbox.viewer == account, awaitingConnection.contains(path) else {
-      throw Issue(L("邀请已变更或失效，请检查最新列表。"))
+      throw Issue(L("The invitation changed or expired. Review the updated list."))
     }
     return result
   }

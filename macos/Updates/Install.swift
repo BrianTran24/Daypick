@@ -31,13 +31,13 @@ struct StagedUpdate {
       info["CFBundlePackageType"] as? String == "APPL",
       info["CFBundleExecutable"] as? String == "Daypick",
       info["CFBundleShortVersionString"] as? String == version.description else {
-      throw UpdateIssue.message(L("应用标识或版本与 Tag 不符，已停止安装。"))
+      throw UpdateIssue.message(L("Installation stopped. The app identifier or version doesn’t match the tag."))
     }
     if let minimum = info["LSMinimumSystemVersion"] as? String {
       let os = ProcessInfo.processInfo.operatingSystemVersion
       let current = "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
       guard current.compare(minimum, options: .numeric) != .orderedAscending else {
-        throw UpdateIssue.message(L("该版本需要 macOS %1$@ 或更高版本。", minimum))
+        throw UpdateIssue.message(L("This release requires macOS %1$@ or later.", minimum))
       }
     }
     #if arch(arm64)
@@ -46,31 +46,31 @@ struct StagedUpdate {
       let architecture = CPU_TYPE_X86_64
     #endif
     guard Bundle(url: app)?.executableArchitectures?.contains(NSNumber(value: architecture)) == true else {
-      throw UpdateIssue.message(L("安装包不支持这台 Mac 的芯片架构。"))
+      throw UpdateIssue.message(L("This package doesn’t support the processor in this Mac."))
     }
-    try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path], failure: L("应用签名校验失败。"))
+    try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path], failure: L("App signature verification failed."))
   }
 
   static func prepare(zip: Data, signature: Data, publicKey: Data, target: URL,
     from: AppVersion, to: AppVersion) throws -> Self {
-    guard to > from else { throw UpdateIssue.message(L("只能安装比当前更新的版本。")) }
+    guard to > from else { throw UpdateIssue.message(L("Only newer versions can be installed.")) }
     let key = try Curve25519.Signing.PublicKey(rawRepresentation: publicKey)
     guard key.isValidSignature(signature, for: zip) else {
-      throw UpdateIssue.message(L("安装包的发布签名无效，已停止安装。"))
+      throw UpdateIssue.message(L("Installation stopped because the release signature is invalid."))
     }
     let update = Self(id: UUID(), target: target, from: from, to: to)
     let fm = FileManager.default
     try check(target, version: from)
     guard !target.path.contains("/AppTranslocation/"), target.pathExtension == "app",
       fm.isWritableFile(atPath: target.deletingLastPathComponent().path) else {
-      throw UpdateIssue.message(L("无法覆盖当前位置，请将 Daypick 移到个人「应用程序」文件夹后重新打开。"))
+      throw UpdateIssue.message(L("Daypick can’t be replaced here. Move it to Applications in your home folder and reopen it."))
     }
     // Keep both apps on the same volume. A swap never leaves the install location empty.
     try fm.createDirectory(at: update.folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     do {
       let archive = update.folder.appendingPathComponent("download.zip")
       try zip.write(to: archive, options: .withoutOverwriting)
-      try run("/usr/bin/ditto", ["-x", "-k", archive.path, update.folder.path], failure: L("无法展开更新包。"))
+      try run("/usr/bin/ditto", ["-x", "-k", archive.path, update.folder.path], failure: L("Couldn’t extract the update."))
       try fm.removeItem(at: archive)
       try check(update.candidate, version: to)
       return update
@@ -96,12 +96,12 @@ struct StagedUpdate {
 
   private func swap() throws {
     guard renamex_np(target.path, candidate.path, UInt32(RENAME_SWAP)) == 0 else {
-      throw UpdateIssue.message(L("无法交换应用包，请检查安装位置的写入权限。"))
+      throw UpdateIssue.message(L("Couldn’t replace the app. Check write access to the installation folder."))
     }
   }
 
   func install(launch: (URL) throws -> Void) throws {
-    guard to > from else { throw UpdateIssue.message(L("版本已变化，请重新检查更新。")) }
+    guard to > from else { throw UpdateIssue.message(L("The version changed. Check for updates again.")) }
     try Self.check(target, version: from)
     try Self.check(candidate, version: to)
     try swap()
@@ -110,8 +110,8 @@ struct StagedUpdate {
       try launch(target)
     } catch {
       do { try swap() }
-      catch { throw UpdateIssue.message(L("无法恢复原版本，旧版仍保存在 %1$@。", candidate.path)) }
-      throw UpdateIssue.message(L("无法启动更新，已恢复原版本。"))
+      catch { throw UpdateIssue.message(L("Couldn’t restore the previous version. It’s still available at %1$@.", candidate.path)) }
+      throw UpdateIssue.message(L("The update couldn’t start. The previous version has been restored."))
     }
     // Only remove the previous bundle after macOS accepts the new launch.
     discard()

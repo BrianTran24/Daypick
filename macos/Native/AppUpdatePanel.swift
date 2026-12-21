@@ -3,7 +3,7 @@ import SwiftUI
 extension Store {
   func openAppUpdate() {
     guard panel == nil else { return }
-    loadBeforeOpening(L("正在检查 GitHub 版本标签…")) {
+    loadBeforeOpening(L("Checking GitHub tags…")) {
       try await GitHubUpdate().checkVersion()
     } present: { [self] result in
       availableAppTag = result.availableTag
@@ -46,36 +46,36 @@ struct AppUpdatePanel: View {
       HStack(spacing: 12) {
         Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 48, height: 48)
         VStack(alignment: .leading, spacing: 4) {
-          Text(L("Daypick 更新")).font(DaypickStyle.panelTitle)
-          Text(L("当前版本 %1$@", AppVersion.installed?.description ?? L("未知"))).foregroundStyle(.secondary)
+          Text(L("Daypick Update")).font(DaypickStyle.panelTitle)
+          Text(L("Current version %1$@", AppVersion.installed?.description ?? L("Unknown"))).foregroundStyle(.secondary)
         }
         Spacer()
-        Link(L("发布记录 ↗"), destination: GitHubUpdate.website)
+        Link(L("Release notes ↗"), destination: GitHubUpdate.website)
       }
       Divider()
       Group {
         switch phase {
-        case .checking: ProgressView(L("正在检查 GitHub 版本标签…"))
+        case .checking: ProgressView(L("Checking GitHub tags…"))
         case .current(let text): Text(text)
         case .failed(let text): Text(text)
         case .available(let release):
-          Text(L("发现新版本 %1$@", release.tag)).font(DaypickStyle.title)
-          Text(L("下载 %1$@ 后会先验证签名，再由你确认安装。", ByteCountFormatter.string(fromByteCount: Int64(release.zip.size), countStyle: .file)))
+          Text(L("Version %1$@ is available", release.tag)).font(DaypickStyle.title)
+          Text(L("Daypick will verify the signature after downloading %1$@ and ask before installing.", ByteCountFormatter.string(fromByteCount: Int64(release.zip.size), countStyle: .file)))
             .foregroundStyle(.secondary)
-        case .downloading: ProgressView(L("正在下载并验证更新包…"))
+        case .downloading: ProgressView(L("Downloading and verifying the update…"))
         case .ready(let update):
-          Text(L("版本 %1$@ 已通过验证", update.to.description)).font(DaypickStyle.title)
-          Text(L("Daypick 将退出、替换当前应用并重新打开。工作区和仓库设置会保留。"))
+          Text(L("Version %1$@ verified", update.to.description)).font(DaypickStyle.title)
+          Text(L("Daypick will quit, replace the app, and reopen. Your workspace and repository settings will be preserved."))
             .foregroundStyle(.secondary)
           if store.hasAnyTaskDraft {
-            Text(L("还有未提交的新任务。请先关闭此窗口并处理草稿。")).foregroundStyle(.orange)
+            Text(L("You have a new task draft. Close this window and finish the draft first.")).foregroundStyle(.orange)
           }
-        case .installing: ProgressView(L("正在重启 Daypick…"))
+        case .installing: ProgressView(L("Restarting Daypick…"))
         }
       }.controlSize(.small).fixedSize(horizontal: false, vertical: true)
       if needsAccess {
         if let account = store.profile.browserAccount {
-          Button(L("使用 %1$@ 读取 Daypick 私有发布", store.accountLabel(account, for: store.storyRepository))) {
+          Button(L("Use %1$@ to access private Daypick releases", store.accountLabel(account, for: store.storyRepository))) {
             Task {
               do {
                 let value = try await store.verifiedLoginToken(for: account)
@@ -87,7 +87,7 @@ struct AppUpdatePanel: View {
             }
           }.buttonStyle(.link)
         } else {
-          Button(L("登录 GitHub")) { store.panel = .githubLogin }.buttonStyle(.link)
+          Button(L("Sign In to GitHub")) { store.panel = .githubLogin }.buttonStyle(.link)
         }
       }
       HStack {
@@ -95,14 +95,14 @@ struct AppUpdatePanel: View {
         if case .installing = phase {
           EmptyView()
         } else {
-          Button(L("关闭")) { store.panel = nil }.keyboardShortcut(.cancelAction)
+          Button(L("Close")) { store.panel = nil }.keyboardShortcut(.cancelAction)
           switch phase {
           case .available(let release):
             downloadButton(release)
           case .downloading:
             downloadButton(nil)
           case .ready(let update):
-            Button(L("安装并重启")) { install(update) }
+            Button(L("Install and Restart")) { install(update) }
               .disabled(store.hasAnyTaskDraft || store.busy).buttonStyle(.borderedProminent)
           case .failed, .current:
             recheckButton(active: false)
@@ -123,7 +123,7 @@ struct AppUpdatePanel: View {
 
   private func recheckButton(active: Bool) -> some View {
     Button { checkID += 1 } label: {
-      RefreshLabel(title: L("重新检查"), active: active)
+      RefreshLabel(title: L("Check Again"), active: active)
     }.keyboardShortcut(.defaultAction).disabled(active)
   }
 
@@ -131,7 +131,7 @@ struct AppUpdatePanel: View {
     Button {
       if let release { download(release) }
     } label: {
-      RefreshLabel(title: L("下载更新"), active: release == nil)
+      RefreshLabel(title: L("Download Update"), active: release == nil)
     }.buttonStyle(.borderedProminent).disabled(release == nil)
   }
 
@@ -160,7 +160,7 @@ struct AppUpdatePanel: View {
       do {
         guard let current = AppVersion.installed, let next = AppVersion(release.tag),
           let value = Bundle.main.object(forInfoDictionaryKey: "DaypickUpdatePublicKey") as? String,
-          let key = Data(base64Encoded: value) else { throw UpdateIssue.message(L("此客户端缺少更新配置。")) }
+          let key = Data(base64Encoded: value) else { throw UpdateIssue.message(L("Update settings are missing from this build.")) }
         let (zip, signature) = try await source.download(release)
         try Task.checkCancellation()
         let target = Bundle.main.bundleURL

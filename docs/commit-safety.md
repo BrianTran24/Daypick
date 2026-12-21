@@ -1,9 +1,9 @@
-# 提交前隐私检查
+# Pre-commit privacy check
 
-在仓库根目录运行 `make install-hooks`，为当前克隆安装提交前检查。需要 Git 和 Python 3.9 或更高版本。安装会复制脚本到本地 Git 钩子目录，不更改全局配置。新克隆需要单独安装。脚本更新后请先比对已安装的副本，保留其他自定义检查。已有不同的钩子或配置了 `core.hooksPath` 时，安装会停止，可从原有钩子调用 `make check-staged`。
+Run `make install-hooks` in the repository root to install the pre-commit check for the current clone. It needs Git and Python 3.9 or later. The installation copies the script into the local Git hooks directory and doesn't change any global configuration. A new clone needs its own installation. After the script is updated, compare the installed copy first and keep any other custom checks. If a different hook already exists or `core.hooksPath` is configured, the installation stops, and you can call `make check-staged` from the existing hook.
 
-- `make check-staged` 检查提交者和作者邮箱，以及暂存区新增或修改文件的完整内容。它不会上传文件或打印匹配内容。报错时检查文件路径和行号，移除敏感内容后重新暂存。
-- `make test-hooks` 在临时仓库验证拦截行为，不使用真实凭据。
-- 请使用 [GitHub 邮箱设置](https://github.com/settings/emails) 中的 noreply 地址，通过 `git config --local user.email` 设置当前仓库的提交邮箱。本地示例和测试地址同样可用。另请开启 GitHub 邮箱隐私与阻止公开个人邮箱的命令行推送，网页端提交不经过本地钩子。
-- 本机 IDE 状态、用户工作区、备份和私钥不应提交。只有明确核对过的合成测试字面量按路径和内容指纹放行。不要为整个测试目录放宽检查。
-- 检查覆盖常见凭据格式及个人信息特征，包括 gzip 数据。单个文件或解压后数据超过 16 MiB 会停止提交。它无法识别所有编码、其他压缩包或加密数据里的秘密。提交前仍需检查 `git diff --cached`。本地钩子可以被跳过，不能代替远端保护。
+- `make check-staged` checks the committer and author emails and the full contents of files added or modified in the staging area. It never uploads files or prints the matched content. When it reports an error, check the file path and line number, remove the sensitive content and stage again.
+- `make test-hooks` verifies the blocking behavior in a temporary repository, without using real credentials.
+- Use a noreply address from [GitHub's email settings](https://github.com/settings/emails) and set the commit email for the current repository with `git config --local user.email`. Local example and test addresses work as well. Also turn on GitHub's email privacy and blocking of command-line pushes that expose a personal email, because commits made on the web don't go through local hooks.
+- Local IDE state, user workspaces, backups and private keys must not be committed. Only synthetic test literals that have been explicitly reviewed are allowed through, by path and content fingerprint. Don't relax the check for an entire test directory.
+- The check covers common credential formats and personal-information patterns, including gzip data. A single file, or data that exceeds 16 MiB after decompression, stops the commit. It can't recognize every encoding, other archives or secrets inside encrypted data. You still need to review `git diff --cached` before committing. Local hooks can be skipped, so they are no substitute for protection on the remote.

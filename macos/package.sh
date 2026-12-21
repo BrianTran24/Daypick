@@ -4,10 +4,10 @@ cd "$(dirname "$0")/.."
 mode="${1:-local}"
 case "$mode" in
   local|release) ;;
-  *) echo "未知的打包模式" >&2; exit 1 ;;
+  *) echo "Unknown packaging mode" >&2; exit 1 ;;
 esac
 if [[ "$mode" == release && ! -f "$HOME/.config/daypick-release/ed25519.key" ]]; then
-  echo "未找到发布签名密钥。仅打本地包请运行 make package。" >&2
+  echo "Release signing key not found. To build a local package only, run make package." >&2
   exit 1
 fi
 

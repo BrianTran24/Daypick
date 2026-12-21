@@ -28,7 +28,7 @@ struct BoardInspector: View {
       } else {
         VStack(spacing: 10) {
           Image(systemName: "rectangle.stack").font(.title2)
-          Text(L("暂无卡片")).font(DaypickStyle.heading)
+          Text(L("No card selected")).font(DaypickStyle.heading)
         }.foregroundStyle(Color.primary.opacity(0.64))
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .overlay(alignment: .topTrailing) {
@@ -37,7 +37,7 @@ struct BoardInspector: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .accessibilityElement(children: .contain).accessibilityLabel(L("卡片详情"))
+    .accessibilityElement(children: .contain).accessibilityLabel(L("Card details"))
   }
 }
 
@@ -47,7 +47,7 @@ private struct InspectorCloseButton: View {
     Button { shown = false } label: {
       Image(systemName: "xmark").frame(width: 26, height: 26)
     }.buttonStyle(MenuRow()).foregroundStyle(Color.primary.opacity(0.64))
-      .help(L("收起详情")).accessibilityLabel(L("收起详情"))
+      .help(L("Hide details")).accessibilityLabel(L("Hide details"))
   }
 }
 
@@ -62,7 +62,7 @@ private struct SnapshotInspector: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack {
-        Label(L("任务快照 · 只读"), systemImage: "clock.arrow.circlepath")
+        Label(L("Task snapshot · Read-only"), systemImage: "clock.arrow.circlepath")
         Spacer()
         InspectorCloseButton(shown: $shown)
       }
@@ -75,14 +75,14 @@ private struct SnapshotInspector: View {
             Text(columns.column(task.status).displayName)
           }
           Label(branch, systemImage: "arrow.triangle.branch")
-          Label(task.assignees.isEmpty ? L("未指派") : store.assigneeLabels(task.assignees), systemImage: "person.2")
-          Label(task.deadline.map(Clock.stamp) ?? L("未设置截止日期"), systemImage: "calendar")
-          Label { Text(L("%1$@优先级", L(priorities[task.priority]))) } icon: { PriorityFlag(priority: task.priority) }
+          Label(task.assignees.isEmpty ? L("Unassigned") : store.assigneeLabels(task.assignees), systemImage: "person.2")
+          Label(task.deadline.map(Clock.stamp) ?? L("No deadline"), systemImage: "calendar")
+          Label { Text(L("%1$@ priority", L(priorities[task.priority]))) } icon: { PriorityFlag(priority: task.priority) }
           if !task.selectedTags.isEmpty {
-            Label(task.selectedTags.map(\.name).joined(separator: L("、")), systemImage: "tag")
+            Label(task.selectedTags.map(\.name).joined(separator: L("List separator")), systemImage: "tag")
           }
           if !task.notes.isEmpty {
-            Label(L("备注"), systemImage: "text.alignleft").foregroundStyle(.secondary)
+            Label(L("Notes"), systemImage: "text.alignleft").foregroundStyle(.secondary)
             Text(task.notes)
           }
         }
@@ -127,13 +127,13 @@ private struct InspectorContent: View {
       FadingScrollView {
         VStack(alignment: .leading, spacing: 18) {
           VStack(alignment: .leading, spacing: 14) {
-            TextField(L("任务名称"), text: title, axis: .vertical)
+            TextField(L("Task name"), text: title, axis: .vertical)
               .textFieldStyle(.plain).font(.system(size: 17, weight: .semibold, design: .rounded))
-              .accessibilityLabel(L("任务名称")).focused($editing, equals: .title)
+              .accessibilityLabel(L("Task name")).focused($editing, equals: .title)
               .onSubmit { editing = nil }
             if columns.count == 3 && columns.allSatisfy({ $0.displayName.count <= 3 }) {
               Switcher(
-                title: L("状态"), options: columns.map(\.id), selection: $status, expand: true,
+                title: L("Status"), options: columns.map(\.id), selection: $status, expand: true,
                 leading: { TaskStatusIcon(status: $0) }
               ) { columns.column($0).displayName }
             } else {
@@ -152,7 +152,7 @@ private struct InspectorContent: View {
                 .background(.primary.opacity(0.06), in: Capsule())
               }
               .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-              .accessibilityLabel(L("状态，") + columns.column(status).displayName)
+              .accessibilityLabel(L("Status, ") + columns.column(status).displayName)
             }
           }
           VStack(spacing: 2) {
@@ -163,22 +163,22 @@ private struct InspectorContent: View {
           VStack(alignment: .leading, spacing: 8) {
             let priority = field(\.priority)
             Label {
-              Text(L("优先级")).foregroundStyle(Color.primary.opacity(0.64))
+              Text(L("Priority")).foregroundStyle(Color.primary.opacity(0.64))
             } icon: {
               PriorityFlag(priority: priority.wrappedValue)
             }
             Switcher(
-              title: L("优先级"), options: priorityOrder, selection: priority,
+              title: L("Priority"), options: priorityOrder, selection: priority,
               expand: true
             ) { L(priorities[$0]) }
           }
           VStack(alignment: .leading, spacing: 10) {
-            Label(L("备注"), systemImage: "text.alignleft").foregroundStyle(Color.primary.opacity(0.64))
-            TextField(L("添加备注"), text: field(\.notes), axis: .vertical)
+            Label(L("Notes"), systemImage: "text.alignleft").foregroundStyle(Color.primary.opacity(0.64))
+            TextField(L("Add notes"), text: field(\.notes), axis: .vertical)
               .textFieldStyle(.plain).lineLimit(4...).focused($editing, equals: .notes)
               .padding(12)
               .background(Color.primary.opacity(editing == .notes ? 0.13 : 0.09), in: .rect(cornerRadius: 12))
-              .accessibilityLabel(L("备注"))
+              .accessibilityLabel(L("Notes"))
           }
         }.padding(.horizontal, 16).padding(.vertical, 12)
       }
@@ -195,11 +195,11 @@ private struct InspectorContent: View {
       }
     }
     .onDisappear { store.flushInspector() }
-    .alert(L("删除任务「%1$@」？", task.title), isPresented: $deleting) {
-      Button(L("删除"), role: .destructive) {
-        store.change("remove", ["id": task.id], undo: L("任务已删除"))
+    .alert(L("Delete “%1$@”?", task.title), isPresented: $deleting) {
+      Button(L("Delete"), role: .destructive) {
+        store.change("remove", ["id": task.id], undo: L("Task deleted"))
       }
-      Button(L("取消"), role: .cancel) {}
+      Button(L("Cancel"), role: .cancel) {}
     }
   }
 
@@ -218,7 +218,7 @@ private struct InspectorContent: View {
       Spacer(minLength: 0)
       Button { deleting = true } label: {
         Image(systemName: "trash").frame(width: 26, height: 26)
-      }.help(L("删除任务")).accessibilityLabel(L("删除任务"))
+      }.help(L("Delete task")).accessibilityLabel(L("Delete task"))
       InspectorCloseButton(shown: $shown)
     }
     .buttonStyle(MenuRow()).foregroundStyle(Color.primary.opacity(0.64))
@@ -228,13 +228,13 @@ private struct InspectorContent: View {
   private var deadlineRow: some View {
     Button { deadlineOpen = true } label: {
       HStack {
-        Label(L("截止日期"), systemImage: "calendar").foregroundStyle(Color.primary.opacity(0.64))
+        Label(L("Due date"), systemImage: "calendar").foregroundStyle(Color.primary.opacity(0.64))
         Spacer()
         if let deadline = task.deadline {
           Text(Clock.stamp(deadline)).monospacedDigit()
             .foregroundStyle(task.status != 2 && deadline < Date() ? Color.red : Color.primary)
         } else {
-          Text(L("未设置")).foregroundStyle(Color.primary.opacity(0.48))
+          Text(L("Not set")).foregroundStyle(Color.primary.opacity(0.48))
         }
       }.frame(minHeight: 32)
     }.buttonStyle(MenuRow())
@@ -250,10 +250,10 @@ private struct InspectorContent: View {
     let tags = task.selectedTags
     return Button { tagsOpen = true } label: {
       HStack(alignment: .top) {
-        Label(L("标签"), systemImage: "tag").foregroundStyle(Color.primary.opacity(0.64)).fixedSize()
+        Label(L("Tags"), systemImage: "tag").foregroundStyle(Color.primary.opacity(0.64)).fixedSize()
         Spacer()
         if tags.isEmpty {
-          Text(L("未设置")).foregroundStyle(Color.primary.opacity(0.48))
+          Text(L("Not set")).foregroundStyle(Color.primary.opacity(0.48))
         } else {
           TagRows {
             ForEach(tags) { tag in
@@ -266,7 +266,7 @@ private struct InspectorContent: View {
         }
       }.padding(.vertical, 8).frame(minHeight: 32)
     }.buttonStyle(MenuRow())
-      .accessibilityLabel(L("标签，") + (tags.isEmpty ? L("未设置") : tags.map(\.name).joined(separator: L("、"))))
+      .accessibilityLabel(L("Tags, ") + (tags.isEmpty ? L("Not set") : tags.map(\.name).joined(separator: L("List separator"))))
       .popover(isPresented: $tagsOpen) {
         TagPanel(tags: field(\.selectedTags))
       }

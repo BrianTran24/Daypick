@@ -29,7 +29,7 @@ enum OrderedJSON: Equatable, ExpressibleByDictionaryLiteral {
     try self.init(String(decoding: encoder.encode(value), as: UTF8.self))
   }
 
-  static var invalid: Issue { Issue(L("工作区数据不完整，已停止载入。")) }
+  static var invalid: Issue { Issue(L("Workspace data is incomplete. Loading stopped.")) }
   var text: String? { if case .string(let s) = self { return s }; return nil }
   var integer: Int? {
     guard case .number(let s) = self else { return nil }

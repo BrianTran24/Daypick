@@ -24,7 +24,7 @@ enum UpdateIssue: LocalizedError {
   case message(String)
   var errorDescription: String? {
     switch self {
-    case .access: return L("无法公开读取 Daypick 发布仓库。请使用有读取权限的 GitHub 账号。")
+    case .access: return L("Daypick releases are unavailable publicly. Sign in with a GitHub account that has read access.")
     case .message(let text): return text
     }
   }

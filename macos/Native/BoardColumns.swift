@@ -45,9 +45,9 @@ struct ColumnHeading: View {
       .padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
     }
     .buttonStyle(MenuRow()).onHover { hovered = $0 }
-    .help(L("点按编辑「%1$@」，左右拖动调整顺序", column.displayName))
-    .accessibilityHint(L("左右拖动可调整列表顺序"))
-    .accessibilityLabel(L("编辑列表，%1$@", column.displayName)).accessibilityValue(L("%1$@ 项任务", count))
+    .help(L("Click to edit “%1$@”. Drag left or right to reorder.", column.displayName))
+    .accessibilityHint(L("Drag left or right to reorder lists"))
+    .accessibilityLabel(L("Edit list, %1$@", column.displayName)).accessibilityValue(L("Tasks · %1$@", count))
   }
 }
 
@@ -62,7 +62,7 @@ struct AddColumn: View {
         Image(systemName: "plus").font(.system(size: 16, weight: .medium))
           .frame(width: 32, height: 32)
           .background(.primary.opacity(0.055), in: Circle())
-        Text(L("添加列表")).font(DaypickStyle.heading)
+        Text(L("Add List")).font(DaypickStyle.heading)
       }
       .foregroundStyle(hovered ? Color.accentColor : Color.secondary)
       .padding(.top, 32)
@@ -72,7 +72,7 @@ struct AddColumn: View {
       .contentShape(.rect(cornerRadius: 22))
     }
     .buttonStyle(.plain).onHover { hovered = $0 }
-    .accessibilityLabel(L("添加列表")).help(L("添加列表"))
+    .accessibilityLabel(L("Add List")).help(L("Add List"))
   }
 }
 
@@ -112,17 +112,17 @@ struct ColumnEditor: View {
   var body: some View {
     let color = statusTint(original?.id ?? columns.count)
     VStack(alignment: .leading, spacing: 16) {
-      Text(original == nil ? L("添加列表") : L("编辑列表")).font(DaypickStyle.panelTitle)
+      Text(original == nil ? L("Add List") : L("Edit List")).font(DaypickStyle.panelTitle)
       HStack(spacing: 10) {
         Image(systemName: icon).font(.system(size: 16, weight: .medium))
           .foregroundStyle(color).frame(width: 32, height: 32)
           .background(color.opacity(0.14), in: .rect(cornerRadius: 10))
-        TextField(L("列表名称"), text: $name).textFieldStyle(.plain)
+        TextField(L("List name"), text: $name).textFieldStyle(.plain)
           .font(DaypickStyle.inputTitle).focused($focused).onSubmit(save)
-          .accessibilityLabel(L("列表名称"))
+          .accessibilityLabel(L("List name"))
       }.padding(8).background(.primary.opacity(0.045), in: .rect(cornerRadius: 14))
-      if duplicate { Text(L("列表名称已存在")).foregroundStyle(.red) }
-      Text(L("列表图标")).font(DaypickStyle.heading).foregroundStyle(.secondary)
+      if duplicate { Text(L("A list with this name already exists.")).foregroundStyle(.red) }
+      Text(L("List icon")).font(DaypickStyle.heading).foregroundStyle(.secondary)
       LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8), spacing: 8) {
         ForEach(BoardColumn.icons, id: \.0) { symbol, label in
           Button { icon = symbol } label: {
@@ -138,13 +138,13 @@ struct ColumnEditor: View {
       }
       HStack {
         if original?.id == 2 {
-          Text(L("此列表中的任务仍视为已完成")).foregroundStyle(.secondary)
+          Text(L("Tasks here still count as completed")).foregroundStyle(.secondary)
         }
         Spacer()
-        Button(L("取消")) {
+        Button(L("Cancel")) {
           if changed { confirm = true } else { store.panel = nil }
         }.keyboardShortcut(.cancelAction)
-        Button(original == nil ? L("添加") : L("保存"), action: save)
+        Button(original == nil ? L("Add") : L("Save"), action: save)
           .keyboardShortcut(.defaultAction).disabled(!valid)
       }
     }
@@ -152,10 +152,10 @@ struct ColumnEditor: View {
     .onChange(of: original?.displayName) { previous, next in
       if name == previous, let next { name = next }
     }
-    .alert(L("保存列表修改？"), isPresented: $confirm) {
-      Button(L("保存"), action: save).disabled(!valid)
-      Button(L("不保存"), role: .destructive) { store.panel = nil }
-      Button(L("继续编辑"), role: .cancel) {}
+    .alert(L("Save changes to this list?"), isPresented: $confirm) {
+      Button(L("Save"), action: save).disabled(!valid)
+      Button(L("Don’t Save"), role: .destructive) { store.panel = nil }
+      Button(L("Keep Editing"), role: .cancel) {}
     }
   }
 }

@@ -160,7 +160,7 @@ struct Board: View {
   }
 
   private func arrow(left: Bool, reader: ScrollViewProxy) -> some View {
-    let label = left ? L("向左滚动列表") : L("向右滚动列表")
+    let label = left ? L("Scroll lists left") : L("Scroll lists right")
     let enabled = left ? visible.minX > 1 : visible.maxX < contentWidth - 1
     return Button {
       let step = BoardMetrics.step
@@ -312,8 +312,8 @@ struct Board: View {
     return VStack(alignment: .leading, spacing: 0) {
       ColumnHeading(column: list, count: items.count)
         .highPriorityGesture(gesture(.column(status), in: viewport))
-        .accessibilityAction(named: L("列表左移")) { reorder(index, to: index - 1) }
-        .accessibilityAction(named: L("列表右移")) { reorder(index, to: index + 1) }
+        .accessibilityAction(named: L("Move list left")) { reorder(index, to: index - 1) }
+        .accessibilityAction(named: L("Move list right")) { reorder(index, to: index + 1) }
         .padding(.horizontal, 6).padding(.top, 7)
       BoardAddCard(status: status, activeColumn: $activeColumn)
         .padding(.horizontal, 10).padding(.top, 6)
@@ -372,7 +372,7 @@ struct Board: View {
               }
           }
           if items.isEmpty && preview.slotY == nil {
-            Text(L("暂无任务")).font(DaypickStyle.detail).foregroundStyle(.tertiary).padding(.top, 40)
+            Text(L("No tasks yet")).font(DaypickStyle.detail).foregroundStyle(.tertiary).padding(.top, 40)
           }
         }
         .frame(maxWidth: .infinity)

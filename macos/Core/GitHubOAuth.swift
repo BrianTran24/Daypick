@@ -40,8 +40,8 @@ struct GitHubOAuth: Sendable {
     let access_token, token_type, scope: String?
   }
 
-  private var invalid: Issue { Issue(L("GitHub 授权响应无效，请重试。")) }
-  private var expired: Issue { Issue(L("验证码已过期，请重新登录。")) }
+  private var invalid: Issue { Issue(L("Invalid authorization response from GitHub. Try again.")) }
+  private var expired: Issue { Issue(L("This code has expired. Sign in again.")) }
 
   private func post(_ path: String, _ fields: [String: String]) async throws -> Reply {
     try Task.checkCancellation()
@@ -59,13 +59,13 @@ struct GitHubOAuth: Sendable {
     let (data, response) = try await fetch(request)
     try Task.checkCancellation()
     guard let http = response as? HTTPURLResponse, http.url == request.url else { throw invalid }
-    if http.statusCode == 429 { throw Issue(L("GitHub 请求次数已达上限，请稍后重试。")) }
+    if http.statusCode == 429 { throw Issue(L("GitHub’s rate limit was reached. Try again later.")) }
     guard data.count <= 32_768, let reply = try? JSONDecoder().decode(Reply.self, from: data) else { throw invalid }
     switch reply.error {
-    case "access_denied": throw Issue(L("已取消 GitHub 授权。"))
+    case "access_denied": throw Issue(L("GitHub authorization canceled."))
     case "expired_token": throw expired
     case "device_flow_disabled", "incorrect_client_credentials":
-      throw Issue(L("请核对 Client ID，并在 GitHub OAuth App 中启用 Device Flow。"))
+      throw Issue(L("Check the Client ID and enable Device Flow in your GitHub OAuth App."))
     case "authorization_pending", "slow_down", nil: break
     default: throw invalid
     }
@@ -75,7 +75,7 @@ struct GitHubOAuth: Sendable {
 
   func authorize(showCode: @MainActor (String) -> Void) async throws -> String {
     guard Self.validID(clientID) else {
-      throw Issue(L("请核对 Client ID，并在 GitHub OAuth App 中启用 Device Flow。"))
+      throw Issue(L("Check the Client ID and enable Device Flow in your GitHub OAuth App."))
     }
     let start = ContinuousClock.now
     let grant = try await post("device/code", ["scope": access.rawValue])
@@ -105,7 +105,7 @@ struct GitHubOAuth: Sendable {
       guard result.token_type?.lowercased() == "bearer", let token = result.access_token,
         token.hasPrefix("gho_"), token.count > 4, !token.contains(where: \.isWhitespace) else { throw invalid }
       guard access.isGranted(by: result.scope ?? "") else {
-        throw Issue(L("GitHub 未授予所需权限，请重新授权。"))
+        throw Issue(L("GitHub did not grant the required permissions. Authorize again."))
       }
       return token
     }

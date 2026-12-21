@@ -38,15 +38,15 @@ class Service {
     const connection = s.repos.find((r) => r.name === requested)
     const selected = p.line ?? s.selected
     const l = s.lines.find((l) => l.id === selected)
-    check(l, '主线不存在，请重新选择。')
+    check(l, 'The main line doesn’t exist. Choose again.')
     const id = storyID(l)
     const local = s.lines.filter((a) => storyID(a) === id)
     const linked = s.links.find((a) => a.id === id)
     const verify = async (r) => {
-      check(r, '请先连接仓库。')
+      check(r, 'Connect a repository first.')
       const repo = github().repo(r.name)
       const info = await repo.info()
-      check(info.id === r.id && r.owner === user.id, '仓库或账号已变化，已停止操作。')
+      check(info.id === r.id && r.owner === user.id, 'The repository or account has changed. The operation was stopped.')
       Object.assign(r, info)
       return repo
     }
@@ -68,7 +68,9 @@ class Service {
       case 'newLine': {
         const add = type === 'newLine'
         const name = p.name.trim()
-        if (add) check(!local.some((a) => (a.lineName || '默认主线') === name), '主线名称已存在。')
+        // '默认主线' is the stored fallback title (Default main line).
+        if (add)
+          check(!local.some((a) => (a.lineName || '默认主线') === name), 'The main line name already exists.')
         const a = add ? m.line(l.name, id, name) : m.line(name)
         if (add && l.nameChangedAt !== undefined) a.nameChangedAt = l.nameChangedAt
         s.lines.push(a)
@@ -82,9 +84,9 @@ class Service {
       case 'edit':
       case 'remove': {
         const b = l.branches.find((b) => b.id === p.branch)
-        check(b, '支线不存在。')
+        check(b, 'The branch doesn’t exist.')
         const t = b.tasks.find((t) => t.id === p.task)
-        if (p.task) check(t && !b.base?.some((x) => x.id === t.id), '任务不可编辑。')
+        if (p.task) check(t && !b.base?.some((x) => x.id === t.id), 'This task can’t be edited.')
         if (type === 'remove') {
           check(t && p.confirm === true)
           b.tasks.splice(b.tasks.indexOf(t), 1)
@@ -94,7 +96,7 @@ class Service {
             branch: b.id,
             title: t.title,
             task: t,
-            kind: '删除',
+            kind: '删除', // Stored activity kind: Deleted
             ...(user ? { author: { github: user } } : {}),
           })
         } else {
@@ -105,7 +107,7 @@ class Service {
             const chosen = [p.patch.assignee, ...(p.patch.additionalAssignees || [])].filter(Boolean)
             check(
               chosen.every((c) => people.some((u) => u.id === c.id && u.login === c.login)),
-              '协作者已变更，请重新选择。',
+              'The collaborators have changed. Choose again.',
             )
             p.patch.assignee = chosen[0] ? person(chosen[0]) : null
             p.patch.additionalAssignees = chosen.length > 1 ? chosen.slice(1).map(person) : null
@@ -126,15 +128,15 @@ class Service {
         if (!result.token) return result
         this.flow = null
         const who = await new GitHub(result.token, this.transport).me()
-        check(!user || user.id === who.id, '账号不一致，请先退出原账号。')
+        check(!user || user.id === who.id, 'The account doesn’t match. Sign out of the original account first.')
         s.account = { token: result.token, user: who }
         return save()
       }
       case 'logout':
         check(p.confirm)
-        check(!s.links.some((i) => i.dirty), '存在未同步修改，请先同步或断开连接保留本地副本。')
+        check(!s.links.some((i) => i.dirty), 'There are unsynced changes. Sync first, or disconnect to keep a local copy.')
         s.lines = s.lines.filter((line) => !s.links.some((k) => k.id === storyID(line)))
-        if (!s.lines.length) s.lines = [m.line('我的故事')]
+        if (!s.lines.length) s.lines = [m.line('My Story')]
         s.repos = []
         s.links = []
         s.account = null
@@ -150,11 +152,11 @@ class Service {
         check(p.confirm)
         return { name: await github().create(p.name.trim()) }
       case 'connect': {
-        check(!connection, '仓库已经连接。')
+        check(!connection, 'This repository is already connected.')
         const repo = github().repo(requested),
           info = await repo.info()
         const cat = await sync.catalog(repo, p.pass)
-        if (!cat.head) check(p.pass === p.repeat, '空仓库请再次输入相同口令。')
+        if (!cat.head) check(p.pass === p.repeat, 'For an empty repository, enter the same passphrase again.')
         s.repos.push({ ...info, owner: user.id, pass: p.pass, signatures: sync.names(cat.index) })
         return save({ repo: info.name })
       }
@@ -178,27 +180,27 @@ class Service {
         check(p.confirm === true)
         const repo = await verify(connection),
           cat = await sync.catalog(repo, connection.pass)
-        check(cat.head === p.head, '仓库已更新，请重新选择故事。')
+        check(cat.head === p.head, 'The repository has been updated. Choose the story again.')
         const join = type === 'join',
           target = join ? p.id : id
-        check(!s.links.some((k) => k.id === target), '故事已关联。')
+        check(!s.links.some((k) => k.id === target), 'This story is already linked.')
         let lines
         if (join) {
           lines = await sync.readStory(repo, connection.pass, cat, target)
           const match = s.lines.filter((a) => storyID(a) === target)
-          if (match.length) check(m.same(match, lines), '同一编号的本机故事与仓库内容不同，已保留两边内容。')
+          if (match.length) check(m.same(match, lines), 'A local story with the same ID differs from the repository version. Both were kept.')
           else {
             check(
               !s.lines.some((a) =>
                 lines.some((b) => b.id === a.id || storyID(b) === a.id || b.id === storyID(a)),
               ),
-              '故事编号冲突。',
+              'Story ID conflict.',
             )
             s.lines.push(...lines)
           }
           s.selected = lines[0].id
         } else {
-          check(connection.write && !cat.index.stories.some((a) => a.id === id), '仓库不可写或故事编号重复。')
+          check(connection.write && !cat.index.stories.some((a) => a.id === id), 'The repository isn’t writable, or the story ID is duplicated.')
           lines = local
           await sync.write(repo, connection.pass, cat, lines)
         }
@@ -213,7 +215,7 @@ class Service {
         return save()
       }
       case 'sync': {
-        check(linked && linked.id === p.story && linked.repo === requested, '关联已变化，请重新选择。')
+        check(linked && linked.id === p.story && linked.repo === requested, 'The link has changed. Choose again.')
         const repo = await verify(connection)
         const keep = s.lines.filter((a) => storyID(a) !== id)
         const result = await sync.synchronize(repo, connection.pass, linked, local, connection.write, keep)
@@ -238,9 +240,9 @@ class Service {
       case 'signature': {
         check(p.confirm)
         const repo = await verify(connection)
-        check(connection.write, '没有仓库写入权限。')
+        check(connection.write, 'You don’t have write access to the repository.')
         const cat = await sync.catalog(repo, connection.pass)
-        check(cat.head, '请先发布一个故事。')
+        check(cat.head, 'Publish a story first.')
         const updated = await sync.write(repo, connection.pass, cat, null, {
           id: user.id,
           name: p.name.trim(),
@@ -253,14 +255,14 @@ class Service {
         const taken = new Set(s.lines.flatMap((a) => [a.id, storyID(a)]))
         check(
           !lines.some((a) => taken.has(a.id) || taken.has(storyID(a))),
-          '备份包含本机已有的故事编号，已停止导入，未覆盖数据。',
+          'The backup contains story IDs that already exist on this PC. The import was stopped and nothing was overwritten.',
         )
         s.lines.push(...lines)
         s.selected = lines[0].id
         return save()
       }
       default:
-        throw Error('不支持的操作。')
+        throw Error('Unsupported action.')
     }
   }
 }

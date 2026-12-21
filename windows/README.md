@@ -1,32 +1,32 @@
-# Daypick Windows 预览版
+# Daypick Windows Preview
 
-面向 Windows 10 / 11 x64，中文界面。将 ZIP 完整解压到本机文件夹，打开 Daypick.exe。保留旁边的 resources、locales 和 DLL 文件。这个预览包没有 Windows 代码签名和自动更新，建议先在测试仓库试用。主程序自带运行时，使用时不用安装 Git、Node.js 或 Python。
+For Windows 10 / 11 x64, with an English interface. Unpack the whole ZIP into a folder on this PC and open Daypick.exe. Keep the resources, locales and DLL files next to it. This preview package has no Windows code signing and no automatic updates, so try it with a test repository first. The main program ships with its own runtime, so you don't need to install Git, Node.js or Python to use it.
 
-## 和 Mac 协作
+## Working with the Mac app
 
-1. 可以直接离线使用。本机故事的新记录使用当前登录的 GitHub 账号，未登录时不记录更新人。新工作区会显示「快速上手」。在故事菜单中可以新建本机故事。看板支持拖动、负责人、标签和截止时间，另有主支线图、热力图和日历。Ctrl+N 新建任务，Ctrl+F 搜索。
-2. 点击「登录 GitHub」，在系统浏览器中用 GitHub 账号完成设备授权。应用只会在本机显示短期代码，请勿转发。已有 Mac 仓库可以用同一账号，协作者可以从账号菜单查看并接受邀请。
-3. 在「关联仓库」中选「连接其他仓库」，填写 owner/repo 和 Mac 上使用的工作区加密口令。口令由协作者另行安全传递，请勿输入 GitHub 密码。新建私人仓库时请设置并确认一个至少 12 个字符的口令，妥善保存。已有空 Git 仓库需先初始化默认分支。
-4. 进入仓库的「选择故事」，点选一个故事并确认加入。只有选中的故事会加入本机。若要从 Windows 发起共享，先打开本机故事，再选目标仓库、选择故事、发布并确认。发布范围包括该故事的所有主线、支线、任务和历史。
-5. 在「协作者与我的署名」中查看成员。有写入权限时，可将自己的署名保存到已初始化的加密目录。拥有管理和写入权限时可以邀请新协作者。编辑已关联故事的任务时，点击「选择协作者」可以指派多人。
-6. 编辑后保持窗口打开，空闲 30 秒后尝试同步改动所在的故事。弹窗、拖动或其他操作可能推迟同步。要立即发送改动或读取另一端的新内容，请在相应故事点「同步」。失败后会保留本机修改，处理原因后再试。
+1. You can use it offline right away. New records in a local story use the currently signed-in GitHub account, and no updater is recorded when you're signed out. A new workspace shows "Quick Start". You can create a local story from the story menu. The board supports dragging, assignees, tags and deadlines, and there are also the branch graph, heatmap and calendar. Ctrl+N creates a task and Ctrl+F searches.
+2. Click "Sign in to GitHub" and complete the device authorization with your GitHub account in the system browser. The app shows a short-lived code only on this PC, so don't forward it. An existing Mac repository can be used with the same account, and collaborators can see and accept invitations from the account menu.
+3. In "Link Repository", choose "Connect another repository" and enter owner/repo and the workspace passphrase used on the Mac. Collaborators should pass the passphrase on to you through a separate secure channel, and never enter your GitHub password. When you create a private repository, set and confirm a passphrase of at least 12 characters and keep it safe. An existing empty Git repository must have its default branch initialized first.
+4. Go to the repository's "Choose Story", select a story and confirm that you want to join it. Only the selected story is added to this PC. To start sharing from Windows, open the local story first, then choose the target repository, choose the story, publish and confirm. What is published includes all of the story's main lines, branches, tasks and history.
+5. See the members in "Collaborators and My Signature". With write access you can save your own signature into the initialized encrypted catalog. With admin and write access you can invite new collaborators. When you edit a task in a linked story, click "Choose collaborators" to assign several people.
+6. Keep the window open after editing, and after 30 idle seconds it tries to sync the story you changed. Dialogs, dragging or other actions may postpone the sync. To send your changes right away or read new content from the other side, click "Sync" on that story. If it fails, your local changes are kept, and you can try again after fixing the cause.
 
-## 数据和兼容范围
+## Data and compatibility
 
-- 本机工作区与凭据使用 Electron safeStorage 加密，保存在当前 Windows 用户的应用数据目录。不能只复制工作区文件迁移电脑。使用「加密备份」导出全部故事，不包括账号和仓库凭据。导入时遇到相同编号会整批停止。
-- 只更新 daypick-sync 分支，使用与 Mac 相同的 DPK1 加密和格式 2 目录。旧版整库快照仅支持读取，请先用 Mac 版升级。单个加密文件上限为 32 MiB。
-- 不同字段的独立修改可自动合并。同一字段的冲突、删除与编辑冲突、编号冲突或仓库版本变化会停止同步。先导出双方备份，核对修改，不要直接丢弃任意一份。断开连接会保留本机故事，之后不会再上传。再次关联相同编号时要求内容一致。
-- 退出账号会在确认后移除本机 GitHub 登录、仓库连接和已同步的共享故事。存在未同步修改时会阻止退出。本机私人故事和远端仓库会保留。
-- 本版先提供跨平台同步和协作。尚未覆盖 Mac 的全部功能，例如历史回放、支线合并、全局标签管理及应用内更新。
+- The local workspace and credentials are encrypted with Electron safeStorage and stored in the application data folder of the current Windows user. You can't move to another computer just by copying the workspace file. Use "Encrypted Backup" to export all stories, which doesn't include account and repository credentials. When an import meets a duplicate ID, the whole batch stops.
+- Only the daypick-sync branch is updated, using the same DPK1 encryption and format 2 catalog as the Mac. The old whole-repository snapshot is read-only, so upgrade it with the Mac app first. A single encrypted file is limited to 32 MiB.
+- Independent changes to different fields merge automatically. A conflict on the same field, a delete-versus-edit conflict, an ID conflict or a change in the repository version stops the sync. Export a backup from both sides and review the changes first, and don't simply discard either copy. Disconnecting keeps the local story, which is no longer uploaded afterwards. Linking the same ID again requires the contents to match.
+- After you confirm, signing out removes the GitHub sign-in, the repository connections and the synced shared stories from this PC. Signing out is blocked while there are unsynced changes. Private local stories and the remote repositories are kept.
+- This release first provides cross-platform sync and collaboration. It doesn't yet cover all of the Mac app's features, such as history playback, branch merging, global tag management and in-app updates.
 
-## 从源码构建
+## Build from source
 
-在完整源码的 windows 目录使用 Node.js 22 或更高版本、npm 和 Python 3.10 或更高版本。测试还需 Git。
+In the windows folder of the full source, use Node.js 22 or later, npm and Python 3.10 or later. The tests also need Git.
 
     npm ci --ignore-scripts
     npm test
     py -3 package.py
 
-在 macOS 改用 python3 package.py。构建脚本校验固定版本的 Electron 下载摘要，从 macos/Info.plist 读取公开 OAuth Client ID，从 docs/daypick.png 读取应用图标。可通过 DAYPICK_ELECTRON_ZIP 指定已下载的官方压缩包。输出写入 dist/windows/v版本号/build序号，包含 ZIP 和 SHA-256 校验文件。
+On macOS, use python3 package.py instead. The build script verifies the digest of the pinned Electron download, reads the public OAuth Client ID from macos/Info.plist and reads the app icon from docs/daypick.png. You can point DAYPICK_ELECTRON_ZIP at an official archive you have already downloaded. The output goes to dist/windows/vVERSION/buildNUMBER and contains a ZIP and a SHA-256 checksum file.
 
-在 Mac 上从项目根目录执行 bash windows/tests/bridge.sh，可额外编译 Swift 互通测试并运行完整测试。普通 npm test 会跳过此项。测试使用临时 Git 仓库和模拟 GitHub 接口，不访问实际账号。
+On a Mac, run bash windows/tests/bridge.sh from the project root to additionally compile the Swift interoperability test and run the full tests. A plain npm test skips it. The tests use a temporary Git repository and a simulated GitHub API, and never touch a real account.

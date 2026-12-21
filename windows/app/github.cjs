@@ -10,12 +10,12 @@ function repoName(input) {
     .replace(/\.git$/i, '')
   check(
     /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i.test(name) && !['.', '..'].includes(name.split('/')[1]),
-    '请输入 GitHub 的所有者/仓库名。',
+    'Enter the GitHub owner/repository name.',
   )
   return name.toLowerCase()
 }
 const person = (u) => {
-  check(member(u), 'GitHub 账号无效。')
+  check(member(u), 'Invalid GitHub account.')
   return { id: u.id, login: u.login }
 }
 async function request(url, init, missing = false, transport = fetch) {
@@ -23,19 +23,19 @@ async function request(url, init, missing = false, transport = fetch) {
   try {
     res = await transport(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(45000) })
   } catch {
-    throw Error('无法连接 GitHub，请检查网络和仓库地址，稍后重试。')
+    throw Error('Unable to reach GitHub. Check your network and the repository address, then try again later.')
   }
   if (res.status === 404 && missing) return null
   if (!res.ok)
     throw Error(
       {
-        401: 'GitHub 登录已失效，请重新登录。',
-        403: 'GitHub 拒绝访问，请检查权限、组织授权或请求限额。',
-        404: '找不到仓库或没有读取权限。',
-        409: '仓库尚未初始化或已变更。空仓库请先添加 README。',
-        422: '仓库已更新或操作不可用，请刷新后重试。',
-        429: 'GitHub 请求过多，请稍后重试。',
-      }[res.status] || 'GitHub 请求失败（HTTP ' + res.status + '）。',
+        401: 'Your GitHub sign-in has expired. Sign in again.',
+        403: 'GitHub denied access. Check permissions, organization authorization or rate limits.',
+        404: 'Repository not found, or you don’t have read access.',
+        409: 'The repository isn’t initialized or has changed. For an empty repository, add a README first.',
+        422: 'The repository has been updated or the action isn’t available. Refresh and try again.',
+        429: 'Too many GitHub requests. Try again later.',
+      }[res.status] || 'GitHub request failed (HTTP ' + res.status + ').',
     )
   if (res.status === 204) return null
   return res.json()
@@ -65,7 +65,7 @@ class DeviceLogin {
         r.user_code &&
         r.interval >= 1 &&
         r.expires_in > r.interval,
-      'GitHub 暂时无法发起登录。',
+      'GitHub can’t start sign-in right now.',
     )
     this.device = r.device_code
     this.until = Date.now() + 1000 * r.expires_in
@@ -74,7 +74,7 @@ class DeviceLogin {
     return { code: r.user_code, wait: this.interval }
   }
   async poll() {
-    check(this.device && Date.now() < this.until, '登录已过期，请重试。')
+    check(this.device && Date.now() < this.until, 'The sign-in expired. Try again.')
     if (Date.now() < this.next) return { wait: this.next - Date.now() }
     const r = await this.post('oauth/access_token', {
       device_code: this.device,
@@ -92,14 +92,14 @@ class DeviceLogin {
         r.token_type?.toLowerCase() === 'bearer' &&
         scopes.includes('repo') &&
         scopes.some((s) => ['read:org', 'write:org', 'admin:org'].includes(s)),
-      '登录取消、过期或未授予所需权限。',
+      'Sign-in was canceled, expired, or didn’t grant the required permissions.',
     )
     return { token: r.access_token }
   }
 }
 class GitHub {
   constructor(token, transport) {
-    check(token, '请先登录 GitHub。')
+    check(token, 'Sign in to GitHub first.')
     this.token = token
     this.transport = transport
   }
@@ -128,7 +128,7 @@ class GitHub {
       all.push(...batch)
       if (batch.length < 100) return all
     }
-    throw Error('列表过长，请在 GitHub 中管理。')
+    throw Error('The list is too long. Manage it on GitHub.')
   }
   async me() {
     return person(await this.call('/user'))
@@ -143,14 +143,14 @@ class GitHub {
   async answer(id, repo, accept) {
     check(
       (await this.invitations()).some((i) => i.id === id && i.repo === repo),
-      '邀请已经变更。',
+      'The invitation has changed.',
     )
     return this.call('/user/repository_invitations/' + id, accept ? 'PATCH' : 'DELETE')
   }
   async create(name) {
     check(
       /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}$/.test(name),
-      '仓库名只能使用英文字母、数字、点、下划线和连字符。',
+      'Repository names can only use letters, digits, dots, underscores and hyphens.',
     )
     return repoName(
       (await this.call('/user/repos', 'POST', { name, private: true, auto_init: true })).full_name,
@@ -167,7 +167,7 @@ class GitRepo {
   }
   async info() {
     const r = await this.call('')
-    check(repoName(r.full_name) === this.name && Number.isSafeInteger(r.id), '仓库地址已变更，请重新核对。')
+    check(repoName(r.full_name) === this.name && Number.isSafeInteger(r.id), 'The repository address has changed. Check it again.')
     return {
       name: this.name,
       id: r.id,
@@ -183,14 +183,14 @@ class GitRepo {
       rows.push(...list.map((m) => ({ ...person(m), role: m.role_name })))
       if (list.length < 100) return rows
     }
-    throw Error('协作者数量过多。')
+    throw Error('Too many collaborators.')
   }
   async invite(login, id) {
     const info = await this.info()
-    check(info.id === id && info.admin && info.write, '仅仓库管理员可以邀请成员。')
-    check(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(login), '请填写正确的 GitHub 用户名。')
+    check(info.id === id && info.admin && info.write, 'Only repository admins can invite members.')
+    check(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(login), 'Enter a valid GitHub username.')
     const existing = await this.call('/collaborators/' + login + '/permission', 'GET', undefined, true)
-    check(!existing || existing.permission === 'none', '对方已有仓库权限，未修改其角色。')
+    check(!existing || existing.permission === 'none', 'This user already has repository access. Their role was not changed.')
     await this.call('/collaborators/' + login, 'PUT', { permission: 'push' })
   }
   async head() {
@@ -213,7 +213,7 @@ class GitRepo {
         f.type === 'blob' &&
         sha(f.sha) &&
         f.size <= 33554432,
-      '同步分支含有其他文件或格式不匹配，操作已停止。',
+      'The sync branch contains other files or doesn’t match the expected format. The operation was stopped.',
     )
     const blob = await this.call('/git/blobs/' + f.sha)
     check(blob.encoding === 'base64' && blob.sha === f.sha)
@@ -244,7 +244,7 @@ class GitRepo {
     return c.sha
   }
   async publish(next, base) {
-    check(sha(next) && (await this.head()) === base, '仓库已变化，请重新同步。')
+    check(sha(next) && (await this.head()) === base, 'The repository has changed. Sync again.')
     // Only advance the encrypted branch. A racing sibling commit cannot be fast-forwarded.
     if (!base) await this.call('/git/refs', 'POST', { ref: 'refs/heads/daypick-sync', sha: next })
     else await this.call('/git/refs/heads/daypick-sync', 'PATCH', { sha: next, force: false })

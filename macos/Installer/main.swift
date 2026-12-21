@@ -1,7 +1,7 @@
 import AppKit
 
 func launch(_ app: URL) throws {
-  try StagedUpdate.run("/usr/bin/open", ["-n", app.path], failure: L("无法打开 Daypick。"))
+  try StagedUpdate.run("/usr/bin/open", ["-n", app.path], failure: L("Couldn’t open Daypick."))
 }
 
 let args = CommandLine.arguments
@@ -26,7 +26,7 @@ do {
   app.setActivationPolicy(.accessory)
   app.activate(ignoringOtherApps: true)
   let alert = NSAlert()
-  alert.messageText = L("Daypick 更新未完成")
+  alert.messageText = L("Daypick Update Incomplete")
   alert.informativeText = error.localizedDescription
   alert.runModal()
   exit(1)

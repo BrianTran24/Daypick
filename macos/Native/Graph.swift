@@ -17,12 +17,12 @@ extension Color {
 
 extension Item {
   func taskLabel(_ columns: [BoardColumn], origin: String? = nil, assigneeLabels: String) -> String {
-    let tagNames = tags?.map(\.name).joined(separator: L("、")) ?? ""
+    let tagNames = tags?.map(\.name).joined(separator: L("List separator")) ?? ""
     return [
-      title, columns.column(status).displayName, origin ?? "", assignees.isEmpty ? "" : L("负责人 ") + assigneeLabels,
-      L("%1$@优先级", L(priorities[priority])), stamp, tagNames, notes,
+      title, columns.column(status).displayName, origin ?? "", assignees.isEmpty ? "" : L("Assigned to ") + assigneeLabels,
+      L("%1$@ priority", L(priorities[priority])), stamp, tagNames, notes,
     ]
-    .filter { !$0.isEmpty }.joined(separator: L("，"))
+    .filter { !$0.isEmpty }.joined(separator: L(", "))
   }
 }
 
@@ -84,8 +84,8 @@ struct BranchGraph: View {
   var body: some View {
     VStack(spacing: 16) {
       TaskActionBar {
-        Switcher(title: L("主支线图"), options: [false, true], selection: $log) {
-          $0 ? L("变更记录") : L("时间线")
+        Switcher(title: L("Branches"), options: [false, true], selection: $log) {
+          $0 ? L("History") : L("Timeline")
         }
         Spacer(minLength: 0)
       }
@@ -109,7 +109,7 @@ struct BranchGraph: View {
   private var legend: some View {
     Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
       GridRow {
-        Text(L("任务状态")).fontWeight(.medium).foregroundStyle(.secondary)
+        Text(L("Task status")).fontWeight(.medium).foregroundStyle(.secondary)
         FadingScrollView(.horizontal) {
           HStack(spacing: 18) {
             ForEach(columns) { list in
@@ -125,7 +125,7 @@ struct BranchGraph: View {
         }.frame(height: 22)
       }
       GridRow {
-        Text(L("分支颜色")).fontWeight(.medium).foregroundStyle(.secondary)
+        Text(L("Branch colors")).fontWeight(.medium).foregroundStyle(.secondary)
         FadingScrollView(.horizontal) {
           HStack(spacing: 4) {
             ForEach(layout.rows.sorted { $0.index < $1.index }) { row in
@@ -148,13 +148,13 @@ struct BranchGraph: View {
       Text(row.name)
       Text("\(layout.nodes[row.id]?.count ?? 0)").monospacedDigit().foregroundStyle(.secondary)
       if row.rejoinsMain {
-        Text(row.merged ? L("已合并") : L("已完成")).foregroundStyle(.secondary)
+        Text(row.merged ? L("Merged") : L("Completed")).foregroundStyle(.secondary)
       }
     }
     .foregroundStyle(row.completed ? Color.secondary : Color.primary)
     .fixedSize().padding(.horizontal, 8).frame(height: 26)
     .accessibilityElement(children: .combine)
-    .help(!row.completed && row.index != 0 && row.forkKey == nil ? L("%1$@ · 等待首个任务", row.name) : row.name)
+    .help(!row.completed && row.index != 0 && row.forkKey == nil ? L("%1$@ · Waiting for the first task", row.name) : row.name)
   }
 
   func load(_ workspace: Workspace) {
@@ -187,7 +187,7 @@ struct BranchGraph: View {
                 .buttonStyle(.plain).lineLimit(1)
                 .foregroundStyle(snapshot?.id == e.id && selectedID != nil ? Color.accentColor : .primary)
                 if let authorName {
-                  Text(L("更新人 ") + authorName)
+                  Text(L("Updated by ") + authorName)
                     .font(DaypickStyle.detail).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle).help(authorName)
                 }
@@ -277,7 +277,7 @@ struct BranchGraph: View {
       if let first = undated.first, let last = undated.last {
         let end = min(width, (ticks.first?.x ?? (width + 38)) - 38)
         if end >= 80 {
-          Text(L("未记录创建时间")).font(DaypickStyle.detail)
+          Text(L("Undated")).font(DaypickStyle.detail)
             .foregroundStyle(Color.primary.opacity(0.58)).fixedSize()
             .position(x: min(max(40, (first + last) / 2), end - 40), y: 24)
         }
@@ -334,7 +334,7 @@ struct BranchGraph: View {
       .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: active)
     }
     .buttonStyle(.plain)
-    .accessibilityLabel(item.taskLabel(columns, origin: row.name, assigneeLabels: store.assigneeLabels(item.assignees)) + (row.completed ? L("，支线已完成，只读") : ""))
+    .accessibilityLabel(item.taskLabel(columns, origin: row.name, assigneeLabels: store.assigneeLabels(item.assignees)) + (row.completed ? L(", completed branch, read-only") : ""))
     .accessibilityAddTraits(selected ? .isSelected : [])
     .onHover { inside in
       guard inside || hovered?.id == node.id else { return }

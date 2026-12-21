@@ -15,7 +15,7 @@ struct PriorityLabel: View {
       PriorityFlag(priority: priority)
       Text(L(priorities[priority]))
     }.accessibilityElement(children: .ignore)
-      .accessibilityLabel(L("%1$@优先级", L(priorities[priority])))
+      .accessibilityLabel(L("%1$@ priority", L(priorities[priority])))
   }
 }
 
@@ -46,8 +46,8 @@ struct TaskActionBar<Content: View>: View {
         }
       }
       .buttonStyle(.plain).fixedSize()
-      .accessibilityLabel(L("添加卡片")).accessibilityValue(store.hasTaskDraft ? L("有未完成的草稿") : "")
-      .help(store.hasTaskDraft ? L("继续编辑草稿  ⌘N") : L("添加卡片  ⌘N"))
+      .accessibilityLabel(L("Add Card")).accessibilityValue(store.hasTaskDraft ? L("Unfinished draft") : "")
+      .help(store.hasTaskDraft ? L("Resume draft  ⌘N") : L("Add card  ⌘N"))
       .popover(isPresented: $showing, arrowEdge: .bottom) {
         if let workspace = store.workspace {
           Composer(workspace: workspace)
@@ -93,9 +93,9 @@ struct BoardAddCard: View {
     }
     .buttonStyle(.plain)
     .onHover { hovered = $0 }
-    .accessibilityLabel(L("添加卡片，") + columns.column(status).displayName)
-    .accessibilityValue(store.hasTaskDraft ? L("有未完成的草稿") : "")
-    .help((store.hasTaskDraft ? L("继续编辑草稿") : L("添加卡片")) + " · " + columns.column(status).displayName)
+    .accessibilityLabel(L("Add card, ") + columns.column(status).displayName)
+    .accessibilityValue(store.hasTaskDraft ? L("Unfinished draft") : "")
+    .help((store.hasTaskDraft ? L("Resume draft") : L("Add Card")) + " · " + columns.column(status).displayName)
     .popover(isPresented: presented, arrowEdge: .bottom) {
       if let workspace = store.workspace {
         Composer(workspace: workspace, column: status)
@@ -170,16 +170,16 @@ private struct Composer: View {
           if let column {
             TaskStatusIcon(status: column, size: 18).help(workspace.space.boardColumns.column(column).displayName)
           }
-          TextField(L("任务名称"), text: $store.draft)
+          TextField(L("Task name"), text: $store.draft)
             .textFieldStyle(.plain).font(DaypickStyle.inputTitle).focused($focus)
             .onSubmit(start)
-            .help(L("回车选择主线和任务选项，⌘↩ 快速添加。可输入 明天 15:00 高 // 备注"))
+            .help(L("Return opens task options. Press ⌘↩ to add quickly. Try tomorrow 15:00 P1 // notes"))
           Button {
             dismiss()
           } label: {
             Image(systemName: "xmark").font(.callout.weight(.semibold))
               .foregroundStyle(.secondary).frame(width: 24, height: 24)
-          }.buttonStyle(MenuRow()).help(L("收起并保留草稿")).accessibilityLabel(L("收起添加卡片"))
+          }.buttonStyle(MenuRow()).help(L("Collapse and keep draft")).accessibilityLabel(L("Collapse card editor"))
         }.padding(.leading, 6)
         if let error = store.entryError {
           Text(error).font(.caption).foregroundStyle(.red)
@@ -194,7 +194,7 @@ private struct Composer: View {
           }
           .buttonStyle(.plain).keyboardShortcut(.return, modifiers: .command)
           .disabled(store.draft.clean.isEmpty || field == .deadline)
-          .help(store.composerDeadline == nil ? L("请设置截止时间  ⌘↩") : L("添加任务  ⌘↩")).accessibilityLabel(L("确认添加任务"))
+          .help(store.composerDeadline == nil ? L("Set a deadline  ⌘↩") : L("Add task  ⌘↩")).accessibilityLabel(L("Confirm new task"))
         }
       }
       .padding(12)
@@ -224,20 +224,20 @@ private struct Composer: View {
   }
 
   @ViewBuilder private var controls: some View {
-    icon(.main, "square.stack", "square.stack.fill", L("主线"), line?.displayLineTitle)
+    icon(.main, "square.stack", "square.stack.fill", L("Main line"), line?.displayLineTitle)
     if let line, line.branches.count > 1 {
-      icon(.branch, "arrow.triangle.branch", nil, L("支线"), branch?.name)
+      icon(.branch, "arrow.triangle.branch", nil, L("Branch"), branch?.name)
     }
-    icon(.assignee, "person.2", "person.2.fill", L("负责人"),
+    icon(.assignee, "person.2", "person.2.fill", L("Assignees"),
       store.draftAssignees.isEmpty ? nil : store.assigneeLabels(store.draftAssignees))
     icon(
-      .deadline, "calendar", "calendar.circle.fill", L("截止时间（必填）"),
+      .deadline, "calendar", "calendar.circle.fill", L("Deadline (required)"),
       store.composerDeadline.map(Clock.stamp))
-    icon(.priority, "flag", "flag.fill", L("优先级"), L(priorities[store.priority]))
+    icon(.priority, "flag", "flag.fill", L("Priority"), L(priorities[store.priority]))
       .tint(priorityTints[store.priority])
     icon(
-      .tags, "tag", "tag.fill", L("标签"),
-      store.tags.isEmpty ? nil : store.tags.map(\.name).joined(separator: L("、")))
+      .tags, "tag", "tag.fill", L("Tags"),
+      store.tags.isEmpty ? nil : store.tags.map(\.name).joined(separator: L("List separator")))
   }
 
   private func icon(
@@ -270,8 +270,8 @@ private struct Composer: View {
     }
     .buttonStyle(MenuRow(selected: field == option))
     .disabled(store.preparingPanel)
-    .accessibilityLabel(name).accessibilityValue(value ?? L("未设置"))
-    .help(value.map { name + " · " + $0 } ?? L("选择%1$@", name))
+    .accessibilityLabel(name).accessibilityValue(value ?? L("Not set"))
+    .help(value.map { name + " · " + $0 } ?? L("Choose %1$@", name))
   }
 
   @ViewBuilder private func panel(_ field: Field) -> some View {
@@ -280,9 +280,9 @@ private struct Composer: View {
       let options = workspace.lines.map { line in
         Choice(
           id: line.id, text: line.displayLineTitle,
-          detail: line.branches.count > 1 ? L("%1$@ 条支线", line.branches.count - 1) : "")
+          detail: line.branches.count > 1 ? L("Branches · %1$@", line.branches.count - 1) : "")
       }
-      ChoicePanel(title: L("选择主线"), options: options, selected: line?.id) { id in
+      ChoicePanel(title: L("Choose Main Line"), options: options, selected: line?.id) { id in
         guard let chosen = workspace.lines.first(where: { $0.id == id }) else { return }
         let keep = line?.id == id ? branch?.id : nil
         store.taskTarget = Selection(repoId: id, branchId: keep ?? "main")
@@ -291,9 +291,9 @@ private struct Composer: View {
     case .branch:
       if let line {
         let options =
-          [Choice(id: "main", text: L("不选支线"), detail: L("留在主线"))]
+          [Choice(id: "main", text: L("No branch"), detail: L("Keep on main line"))]
           + line.branches.dropFirst().map { Choice(id: $0.id, text: $0.name) }
-        ChoicePanel(title: L("选择支线"), options: options, selected: branch?.id ?? "main") { id in
+        ChoicePanel(title: L("Choose Branch"), options: options, selected: branch?.id ?? "main") { id in
           store.taskTarget = Selection(repoId: line.id, branchId: id)
           advance(afterBranch)
         }
@@ -312,7 +312,7 @@ private struct Composer: View {
       let options = priorityOrder.map {
         Choice(id: String($0), text: L(priorities[$0]), flag: $0)
       }
-      ChoicePanel(title: L("优先级"), options: options, selected: String(store.priority)) { id in
+      ChoicePanel(title: L("Priority"), options: options, selected: String(store.priority)) { id in
         store.draftPriority = Int(id)
         advance(.tags)
       }

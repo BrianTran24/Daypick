@@ -65,17 +65,17 @@ enum WorkspaceValidation {
       ids = Set(BoardColumn.defaults.map(\.id))
     } else {
       let columns = line["columns"].rows
-      guard columns.count >= BoardColumn.defaults.count else { throw Issue(L("看板列表不完整")) }
+      guard columns.count >= BoardColumn.defaults.count else { throw Issue(L("Incomplete board lists.")) }
       var names = Set<String>()
       for (index, column) in columns.enumerated() {
         guard let id = column["id"].integer, (0...9_007_199_254_740_991).contains(id),
           ids.insert(id).inserted, index >= BoardColumn.defaults.count || id == index
-        else { throw Issue(L("无效的看板列")) }
+        else { throw Issue(L("Invalid board list.")) }
         guard let name = column["name"].text, !name.isEmpty, name.clean == name,
-          !name.contains("\n"), !name.contains("\r") else { throw Issue(L("请填写列表名称")) }
-        guard names.insert(name.lowercased()).inserted else { throw Issue(L("列表名称已存在")) }
+          !name.contains("\n"), !name.contains("\r") else { throw Issue(L("Enter a list name.")) }
+        guard names.insert(name.lowercased()).inserted else { throw Issue(L("A list with this name already exists.")) }
         guard BoardColumn.icons.contains(where: { $0.0 == column["icon"].text })
-        else { throw Issue(L("请选择列表图标")) }
+        else { throw Issue(L("Choose a list icon.")) }
       }
     }
     let order = line["columnOrder"]
@@ -100,6 +100,7 @@ enum WorkspaceValidation {
       let story = line.storyID
       try check(stories[story] == nil || stories[story] == name)
       stories[story] = name
+      // "默认主线" is the stored fallback title (Default main line).
       try check(titles[story, default: []].insert(line["lineName"].text ?? "默认主线").inserted)
       let statuses = try columns(line)
       if line["tagPresets"] != .missing {

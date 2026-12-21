@@ -20,20 +20,20 @@ struct MergeReview {
 extension SyncService {
   private func read(_ git: GitStore, password: String) throws -> RemoteVersion {
     let remote = try git.readSnapshot()
-    guard let head = remote["head"] else { throw Issue(L("仓库数据不完整。")) }
+    guard let head = remote["head"] else { throw Issue(L("Repository data is incomplete.")) }
     let catalog = try RepositoryCatalog(git: git, head: head, password: password)
     return RemoteVersion(head: head, content: try catalog.content(nil, git: git, password: password).json)
   }
 
   func invitedSnapshot(root: URL, address: String, password: String) throws -> RemoteVersion {
     let git = try open(root, address)
-    guard try git.hasSnapshot() else { throw Issue(L("仓库里没有可载入的数据。")) }
+    guard try git.hasSnapshot() else { throw Issue(L("No workspace data found in this repository.")) }
     return try read(git, password: password)
   }
 
   func load(root: URL, address: String, password: String) throws -> RemoteVersion {
     guard let version = try update(root: root, address: address, after: nil, password: password)
-    else { throw Issue(L("仓库里没有可载入的数据。")) }
+    else { throw Issue(L("No workspace data found in this repository.")) }
     return version
   }
 
@@ -43,7 +43,7 @@ extension SyncService {
     let git = try open(root, address)
     let head = try git.remoteHead()
     guard head != known else { return nil }
-    guard head != nil else { throw Issue(L("仓库中的同步分支已移除，请检查仓库。")) }
+    guard head != nil else { throw Issue(L("The sync branch was removed. Check the repository.")) }
     let pass = try password(address, typed: typed)
     do { return try read(git, password: pass) } catch is Vault.AuthenticationFailure
       where typed.isEmpty
@@ -72,7 +72,7 @@ extension SyncService {
       if remote.content == content { return .saved(remote.head) }
       if !canManageStories { try Self.requireUnchangedStories(from: remote.content, in: content, adding: story) }
     } else if base != nil {
-      throw Issue(L("仓库中的同步分支已移除，未提交本机数据。"))
+      throw Issue(L("The sync branch was removed. Local changes weren’t pushed."))
     }
     let data = try Vault.seal(content, password: pass)
     return .saved(try git.push(data, base: base ?? ""))
@@ -82,9 +82,9 @@ extension SyncService {
 extension Store {
   func loadInvitation(_ path: String, password: String) async throws {
     guard let viewer = inbox.viewer, awaitingConnection.contains(path) else {
-      throw Issue(L("邀请已变更或失效，请检查最新列表。"))
+      throw Issue(L("The invitation changed or expired. Review the updated list."))
     }
-    guard password.clean.utf16.count >= 12 else { throw Issue(L("请输入至少 12 个字符的加密口令。")) }
+    guard password.clean.utf16.count >= 12 else { throw Issue(L("Use a passphrase of at least 12 characters.")) }
     let service = syncService, root = root
     let address = try GitHubRepository(path).https
     guard profile.usesBrowser(for: address) else { throw MemberService.InvalidCredential() }
@@ -93,7 +93,7 @@ extension Store {
     }.value
     try Task.checkCancellation()
     guard inbox.viewer == viewer, awaitingConnection.contains(path) else {
-      throw Issue(L("邀请已变更或失效，请检查最新列表。"))
+      throw Issue(L("The invitation changed or expired. Review the updated list."))
     }
     // An invitation may only add an existing snapshot. Never initialize or publish a local story.
     let checked = try query("preview", ["content": remote.content])
@@ -127,32 +127,32 @@ extension Store {
     defer { cancelReview() }
     for info in connections {
       guard !Task.isCancelled, let address = info.address else { break }
-      var row = RepositoryReport(info: info, message: L("已同步"))
+      var row = RepositoryReport(info: info, message: L("Synced"))
       do {
         if info.paused {
-          row.message = L("已退出全部共享故事")
+          row.message = L("You’ve left all shared stories")
         } else if operation == .update {
           let changed = try await updateStories(info, allowConversion: converting.contains(address))
-          row.message = changed ? L("已更新") : L("已是最新")
+          row.message = changed ? L("Updated") : L("Up to date")
         } else if operation == .submit {
           if try await submitChanges(for: address) {
-            row.message = L("已提交共享故事的修改。")
+            row.message = L("Changes to shared stories pushed.")
           } else if info.hasUpdate {
-            row.message = L("仓库有更新")
+            row.message = L("Repository update available")
           }
         } else if let version = try await previewUpdate(info) {
           let lines = try JSONDecoder().decode([Space].self, from: Data((mergeReview?.result.content ?? version.content).utf8))
             .filter { !(info.leftStoryIDs ?? []).contains($0.storyID) }
           var seen = Set<String>()
           let names = lines.filter { seen.insert($0.storyID).inserted }.map(\.name)
-          let summary = L("%1$@ 个故事、%2$@ 条主线、%3$@ 项任务。", names.count, lines.count,
+          let summary = L("Stories (%1$@), main lines (%2$@), tasks (%3$@).", names.count, lines.count,
             lines.flatMap(\.branches).flatMap(\.tasks).count)
-          row.message = (mergeReview == nil ? L("仓库中有 ") : L("合并后有 ")) + summary
-            + names.prefix(5).joined(separator: L("、")) + (names.count > 5 ? "…" : "")
+          row.message = (mergeReview == nil ? L("Repository · ") : L("After merging · ")) + summary
+            + names.prefix(5).joined(separator: L("List separator")) + (names.count > 5 ? "…" : "")
           row.update = version
           row.review = mergeReview
         } else if hasChanges(in: info) {
-          row.message = L("共享故事有未提交的修改")
+          row.message = L("Shared stories have unpublished changes")
         }
       } catch {
         row.failed = true

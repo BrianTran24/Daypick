@@ -5,7 +5,7 @@ final class WorkspaceMerge {
   typealias Value = OrderedJSON
   private var localWins = 0, remoteWins = 0, ties = 0
   private var conflict: Issue {
-    Issue(L("两端对故事或支线做了不兼容的修改，无法自动合并。两份数据均已保留。"))
+    Issue(L("Incompatible changes to stories or branches can’t be merged automatically. Both copies have been kept."))
   }
 
   // A deadline, placement or assignment must never be split between devices.
@@ -45,13 +45,13 @@ final class WorkspaceMerge {
 
   private func timestamp(_ value: Value) throws -> Int {
     if value == .missing { return 0 }
-    guard value.positiveTime, let n = value.integer else { throw Issue(L("修改时间无效，已停止合并。")) }
+    guard value.positiveTime, let n = value.integer else { throw Issue(L("Merge stopped due to an invalid timestamp.")) }
     return n
   }
 
   private func localIsNewer(_ a: Int, _ b: Int) throws -> Bool {
     guard a > 0 && b > 0 else {
-      throw Issue(L("同一项修改缺少时间记录，无法判断先后。两份数据均已保留。"))
+      throw Issue(L("Missing timestamps prevent determining the latest edit. Both copies have been kept."))
     }
     if a == b { ties += 1 } else if a > b { localWins += 1 } else { remoteWins += 1 }
     return a > b

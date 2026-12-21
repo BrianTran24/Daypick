@@ -3,8 +3,8 @@ import SwiftUI
 private func storyOwner(_ repo: GitHubRepository, directory: MemberDirectory?, label: String) -> some View {
   GitHubAvatar(source: AvatarSource(repository: repo, directory: directory), size: 17, displayName: label)
     .fixedSize()
-    .help(L("故事所有者 %1$@", label))
-    .accessibilityLabel(L("故事所有者 %1$@", label))
+    .help(L("Story owner %1$@", label))
+    .accessibilityLabel(L("Story owner %1$@", label))
 }
 
 struct StoryMenu: View {
@@ -21,7 +21,7 @@ struct StoryMenu: View {
       HStack(spacing: 6) {
         if workspace.sharingCurrentStory && owner == nil {
           Image(systemName: "person.2.fill").font(.caption).foregroundStyle(.secondary)
-            .accessibilityLabel(L("共享故事"))
+            .accessibilityLabel(L("Shared Stories"))
         }
         Text(workspace.space.name)
           .font(DaypickStyle.title.weight(.semibold))
@@ -31,7 +31,7 @@ struct StoryMenu: View {
           .accessibilityHidden(true)
       }.padding(.horizontal, 7).modifier(ToolbarTarget()).frame(maxWidth: 170)
     }.buttonStyle(.plain).fixedSize()
-      .help(ownerName.map { L("切换故事 · 所有者 %1$@", $0) } ?? L("切换故事"))
+      .help(ownerName.map { L("Switch story · Owner %1$@", $0) } ?? L("Switch Story"))
       .popover(isPresented: $showing, arrowEdge: .bottom) {
         StoryOptions(stories: workspace.stories, current: workspace.space.storyID) { story, panel in
           showing = false
@@ -84,7 +84,7 @@ private struct StoryOptions: View {
       }
       .frame(height: CGFloat(min(9, stories.count)) * rowHeight)
       .scrollBounceBehavior(.basedOnSize)
-      action(L("新增故事"), "plus") { choose(nil, .create(.story)) }
+      action(L("New Story"), "plus") { choose(nil, .create(.story)) }
         .onHover { inside in
           if inside { pending = .close } else if pending == .close { pending = nil }
         }
@@ -143,8 +143,8 @@ private struct StoryOptions: View {
 
   private func storyRow(_ story: Story) -> some View {
     let source = store.scope(of: story.id)
-    let label = store.connections.count > 1 ? source.repository?.path ?? L("共享") : L("共享")
-    let scope = source.needsScope ? L("待确认") : source.shares(story.id) ? label : L("本机")
+    let label = store.connections.count > 1 ? source.repository?.path ?? L("Shared") : L("Shared")
+    let scope = source.needsScope ? L("Awaiting Confirmation") : source.shares(story.id) ? label : L("Local")
     let owner = source.otherOwner(of: story.id, viewer: store.viewer(for: source))
     let ownerName = owner.map(store.profile.repositoryOwnerName)
     let active = actionID == story.id
@@ -167,11 +167,11 @@ private struct StoryOptions: View {
               .lineLimit(1).truncationMode(.middle).frame(maxWidth: store.connections.count > 1 ? 136 : nil, alignment: .trailing).help(scope)
           }
         }.padding(.leading, 9).frame(height: rowHeight).contentShape(Rectangle())
-      }.accessibilityLabel(story.name + L("，") + scope + (ownerName.map { L("，") + L("故事所有者 %1$@", $0) } ?? ""))
+      }.accessibilityLabel(story.name + L(", ") + scope + (ownerName.map { L(", ") + L("Story owner %1$@", $0) } ?? ""))
       .accessibilityAddTraits(
         story.id == current ? .isSelected : []
       )
-      .accessibilityAction(named: L("显示操作")) { showActions(story.id) }
+      .accessibilityAction(named: L("Show actions")) { showActions(story.id) }
       .onKeyPress(.rightArrow) {
         showActions(story.id)
         return .handled
@@ -197,16 +197,16 @@ private struct StoryOptions: View {
     VStack(alignment: .leading, spacing: 0) {
       let source = store.scope(of: story.id)
       if source.canRename(story.id, viewer: store.viewer(for: source)) {
-        action(L("编辑"), "pencil") { perform(.create(.editStory(story))) }
+        action(L("Edit"), "pencil") { perform(.create(.editStory(story))) }
       }
-      action(L("新建主线"), "plus") { perform(.create(.line(story.id))) }
+      action(L("New Main Line"), "plus") { perform(.create(.line(story.id))) }
       if let association = store.repositoryAssociationPanel(for: story.id) {
-        action(L("关联仓库…"), "link") { perform(association) }
+        action(L("Link Repository…"), "link") { perform(association) }
       }
       if showsLeave(story.id) {
-        action(L("退出故事"), "rectangle.portrait.and.arrow.right") { perform(.leaveStory(story)) }
+        action(L("Leave Story"), "rectangle.portrait.and.arrow.right") { perform(.leaveStory(story)) }
       } else if showsDelete(story.id) {
-        action(L("删除"), "trash") { perform(.deleteStory(story)) }.foregroundStyle(.red)
+        action(L("Delete"), "trash") { perform(.deleteStory(story)) }.foregroundStyle(.red)
       }
     }
     .frame(width: 128).padding(DaypickStyle.menuPadding).font(DaypickStyle.body)

@@ -12,7 +12,7 @@ struct LiveHost: View {
 
   var body: some View {
     Group {
-      if let content { content.id(generation) } else { ProgressView(L("编译 Daypick Live…")) }
+      if let content { content.id(generation) } else { ProgressView(L("Building Daypick Live…")) }
     }
     .overlay(alignment: .bottom) {
       if let failure { Text(failure).padding().background(.regularMaterial, in: Capsule()) }
@@ -36,14 +36,14 @@ struct LiveHost: View {
     guard dlopen(url.path, RTLD_NOW | RTLD_LOCAL) != nil,
       let factory = NSClassFromString(module + ".Factory") as? LiveFactory.Type
     else {
-      failure = L("无法载入预览，请查看开发终端")
+      failure = L("Couldn’t load the preview. Check the development console.")
       if let error = dlerror() { print(String(cString: error)) }
       return
     }
     content = factory.makeView()
     generation = next
     failure = nil
-    print("已载入界面 #\(next) · PID \(getpid())")
+    print("Loaded interface #\(next) · PID \(getpid())")
     fflush(stdout)
   }
 }

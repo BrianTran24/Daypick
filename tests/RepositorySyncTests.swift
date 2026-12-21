@@ -1401,7 +1401,7 @@ extension MemberService {
         try secrets.read(repo.path, allowingInteraction: false).flatMap(CollaborationTokenKind.init(savedToken:))
       }.value
     } catch {
-      throw Issue(L("无法从本机钥匙串读取 GitHub 令牌。"))
+      throw Issue(L("Can’t read the GitHub token from Keychain."))
     }
   }
 }

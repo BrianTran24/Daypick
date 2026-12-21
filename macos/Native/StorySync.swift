@@ -55,10 +55,10 @@ struct RepositoryCatalog {
     let hasStory = directory.stories.contains { $0.id == story }
     switch choice {
     case .publishNew:
-      guard !hasStory else { throw Issue(L("此仓库已有同一编号的故事，无法安全地再发布一份。")) }
+      guard !hasStory else { throw Issue(L("This repository already contains a story with this ID. Publishing another copy would be unsafe.")) }
     case .existing(let id):
-      guard id == story else { throw Issue(L("故事编号不同，无法安全关联。")) }
-      guard hasStory else { throw Issue(L("故事已变更，请重新选择")) }
+      guard id == story else { throw Issue(L("The story IDs differ, so these stories cannot safely be linked.")) }
+      guard hasStory else { throw Issue(L("The story has changed. Select it again.")) }
     }
   }
 
@@ -147,7 +147,7 @@ struct RepositoryCatalog {
 }
 
 struct LegacyConversion: LocalizedError {
-  var errorDescription: String? { L("首次写入会把旧快照转换为独立加密的故事，请所有协作者升级客户端。") }
+  var errorDescription: String? { L("The first write converts the older snapshot to individually encrypted stories. All collaborators will need the updated app.") }
 }
 
 struct StoryUpdate {
@@ -180,7 +180,7 @@ extension SyncService {
       let rows = try catalog.content(Set(members), git: git, password: password).rows
       let groups = Dictionary(grouping: rows, by: \.storyID)
       for id in members where Vault.hash(OrderedJSON.array(groups[id] ?? []).json) != bases[id]?.hash {
-        throw Issue(L("无法确认上次同步的内容，已停止合并。"))
+        throw Issue(L("Merge stopped because the last synced content couldn’t be verified."))
       }
       result += rows
     }
@@ -241,7 +241,7 @@ extension SyncService {
     let pass = try password(address, typed: typed)
     guard pass.clean.utf16.count >= 12 else {
       if typed.isEmpty { throw NeedsPassword() }
-      throw Issue(L("请输入至少 12 个字符的加密口令。"))
+      throw Issue(L("Use a passphrase of at least 12 characters."))
     }
     do { return try RepositoryCatalog(git: git, head: head, password: pass) }
     catch is Vault.AuthenticationFailure where typed.isEmpty { throw NeedsPassword() }
@@ -251,10 +251,10 @@ extension SyncService {
     adding: Set<String>, joining: Set<String>, owner: Bool, expected: String?,
     allowConversion: Bool, only: String? = nil, matchingExisting: Bool = false,
     signature: RepositorySignature? = nil) throws -> StoryUpdate {
-    guard let address = info.address else { throw Issue(L("请先连接仓库。")) }
+    guard let address = info.address else { throw Issue(L("Connect a repository first.")) }
     let git = try open(root, address)
     let pass = try password(address, typed: typed)
-    guard pass.clean.utf16.count >= 12 else { throw Issue(L("请输入至少 12 个字符的加密口令。")) }
+    guard pass.clean.utf16.count >= 12 else { throw Issue(L("Use a passphrase of at least 12 characters.")) }
     let repo: RepositoryCatalog
     do {
       repo = try RepositoryCatalog(git: git, head: git.remoteHead() ?? "", password: pass)
@@ -262,9 +262,9 @@ extension SyncService {
     // A new story elsewhere must not force this user to re-open the picker.
     // A newly initialized or removed branch still requires fresh confirmation.
     if let expected, expected.isEmpty != repo.head.isEmpty {
-      throw Issue(L("仓库已更新，请重新选择故事。"))
+      throw Issue(L("The repository changed. Choose stories again."))
     }
-    if repo.head.isEmpty && info.head != nil { throw Issue(L("仓库中的同步分支已移除，请检查仓库。")) }
+    if repo.head.isEmpty && info.head != nil { throw Issue(L("The sync branch was removed. Check the repository.")) }
     let linked = info.remoteStoryIDs
     // Joining is a read of the selected stories. Existing links keep both their
     // pending local edits and their own last-applied remote revisions.
@@ -273,25 +273,25 @@ extension SyncService {
     let active = joiningOnly ? [] : (only.map { linked.intersection([$0]) } ?? linked)
     let matching = matchingExisting ? Set([only].compactMap { $0 }) : []
     if let only, !joining.isEmpty || (adding != [only] && matching.isEmpty && !(adding.isEmpty && linked.contains(only))) {
-      throw Issue(L("故事已变更，请重新选择"))
+      throw Issue(L("The story has changed. Select it again."))
     }
     let ids = Set(repo.directory.stories.map(\.id))
     let selected = active.union(joining).union(matching)
     guard joining.isSubset(of: ids), joining.isDisjoint(with: linked),
       matching.isSubset(of: ids), matching.isDisjoint(with: linked),
       adding.isDisjoint(with: ids.union(active)), !selected.isEmpty || !adding.isEmpty
-    else { throw Issue(L("此故事与仓库中已有的故事冲突，无法关联。")) }
+    else { throw Issue(L("This story conflicts with an existing story in this repository.")) }
     typealias Value = OrderedJSON
     let allRows = try Value(local).rows
     let myRows = joiningOnly ? [] : allRows.filter { only == nil || $0.storyID == only }
     let mine = Dictionary(grouping: myRows, by: \.storyID)
     guard Set(mine.keys).isSubset(of: active.union(adding).union(matching)), adding.isSubset(of: Set(mine.keys)) else {
-      throw Issue(L("故事已变更，请重新选择"))
+      throw Issue(L("The story has changed. Select it again."))
     }
     let remote: Value
     if let id = matching.first {
       guard let content = try repo.matchingContent(id, local: myRows, git: git, password: pass) else {
-        throw Issue(L("本机故事与仓库故事的内容不同，无法安全关联。两边的内容均已保留。"))
+        throw Issue(L("The local story differs from the repository story. Both copies have been kept."))
       }
       remote = content
     } else {
@@ -319,7 +319,7 @@ extension SyncService {
         base = Dictionary(grouping: try Value(previous).rows, by: \.storyID)
       }
     } else if !repo.head.isEmpty && !active.isEmpty {
-      throw Issue(L("仓库已更新，请重新选择故事。"))
+      throw Issue(L("The repository changed. Choose stories again."))
     }
 
     var changed = Set<String>()
@@ -333,7 +333,7 @@ extension SyncService {
       else if there == old || here == there { result = here }
       else {
         guard !old.isEmpty && !here.isEmpty && !there.isEmpty else {
-          throw Issue(L("两端对故事或支线做了不兼容的修改，无法自动合并。两份数据均已保留。"))
+          throw Issue(L("Incompatible changes to stories or branches can’t be merged automatically. Both copies have been kept."))
         }
         let merged = try WorkspaceMerge().merge(base: .array(old), local: .array(here), remote: .array(there))
         guard let content = merged["content"].text else { throw Value.invalid }

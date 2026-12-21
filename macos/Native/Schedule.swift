@@ -12,7 +12,7 @@ struct DateButtons: View {
         store.day = Clock.add(store.day, delta, unit)
         onNavigate()
       }
-      Button(L("今天")) {
+      Button(L("Today")) {
         store.day = Date()
         onNavigate()
         onToday()
@@ -65,8 +65,8 @@ struct Schedule: View {
       TaskActionBar {
         DateButtons(unit: range.unit, label: periodTitle(range), onToday: { store.period = 0 })
         Spacer(minLength: 0)
-        Switcher(title: L("日历视图"), options: [0, 1, 2], selection: $store.period) {
-          [L("日"), L("周"), L("月")][$0]
+        Switcher(title: L("Calendar view"), options: [0, 1, 2], selection: $store.period) {
+          [L("Day"), L("Week"), L("Month")][$0]
         }
       }
       VStack(spacing: 8) {

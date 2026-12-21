@@ -17,10 +17,10 @@ struct Heatmap: View {
   var body: some View {
     VStack(spacing: 12) {
       TaskActionBar {
-        DateButtons(unit: .year, label: L("%1$@ 年", data.year),
+        DateButtons(unit: .year, label: L("%1$@", data.year),
           onNavigate: { dayOnly = false }, onToday: { dayOnly = true })
         Spacer(minLength: 0)
-        Text(L("全年 %1$@ 项到期", data.deadlineCount))
+        Text(L("Due this year · %1$@", data.deadlineCount))
           .font(DaypickStyle.detail).foregroundStyle(.secondary).lineLimit(1)
       }
       GeometryReader { geo in
@@ -32,7 +32,7 @@ struct Heatmap: View {
             }
             controls
             if data.items.isEmpty {
-              Text(L("没有任务")).foregroundStyle(.secondary).padding(.top, 8)
+              Text(L("No tasks")).foregroundStyle(.secondary).padding(.top, 8)
             } else {
               LazyVStack(alignment: .leading, spacing: 16) {
                 ForEach(data.sections(by: dimension, columns: columns)) { group in
@@ -50,8 +50,8 @@ struct Heatmap: View {
 
   private var controls: some View {
     HStack(spacing: 10) {
-      Switcher(title: L("分组维度"), options: HeatmapDimension.allCases,
-        selection: $dimension, expand: true) { L($0.rawValue) }
+      Switcher(title: L("Group by"), options: HeatmapDimension.allCases,
+        selection: $dimension, expand: true) { $0.title }
         .frame(width: Localization.shared.language == .simplified ? 212 : 248)
       if let day = data.selectedDay {
         HStack(spacing: 4) {
@@ -60,22 +60,22 @@ struct Heatmap: View {
             store.page = .calendar
           } label: {
             Label(day, systemImage: "calendar").font(DaypickStyle.detail).monospacedDigit()
-          }.help(L("在日历查看"))
+          }.help(L("Show in Calendar"))
           Button { dayOnly = false } label: {
             Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
               .frame(width: 20, height: 24)
-          }.accessibilityLabel(L("清除日期筛选")).help(L("清除日期筛选"))
+          }.accessibilityLabel(L("Clear date filter")).help(L("Clear date filter"))
         }
         .buttonStyle(.plain)
       }
       Spacer(minLength: 0)
       HStack(spacing: 5) {
-        Text(L("少"))
+        Text(L("Less"))
         ForEach(1...4, id: \.self) { i in
           RoundedRectangle(cornerRadius: 2).fill(.tint.opacity(heatIntensity(i)))
             .frame(width: 10, height: 10)
         }
-        Text(L("多"))
+        Text(L("More"))
       }.font(DaypickStyle.detail).foregroundStyle(.secondary)
     }
   }
@@ -125,7 +125,7 @@ private struct HeatmapGrid: View {
     if key.hasPrefix(data.year) {
       let count = data.counts[key, default: 0]
       let selected = key == data.selectedDay
-      let label = L("%1$@ · %2$@ 项任务", key, count)
+      let label = L("%1$@ · Tasks · %2$@", key, count)
       Button { select(day) } label: {
         RoundedRectangle(cornerRadius: 3)
           .fill(count == 0 ? AnyShapeStyle(.primary.opacity(0.06))
@@ -164,11 +164,11 @@ private struct HeatmapSection: View {
             Text(name)
           } else {
             Image(systemName: "person.crop.circle").font(.system(size: 17)).foregroundStyle(.secondary)
-            Text(L("未指派"))
+            Text(L("Unassigned"))
           }
         case .priority(let level):
           PriorityFlag(priority: level)
-          Text(L("%1$@优先级", L(priorities[level])))
+          Text(L("%1$@ priority", L(priorities[level])))
         case .status(let status):
           TaskStatusIcon(status: status, size: 18)
           Text(columns.column(status).displayName)

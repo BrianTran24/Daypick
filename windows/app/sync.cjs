@@ -5,12 +5,12 @@ const { check, text, storyID, validate, same, merge } = require('./model.cjs')
 const { sha } = require('./github.cjs')
 const limit = 32 * 1024 * 1024
 function key(pass, salt) {
-  check(typeof pass === 'string' && pass.trim().length >= 12, '请输入至少 12 个字符的工作区加密口令。')
+  check(typeof pass === 'string' && pass.trim().length >= 12, 'Enter a workspace passphrase of at least 12 characters.')
   return derive(pass.normalize('NFC'), salt, 600000, 32, 'sha256')
 }
 async function seal(value, pass) {
   const clear = Buffer.from(JSON.stringify({ version: 1, repos: value }))
-  check(clear.length + 48 <= limit, '工作区超过 32 MB。')
+  check(clear.length + 48 <= limit, 'The workspace exceeds 32 MB.')
   const head = Buffer.concat([Buffer.from('DPK1'), crypto.randomBytes(28)])
   const c = crypto.createCipheriv('aes-256-gcm', await key(pass, head.subarray(4, 20)), head.subarray(20))
   c.setAAD(head)
@@ -19,7 +19,7 @@ async function seal(value, pass) {
 async function open(bytes, pass) {
   check(
     bytes.length > 48 && bytes.length <= limit && bytes.subarray(0, 4).toString() === 'DPK1',
-    '不支持的加密格式。',
+    'Unsupported encryption format.',
   )
   const d = crypto.createDecipheriv(
     'aes-256-gcm',
@@ -32,12 +32,12 @@ async function open(bytes, pass) {
   try {
     raw = Buffer.concat([d.update(bytes.subarray(32, -16)), d.final()]).toString('utf8')
   } catch {
-    throw Error('口令不正确或加密文件已损坏，未更改数据。')
+    throw Error('The passphrase is incorrect or the encrypted file is damaged. Nothing was changed.')
   }
   const record = JSON.parse(raw, (_, v) => {
     check(
       typeof v !== 'number' || (Number.isFinite(v) && (!Number.isInteger(v) || Number.isSafeInteger(v))),
-      '数值超出兼容范围，未更改数据。',
+      'A value is outside the compatible range. Nothing was changed.',
     )
     return v
   })
@@ -81,7 +81,7 @@ function names(dir) {
   )
 }
 async function catalog(repo, pass) {
-  check(typeof pass === 'string' && pass.trim().length >= 12, '请输入至少 12 个字符的工作区加密口令。')
+  check(typeof pass === 'string' && pass.trim().length >= 12, 'Enter a workspace passphrase of at least 12 characters.')
   const head = await repo.head()
   if (!head) return { head, index: { format: 2, stories: [], order: [] } }
   const raw = await open(await repo.read(head), pass)
@@ -95,7 +95,7 @@ async function catalog(repo, pass) {
 }
 async function readStory(repo, pass, cat, id) {
   const entry = cat.index.stories.find((s) => s.id === id)
-  check(entry, '仓库中的故事已移除，本机内容已保留。')
+  check(entry, 'The story was removed from the repository. Your local copy was kept.')
   const lines = cat.legacy
     ? cat.legacy.filter((l) => storyID(l) === id)
     : validate(await open(await repo.read(entry.revision), pass))
@@ -104,12 +104,12 @@ async function readStory(repo, pass, cat, id) {
       entry.lines,
       lines.map((l) => l.id),
     ) && lines.every((l) => storyID(l) === id && l.name === entry.name),
-    '故事与仓库目录不一致。',
+    'The story doesn’t match the repository catalog.',
   )
   return lines
 }
 async function write(repo, pass, cat, lines, signature) {
-  check(!cat.legacy, '旧版整库快照仅支持读取。请先在 Mac 上完成升级，再同步。')
+  check(!cat.legacy, 'The legacy full-repository snapshot is read-only. Upgrade on your Mac first, then sync.')
   const index = structuredClone(cat.index)
   let parent = cat.head
   if (lines) {
@@ -130,7 +130,7 @@ async function write(repo, pass, cat, lines, signature) {
   if (signature) {
     check(
       signatureOK(signature.name) && Number.isSafeInteger(signature.id) && signature.id > 0,
-      '署名应为 1 到 40 个字符。',
+      'A signature must be 1 to 40 characters.',
     )
     index.signatures = { ...index.signatures, [String(signature.id)]: signature.name }
   }
@@ -145,12 +145,12 @@ async function synchronize(repo, pass, link, local, canWrite, otherLines = []) {
   check(result.every((line) => storyID(line) === link.id))
   check(
     result.every((line) => line.name === remote[0].name && line.nameChangedAt === remote[0].nameChangedAt),
-    '共享故事名称已变化，请在 Mac 核对后重新同步。',
+    'The shared story name has changed. Check it on your Mac, then sync again.',
   )
   validate([...otherLines, ...result])
   const changed = !same(remote, result)
   if (changed) {
-    check(canWrite, '当前账号没有写入权限，本机修改已保留。')
+    check(canWrite, 'This account doesn’t have write access. Your local changes were kept.')
     await write(repo, pass, cat, result)
   }
   return { lines: result, signatures: names(cat.index), changed }

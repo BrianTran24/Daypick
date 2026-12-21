@@ -24,7 +24,7 @@ private func run(_ tool: String, _ args: [String]) throws {
   task.arguments = args
   try task.run()
   task.waitUntilExit()
-  if task.terminationStatus != 0 { throw LaunchError(errorDescription: "\(tool) 退出码 \(task.terminationStatus)") }
+  if task.terminationStatus != 0 { throw LaunchError(errorDescription: "\(tool) exited with code \(task.terminationStatus)") }
 }
 
 private func swift(_ args: [String]) throws {
@@ -101,12 +101,12 @@ private struct Revision: Equatable {
     // Never load a generation built from files that changed mid-compile.
     guard try Revision().views == views else { return }
     try String(generation).write(to: temp.appendingPathComponent("ready"), atomically: true, encoding: .utf8)
-    print("界面编译 #\(generation) · \(String(format: "%.1f", -start.timeIntervalSinceNow))s")
+    print("Interface build #\(generation) · \(String(format: "%.1f", -start.timeIntervalSinceNow))s")
   }
 }
 
 private func launch() throws {
-  guard fm.changeCurrentDirectoryPath(root.path) else { throw LaunchError(errorDescription: "找不到项目目录") }
+  guard fm.changeCurrentDirectoryPath(root.path) else { throw LaunchError(errorDescription: "Project directory not found") }
   try fm.createDirectory(at: temp, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
   defer { try? fm.removeItem(at: temp) }
   try buildHost()
@@ -137,7 +137,7 @@ private func launch() throws {
   while client.isRunning {
     do {
       let next = try Revision()
-      if let previous, previous.core != next.core { print("核心逻辑有变更，请重启预览。") }
+      if let previous, previous.core != next.core { print("Core logic changed. Restart the preview.") }
       let changed = previous?.views != next.views
       previous = next
       if changed {
@@ -145,16 +145,16 @@ private func launch() throws {
         try next.compile(generation)
       }
     } catch {
-      print(error.localizedDescription + "\n保留上次预览，修正并保存后自动重试。")
+      print(error.localizedDescription + "\nKeeping the previous preview. Fix the error and save to retry automatically.")
     }
     Thread.sleep(forTimeInterval: 0.35)
   }
   client.waitUntilExit()
-  if client.terminationStatus != 0 { throw LaunchError(errorDescription: "预览已退出") }
+  if client.terminationStatus != 0 { throw LaunchError(errorDescription: "The preview exited") }
 }
 
 do {
-  if !CommandLine.arguments.contains("--check") { print("正在启动 Daypick Live，使用独立预览工作区…") }
+  if !CommandLine.arguments.contains("--check") { print("Starting Daypick Live with a separate preview workspace…") }
   try launch()
 } catch {
   FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))

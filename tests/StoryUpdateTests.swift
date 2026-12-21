@@ -277,7 +277,7 @@ extension RepositorySyncTests {
     let writer = client("editor", delay: .seconds(120))
     writer.select(right)
     peer.select(right)
-    let preset = writer.workspace!.tagChoices().first { $0.name == L("工作") }!
+    let preset = writer.workspace!.tagChoices().first { $0.name == L("Work") }!
     let keep = TaskTag(name: "Retain", color: "pink")
     let rename = TaskTag(name: "Shared review", color: "teal")
     precondition(writer.change("new", [
@@ -337,7 +337,7 @@ extension RepositorySyncTests {
       let author = ChangeAuthor(github: alice, localName: nil)
       let localAuthor = ChangeAuthor(github: nil, localName: "原始署名")
       precondition(one.displayName(alice) == "阿梨")
-      precondition(one.assigneeLabels([alice, bob]) == "阿梨" + L("、") + "@bob")
+      precondition(one.assigneeLabels([alice, bob]) == "阿梨" + L("List separator") + "@bob")
       precondition(one.profile.displayName(author, for: aliasRepo) == "阿梨")
       precondition(one.profile.displayName(localAuthor, for: aliasRepo) == localAuthor.label)
       precondition(one.profile.displayName(alice, for: nil) == "@alice")

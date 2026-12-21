@@ -37,10 +37,10 @@ extension Workspace {
   private var presets: [(key: String, tag: TaskTag)] {
     let overrides = presetLine.tagPresets ?? [:]
     return [
-      ("work", TaskTag(name: L("工作"), color: "blue")),
-      ("personal", TaskTag(name: L("生活"), color: "green")),
-      ("study", TaskTag(name: L("学习"), color: "purple")),
-      ("followUp", TaskTag(name: L("跟进"), color: "orange")),
+      ("work", TaskTag(name: L("Work"), color: "blue")),
+      ("personal", TaskTag(name: L("Personal"), color: "green")),
+      ("study", TaskTag(name: L("Study"), color: "purple")),
+      ("followUp", TaskTag(name: L("Follow up"), color: "orange")),
     ].compactMap { key, original in
       guard let override = overrides[key] else { return (key, original) }
       return override.tag.map { (key, $0) }
@@ -72,13 +72,13 @@ extension Workspace {
     let target = change.target
     // A sync may have changed the story or the affected tasks during confirmation.
     guard tagTarget(target.tag) == target else {
-      throw Issue(L("标签或关联任务已变更，请重新选择。"))
+      throw Issue(L("The tag or its tasks changed. Select the tag again."))
     }
     if let tag = change.replacement {
       guard !tag.name.isEmpty, tag.name == tag.name.clean, TaskTag.colors.contains(tag.color)
-      else { throw Issue(L("请检查标签名称和颜色")) }
+      else { throw Issue(L("Check the tag name and color.")) }
       guard tag.id == target.tag.id || !tagChoices().contains(where: { $0.id == tag.id })
-      else { throw Issue(L("标签名称已存在")) }
+      else { throw Issue(L("This tag name is already in use.")) }
     }
   }
 }

@@ -9,11 +9,13 @@ struct LogEntry: Codable, Equatable, Identifiable {
   var author: ChangeAuthor?
   var count: Int?
 
+  /// Activity kinds are saved in workspaces as Chinese verbs: 新增 Added, 编辑 Edited, 删除 Deleted,
+  /// 调整顺序 Reordered, 移至<list> Moved to <list>. Display text comes from Localizable.strings.
   func displayKind(_ columns: [BoardColumn]) -> String {
     guard kind.hasPrefix("移至") else { return L(kind) }
     let destination = String(kind.dropFirst(2))
     let column = columns.first { $0.id == task?.status && $0.name == destination }
-    return L("移至%1$@", column?.displayName ?? destination)
+    return L("Moved to %1$@", column?.displayName ?? destination)
   }
 
   var displayTitle: String {
@@ -21,16 +23,18 @@ struct LogEntry: Codable, Equatable, Identifiable {
       let end = title.lastIndex(of: "」"), start < end else { return title }
     let name = String(title[title.index(after: start)..<end])
     switch kind {
-    case "root": return title.hasPrefix("创建主线") ? L("创建主线「%1$@」", name) : L("创建故事「%1$@」", name)
-    case "fork": return L("创建支线「%1$@」", name)
-    case "merge": return L("合并「%1$@」到主线", name)
-    case "completed": return L("完成支线「%1$@」", name)
-    case "deleted": return L("删除支线「%1$@」", name)
+    case "root": return title.hasPrefix("创建主线") ? L("Created main line “%1$@”", name) : L("Created story “%1$@”", name)
+    case "fork": return L("Created branch “%1$@”", name)
+    case "merge": return L("Merged “%1$@” into the main line", name)
+    case "completed": return L("Completed branch “%1$@”", name)
+    case "deleted": return L("Deleted branch “%1$@”", name)
     default: return title
     }
   }
 
   // Translate generated labels only. A task title belongs to the user.
+  // The prefixes below are legacy stored titles: 创建事务/创建空间 "Created workspace", 创建故事 "Created story",
+  // 创建支线 "Created branch", 合并/完成/删除分支 "Merged/Completed/Deleted branch", 到主线 "into the main line".
   var displayed: Self {
     guard task == nil else { return self }
     var entry = self

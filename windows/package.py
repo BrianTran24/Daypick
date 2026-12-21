@@ -68,7 +68,7 @@ def package():
             stream.seek(int.from_bytes(stream.read(4), 'little'))
             if stream.read(6) != b'PE\0\0\x64\x86':
                 raise ValueError('Windows x64 executable expected')
-        shutil.copyfile(HERE / 'README.md', runtime / '使用说明.txt')
+        shutil.copyfile(HERE / 'README.md', runtime / 'README.txt')
         output = work / (base + '.zip')
         with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
             for file in sorted(runtime.rglob('*')):

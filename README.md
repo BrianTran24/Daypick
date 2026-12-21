@@ -1,71 +1,71 @@
-<img src="docs/daypick.png" alt="Daypick 应用图标" width="100" align="right">
+<img src="docs/daypick.png" alt="Daypick app icon" width="100" align="right">
 
 # Daypick
 
-Daypick 是一款可以离线使用的 macOS 任务管理应用。用看板推进今天的任务，用日历安排截止时间，再用主支线图回看一个项目如何从分工走到完成。
+Daypick is a macOS task manager that works offline. Move today's tasks along on a board, schedule deadlines on a calendar, and use the main line and branch graph to look back at how a project went from dividing up the work to finishing it.
 
-任务默认保存在这台 Mac 上。无需注册账号或部署服务器。需要跨设备使用时，可以把选定的故事加密同步到 GitHub 仓库。
+Tasks are saved on this Mac by default. There is no account to register and no server to deploy. When you need to work across devices, you can sync selected stories, encrypted, to a GitHub repository.
 
-[让 AI 帮你安装和初始化](#让-ai-帮你安装和初始化) · [安装与部署](#安装与部署) · [更新应用](#更新应用) · [快速上手](#快速上手) · [GitHub 同步](#github-同步) · [备份与恢复](#备份与恢复)
+[Let AI install and set it up](#let-ai-install-and-set-it-up) · [Installation](#installation) · [Updating the app](#updating-the-app) · [Quick start](#quick-start) · [GitHub sync](#github-sync) · [Backup and restore](#backup-and-restore)
 
-## 源码公开及使用声明
+## Source availability and license notice
 
-Daypick 的源码公开，仅供非商业用途。不得将本项目或其源码用于商业用途。
+The source code of Daypick is public for non-commercial use only. This project and its source code may not be used for commercial purposes.
 
-## 让 AI 帮你安装和初始化
+## Let AI install and set it up
 
-把下面整段复制给能操作这台 Mac 的 AI 助手。**直接发送**，它会用「新家搬迁」示例创建 1 条主线、2 条支线和 3 张任务卡片。
+Copy the whole block below to an AI assistant that can operate this Mac. **Send it as it is**, and it will use the "Moving to a New Home" example to create 1 main line, 2 branches and 3 task cards.
 
-**想用自己的项目**，在提示词末尾补一句即可，比如「我要在两周内上线个人网站，内容整理和页面开发可以同时进行。」
+**To use your own project**, add one sentence at the end of the prompt, for example: "I need to launch a personal website within two weeks, and content preparation and page development can run at the same time."
 
 ```text
-请直接在这台 Mac 上安装并打开 Daypick，帮我建好第一个故事和任务看板。
-如果无法操作我的电脑，请逐步带我完成，并标明哪些步骤还没执行。
+Please install and open Daypick on this Mac, and set up my first story and task board.
+If you can't operate my computer, guide me step by step and mark which steps haven't been done yet.
 
-1. 安装并启动
-先确认系统为 macOS 14 或更高版本。已有 Daypick 就直接打开，不覆盖安装。
-未安装时，优先使用我提供的官方安装包，或到项目发布页选择适合本机的最新正式版。
+1. Install and launch
+First confirm that the system is macOS 14 or later. If Daypick is already installed, just open it and don't overwrite it.
+If it isn't installed, prefer the official installer I provide, or go to the project's releases page and choose the latest stable version that suits this Mac.
 https://github.com/ltfishchan/Daypick/releases
-通用包用同版 .sha256 核对。若使用 Daypick-macOS.zip，解压前用仓库
-macos/Info.plist 中的 DaypickUpdatePublicKey 验证配套的 Ed25519 签名 .sig。
-校验失败就停止。没有安装包且具备构建环境时，按项目 README 的「从本仓库安装」构建。
-项目仓库为 https://github.com/ltfishchan/Daypick
-将 Daypick.app 安装到 ~/Applications 并打开。系统授权或登录由我在本机完成。
+Verify the universal package with the .sha256 of the same version. If you use Daypick-macOS.zip, before unpacking it verify the matching Ed25519 signature .sig with
+DaypickUpdatePublicKey in the repository's macos/Info.plist.
+Stop if verification fails. If there is no installer and a build environment is available, build it by following "Install from this repository" in the project README.
+The project repository is https://github.com/ltfishchan/Daypick
+Install Daypick.app into ~/Applications and open it. I will complete any system authorization or sign-in myself on this Mac.
 
-2. 规划故事
-若我附了项目说明，用我的目标替代下面的示例，拆成主线、可并行的支线和具体任务。
-按本机日期安排截止时间，优先级用低、中、高。缺少必要信息时，一次问清。
-若没有项目说明，就创建故事「新家搬迁」。每行左侧是归属，只录入右侧的任务内容。
-主线「搬家计划」 → 确定搬家日期 明天 10:00 高
-支线「预约搬运」 → 确认搬家车辆 明天 15:00 高 // 核对停车位置
-支线「打包」 → 整理换季衣物 后天 18:00 中
+2. Plan the story
+If I attached a project description, use my goals instead of the example below, and break them into a main line, branches that can run in parallel and concrete tasks.
+Schedule deadlines by this Mac's date, and use Low, Medium and High for priority (P3, P2, P1). If essential information is missing, ask for everything in one go.
+If there is no project description, create the story "Moving to a New Home". On each line, the left side is the owner and you should enter only the task text on the right.
+Main line "Moving plan" → Confirm the moving date tomorrow 10:00 P1
+Branch "Book movers" → Confirm the moving van tomorrow 15:00 P1 // Check the parking spot
+Branch "Packing" → Sort seasonal clothes +2d 18:00 P2
 
-3. 在 Daypick 里创建并检查
-只通过应用界面录入，保留已有数据，不连接或提交到 GitHub 任务仓库。
-先核对并复用同名故事及其下的同名主线、支线，跳过同一条线上的同名任务。
-故事不存在时，点击左上角故事名 →「新增故事」。
-新故事自带「默认主线」，点它旁边的「…」→「编辑主线」改名。
-用左栏「主线」旁的＋添加其他主线。在所属主线的「…」里选「新建支线」。
-选中目标主线或支线，点看板「待处理」下的＋，输入任务内容，核对归属后按 ⌘↩ 添加。
-最后选中主线，在看板核对任务归属、截止时间和优先级。
-告诉我新增和跳过了哪些内容，并建议我先做哪件事。
+3. Create and check in Daypick
+Enter things only through the app interface, keep existing data, and don't connect to or commit to a GitHub task repository.
+First check for and reuse a story with the same name and the main lines and branches with the same names under it, and skip tasks with the same name on the same line.
+If the story doesn't exist, click the story name at the top left → "New Story".
+The new story comes with a "Default main line". Click the "…" next to it → "Edit Main Line" to rename it.
+Use the + next to "Main line" in the left column to add other main lines. In the "…" of the main line they belong to, choose "New Branch".
+Select the target main line or branch, click the + under "To Do" on the board, enter the task text, check the ownership and press ⌘↩ to add it.
+Finally select the main line and check each task's ownership, deadline and priority on the board.
+Tell me what was added and what was skipped, and suggest which task I should do first.
 ```
 
-## 安装与部署
+## Installation
 
-通用安装包支持 macOS 14 或更高版本，包含 Apple 芯片和 Intel 两种架构。
+The universal installer supports macOS 14 or later and includes both the Apple silicon and Intel architectures.
 
-### 已有安装包
+### If you already have an installer
 
-双击 `Daypick-版本号-build构建号-universal.pkg`，按提示安装到个人「应用程序」文件夹。若拿到的是 ZIP，解压后将 `Daypick.app` 拖入个人「应用程序」文件夹。按 ⌘ 空格搜索 Daypick，即可启动。当前应用使用临时签名，PKG 未签名，未做 Apple 公证。请只使用来源可信的安装包。
+Double-click `Daypick-VERSION-buildBUILD-universal.pkg` and follow the prompts to install into your personal Applications folder. If you have a ZIP instead, unpack it and drag `Daypick.app` into your personal Applications folder. Press ⌘ Space and search for Daypick to launch it. The current app uses an ad-hoc signature, the PKG is unsigned and nothing is notarized by Apple. Use only installers from a trusted source.
 
-本地使用和加密备份无需 Git 或 Xcode。首次使用 GitHub 同步时，应用会检测系统 Git。若提示缺少 Git，点「安装命令行工具…」并按 macOS 提示确认。安装后回到同步窗口，或点「重新检测」。仍需单独配置 GitHub 仓库访问权限。
+Local use and encrypted backups need neither Git nor Xcode. The first time you use GitHub sync, the app checks for the system Git. If it reports that Git is missing, click "Install Command Line Tools…" and confirm in the macOS prompt. After the installation, return to the sync window or click "Detect Again". You still need to set up access to your GitHub repository separately.
 
-### 从本仓库安装
+### Install from this repository
 
-在 Mac 上准备好 Git 和 [Xcode](https://developer.apple.com/xcode/)（含 macOS 26 或更新版本的 SDK）。首次使用 Xcode 时，先打开它并完成组件安装。
+On a Mac, get Git and [Xcode](https://developer.apple.com/xcode/) (with the macOS 26 SDK or newer) ready. The first time you use Xcode, open it and finish installing its components.
 
-打开「终端」，依次运行以下命令。
+Open Terminal and run the following commands in order.
 
 ```bash
 git clone https://github.com/ltfishchan/Daypick.git
@@ -74,89 +74,89 @@ make build
 open dist/macos
 ```
 
-如果已通过 GitHub 的 **Code → Download ZIP** 下载并解压项目，在终端进入解压后的目录，从 `make build` 开始执行。
+If you downloaded and unpacked the project with GitHub's **Code → Download ZIP**, go to the unpacked folder in Terminal and start with `make build`.
 
-访达打开后，将 `Daypick.app` 拖入个人「应用程序」文件夹。默认构建使用本机架构。
+After Finder opens, drag `Daypick.app` into your personal Applications folder. The default build uses this machine's architecture.
 
-**双击打包**　准备好 Xcode 后，双击项目根目录的 `打包 Daypick.command`。脚本读取 `macos/Info.plist` 中的版本号和构建号，使用已保存的源码（包括未提交的修改）构建 Apple 芯片与 Intel 通用包，完成后在访达中打开本次输出目录。
+**Package by double-clicking** With Xcode ready, double-click `Package Daypick.command` in the project root. The script reads the version and build numbers in `macos/Info.plist`, builds an Apple silicon and Intel universal package from the saved source (including uncommitted changes), and opens this run's output folder in Finder when it finishes.
 
-- 发布机有签名密钥时，生成完整的 5 个发布附件，保存到 `dist/macos/releases/v版本号/build构建号/`。签名或校验失败时停止。
-- 未配置密钥时，生成本地通用 PKG、ZIP 和 SHA-256 清单，保存到 `dist/macos/local/v版本号/build构建号/`。运行 `make package` 也可直接生成这 3 个文件。
-- 同版本、同构建号再次打包会另建目录，例如 `build2-2`。脚本不会修改版本号、安装应用或上传文件。详见[发布 Mac 更新](MACOS.md#发布-mac-更新)。
+- When the release machine has the signing key, it produces the full set of 5 release assets in `dist/macos/releases/vVERSION/buildBUILD/`. It stops if signing or verification fails.
+- When no key is configured, it produces a local universal PKG, ZIP and SHA-256 manifest in `dist/macos/local/vVERSION/buildBUILD/`. Running `make package` also produces these 3 files directly.
+- Packaging again with the same version and build number creates a new directory, for example `build2-2`. The script never changes the version number, installs the app or uploads files. For details see [Releasing Mac updates](MACOS.md#releasing-mac-updates).
 
-应用、工作区读写、仓库合并与开发预览均使用 Swift，无需下载第三方依赖。运行 `make test` 执行原生测试和旧版数据兼容性检查。运行 `make live` 可在独立工作区预览界面。
+The app, workspace reading and writing, repository merging and the development preview are all written in Swift, and no third-party dependencies need to be downloaded. Run `make test` to run the native tests and the compatibility checks for old data. Run `make live` to preview the interface in a separate workspace.
 
-## 更新应用
+## Updating the app
 
-点击 macOS 菜单栏的「Daypick → 检查应用更新…」，或打开右上角头像菜单。发现新版后，点「下载更新」，签名验证通过后再点「安装并重启」。应用会在原位置替换并重新打开，工作区和仓库设置保留。若有未提交的新任务，请先处理草稿。
+Click "Daypick → Check for Updates…" in the macOS menu bar, or open the avatar menu at the top right. When a new version is found, click "Download Update", and once the signature is verified click "Install and Restart". The app replaces itself in place and reopens, and the workspace and repository settings are kept. If you have a new task that hasn't been committed, deal with the draft first.
 
-应用更新来自 [Daypick 的 GitHub 发布页](https://github.com/ltfishchan/Daypick/releases)，与任务同步仓库独立。发布仓库为私有时，需要该仓库的读取权限。还没有更新入口的旧版，可先退出应用，再用新版应用替换旧版。
+App updates come from [Daypick's GitHub releases page](https://github.com/ltfishchan/Daypick/releases) and are independent of the task sync repository. When the release repository is private, you need read access to it. For an older version that has no update entry yet, quit the app first and then replace the old version with the new one.
 
-## 快速上手
+## Quick start
 
-**切换语言**　点右上角头像 →「语言」，或打开菜单栏的 Daypick → Language。默认跟随系统，可手动选择简体中文、繁體中文或 English。选择立即生效，只保存在这台 Mac 上。已有任务、标签和自定义名称保留原文。
+**Switching language** Click the avatar at the top right → "Language", or open Daypick → Language in the menu bar. By default it follows the system, and you can choose 简体中文, 繁體中文 or English manually. The choice takes effect immediately and is saved only on this Mac. Existing tasks, tags and custom names keep their original text.
 
-快速录入也可以用英文。例如输入 `Review tomorrow 15:00 P1 // Bring notes`，会创建明天 15:00 到期的高优先级任务。日期也支持 `today`、`+2d`、`今天`、`明天`、`后天` 和 `後天`。
+Quick entry works in English as well. For example, entering `Review tomorrow 15:00 P1 // Bring notes` creates a high-priority task due tomorrow at 15:00. Dates also support `today`, `+2d`, `今天`, `明天`, `后天` and `後天`.
 
-以「新家搬迁」为例，可以把整个项目建成一个**故事**，用**主线**安排搬家进度，用「打包」「预约搬运」两条**支线**分别管理并行事项。
+Take "Moving to a New Home" as an example. You can build the whole project as one **story**, use the **main line** to schedule the move, and use two **branches**, "Packing" and "Book movers", to manage the parallel work separately.
 
-1. **安排项目**。点击左上角的故事名称，选择「新增故事」。在左侧主线旁点「…」→「新建支线」。选中主线可以查看主线和所有活动支线的任务，选中支线只看该支线自己的任务。
-2. **添加任务**。选中「预约搬运」，点击「待处理」下方的 **＋**，或按 `⌘N`。输入 `确认搬家车辆 明天 15:00 高 // 核对停车位置`，按 `⌘↩` 快速添加。新任务需要截止日期。只填日期时，默认当天 23:59 截止。
-3. **推进任务**。把卡片拖到「进行中」或「已完成」，同列拖动可以排序。点击卡片在右侧修改名称、负责人、截止日期、优先级、标签和备注，修改自动保存到本机。点击列名或图标可编辑列表，最右侧的「添加列表」可新增一列。
-4. **完成支线**。点击支线旁的「…」→「完成支线」。如有未完成任务，确认后将一并完成。已归档的支线会在主支线图中变灰，并在最后一个任务后接回主线。点击灰色节点可查看当时的只读详情。
+1. **Plan the project**. Click the story name at the top left and choose "New Story". Next to the main line on the left, click "…" → "New Branch". Selecting the main line shows the tasks of the main line and all active branches, and selecting a branch shows only that branch's own tasks.
+2. **Add tasks**. Select "Book movers", click the **＋** under "To Do", or press `⌘N`. Enter `Confirm the moving van tomorrow 15:00 P1 // Check the parking spot` and press `⌘↩` to add it quickly. A new task needs a deadline. If you enter only a date, the deadline defaults to 23:59 on that day.
+3. **Move tasks forward**. Drag a card to "In Progress" or "Done", and drag within a list to reorder. Click a card to change its name, assignees, deadline, priority, tags and notes on the right, and changes are saved on this Mac automatically. Click a list name or icon to edit the list, and use "Add List" at the far right to add a new one.
+4. **Complete a branch**. Click the "…" next to a branch → "Complete Branch". If any tasks are unfinished, they are completed together after you confirm. An archived branch turns gray in the branch graph and rejoins the main line after its last task. Click a gray node to see a read-only view of it at that time.
 
-| 视图 | 快捷键 | 可以做什么 |
+| View | Shortcut | What you can do |
 | --- | --- | --- |
-| 看板 | `⌘1` | 按状态整理任务，拖动卡片调整进度 |
-| 主支线图 | `⌘2` | 时间线跳过没有节点的日期，支线从创建日分出，图标对齐任务截止日。点击图标打开详情，切换到「变更记录」回看历史 |
-| 热力图 | `⌘3` | 找出截止任务集中的日期，查看当天的安排 |
-| 日历 | `⌘4` | 按日、周或月查看截止时间，点击「今天」回到当天 |
+| Board | `⌘1` | Organize tasks by status and drag cards to move progress |
+| Branches | `⌘2` | The timeline skips dates with no nodes, branches fork from their creation day, and icons line up with task deadlines. Click an icon to open its details, and switch to "History" to look back at the history |
+| Heatmap | `⌘3` | Find the dates where deadlines cluster and see that day's schedule |
+| Calendar | `⌘4` | View deadlines by day, week or month, and click "Today" to return to today |
 
-## GitHub 同步
+## GitHub sync
 
-只在本机使用时，可以跳过这一节。只有标为**共享**的故事及其主线、支线、任务和变更记录会上传。加入他人的仓库后，已有的个人故事和新建的故事都保留在本机。建议单独[新建一个私有仓库](https://github.com/new)存放个人数据，并确认登录的 GitHub 账号能读写该仓库。
+If you only use Daypick on this Mac, you can skip this section. Only stories marked **Shared**, with their main lines, branches, tasks and history, are uploaded. After you join someone else's repository, both your existing personal stories and newly created stories stay on this Mac. It is best to [create a separate private repository](https://github.com/new) for your personal data and confirm that the GitHub account you sign in with can read and write it.
 
-### 首次连接
+### Connecting for the first time
 
-1. 点击右上角头像 →「关联仓库…」。已连接的仓库会列在上方。
-2. 输入 `所有者/仓库名` 或粘贴仓库地址，登录 GitHub 后点击「使用 GitHub 登录连接」。也可以点「新建仓库」。
-3. 新仓库需要设置并确认至少 12 个字符的独立加密口令。已有数据的仓库需要输入原口令。点击「继续」，核对仓库后点「确认连接」。
-4. 返回头像 →「全部仓库」，展开对应仓库并打开「选择故事」。勾选要加入的故事后点击「同步」。
+1. Click the avatar at the top right → "Link Repository…". Connected repositories are listed at the top.
+2. Enter `owner/repository` or paste the repository address, sign in to GitHub, and click "Connect with GitHub". You can also click "New Repository".
+3. For a new repository, set and confirm a separate encryption passphrase of at least 12 characters. For a repository that already has data, enter the original passphrase. Click "Continue", check the repository and click "Confirm Connection".
+4. Go back to the avatar → "All Repositories", expand the repository and open "Choose Stories". Select the stories to join and click "Sync".
 
-请另行保管加密口令。换设备时需要再次输入。Daypick 将加密快照保存在数据仓库的 `daypick-sync` 分支，文件名为 `daypick.enc`。
+Keep the encryption passphrase somewhere safe. You will need to enter it again on a new device. Daypick stores the encrypted snapshots on the `daypick-sync` branch of the data repository, in a file named `daypick.enc`.
 
-### 先登录 GitHub，再加入别人的故事
+### Sign in to GitHub first, then join other people's stories
 
-无需先连接仓库。点右上角头像 →「登录 GitHub」，按提示在浏览器完成验证，即可查看邀请。浏览器登录会请求邀请、仓库同步与协作所需的权限。你确认连接仓库后，加入故事可以复用这次授权，并一并验证协作权限。详见[浏览器登录配置](MACOS.md#github-浏览器登录)。
+You don't need to connect a repository first. Click the avatar at the top right → "Sign In to GitHub" and finish verification in the browser as prompted, and you can see your invitations. Browser sign-in requests the permissions needed for invitations, repository sync and collaboration. After you confirm a repository connection, joining a story can reuse this authorization and verify the collaboration permissions at the same time. For details see [Browser sign-in setup](MACOS.md#github-browser-sign-in).
 
-接受邀请后，输入邀请人提供的加密口令即可选择故事。加入时复用 GitHub 登录授权。同步需要系统 Git。
+After you accept an invitation, enter the encryption passphrase the inviter gave you and you can choose stories. Joining reuses the GitHub sign-in authorization. Sync needs the system Git.
 
-点头像 →「退出账号」并确认，仅从本机清除该账号的共享故事、连接和 Daypick 凭据。退出前请先同步需要保留的修改，这些共享故事的草稿和未同步修改会丢失。本机私人故事、其他账号及其草稿和 GitHub 远端内容均保留。
+Click the avatar → "Sign Out" and confirm to clear only that account's shared stories, connections and Daypick credentials from this Mac. Sync the changes you want to keep before you sign out, because drafts and unsynced changes of those shared stories are lost. Private local stories, other accounts with their drafts and the remote contents on GitHub are all kept.
 
-### 收到仓库邀请
+### Received repository invitations
 
-点击右上角头像 →「收到的邀请」。Daypick 统一使用 GitHub 浏览器登录，不再支持手动令牌。首次升级会清理 Daypick 保存的旧 GitHub 凭据，请按提示重新登录。故事和工作区加密口令都会保留。
+Click the avatar at the top right → "Received Invitations". Daypick now uses GitHub browser sign-in everywhere and no longer supports manual tokens. The first upgrade clears the old GitHub credentials that Daypick had saved, so sign in again as prompted. Your stories and workspace encryption passphrases are both kept.
 
-打开应用、回到前台和运行期间每分钟都会检查邀请。头像出现红点时，点击头像即可查看仓库、邀请人和权限，直接接受或拒绝。邀请较多时，打开「收到的邀请」查看全部。接受后会自动弹出该仓库的口令框。输入邀请人提供的工作区加密口令并按回车，勾选要加入的故事，点「加入故事」后会打开第一个选中的故事。现有仓库和本机故事都会保留。取消或载入失败后，可在头像菜单或「收到的邀请」中点「连接」重试。
+Invitations are checked when the app opens, when it returns to the foreground and every minute while it runs. When a red dot appears on the avatar, click the avatar to see the repository, the inviter and the permission, and accept or decline directly. If you have many invitations, open "Received Invitations" to see them all. After you accept, the passphrase box for that repository opens automatically. Enter the workspace passphrase from the inviter and press Return, select the stories to join, and click "Join Stories", and the first selected story opens. Existing repositories and local stories are all kept. After you cancel or a load fails, click "Connect" from the avatar menu or "Received Invitations" to retry.
 
-### 同时使用多个仓库
+### Using several repositories at once
 
-- 头像 →「关联仓库…」可查看已连接的仓库，或继续连接其他仓库。头像 →「全部仓库」下的各仓库子菜单可以「选择故事」或断开连接。确认管理写权限后还会显示「协作者管理」。在「选择故事」中勾选需要关联或加入的故事，点击「同步」。
-- 本机故事的任务负责人和故事切换器的「关联仓库…」会打开同一流程。选定仓库后，可以沿用名称发布这个故事，或关联仓库中的同一故事。两种操作都需要确认。
-- 只有编号和解密内容均相同的已有故事才会列出。没有匹配时只提供发布当前故事的选项。使用已保存的口令时会显示加载状态，需要口令时会提示输入。
+- Avatar → "Link Repository…" shows the connected repositories or lets you connect another. The submenu of each repository under avatar → "All Repositories" lets you "Choose Stories" or disconnect. After write access for managing is confirmed, "Manage Collaborators…" also appears. In "Choose Stories", select the stories to link or join and click "Sync".
+- The assignee control of a local story and "Link Repository…" in the story switcher open the same flow. After you pick a repository, you can publish this story under its existing name, or link the same story in the repository. Both actions need confirmation.
+- Only existing stories whose identifiers and decrypted contents are both the same are listed. When nothing matches, only the option to publish the current story is offered. A loading state appears while a saved passphrase is used, and you're prompted when a passphrase is needed.
 
-### 日常更新
+### Everyday updates
 
-- 点窗口右上角的「更新当前故事」即可同步当前共享故事，无需选择仓库。同一仓库里的其他故事保留各自的修改和更新提示。更新期间按钮变黄并旋转，右上角提示正在更新的故事。
-- 共享故事最后一次修改保存后，连续 30 秒没有新修改，Daypick 会自动同步改过的故事。切换故事不会改变同步目标。本机故事和未提交的输入草稿不会上传。不同字段分别保留，同一字段取较新的修改。
-- 点头像 →「全部仓库」→ 对应仓库 →「选择故事」可以继续关联本机故事，或加入新的仓库故事。退出 B、C 后只保留 A，后续更新不会重新加入 B、C。退出全部故事后，该仓库暂停更新，仍可重新选择故事。
-- 按故事关联后，只有已关联故事的远端变化或待处理的邀请会点亮头像红点。只关联 A 时，其他人修改 B、C 不会提醒你。自动同步失败时，修改保留在本机，可以手动重试。
-- **旧版仓库**首次转换时需要读取原有的整份加密快照。确认转换后，仓库使用加密目录和分开加密的故事，旧客户端无法读取新格式。请所有协作者先升级。按故事选择只控制本机同步范围，仓库权限和加密口令仍由整个仓库共用。
+- Click "Update current story" at the top right of the window to sync the current shared story without choosing a repository. Other stories in the same repository keep their own changes and update hints. While updating, the button turns yellow and spins, and the story being updated is shown at the top right.
+- After the last change to a shared story is saved, if 30 seconds pass with no new changes, Daypick syncs the story you changed automatically. Switching stories doesn't change the sync target. Local stories and uncommitted input drafts are never uploaded. Different fields are each kept, and for the same field the newer change wins.
+- Avatar → "All Repositories" → the repository → "Choose Stories" lets you keep linking local stories or join new repository stories. After you leave B and C, only A is kept, and later updates won't rejoin B and C. After you leave every story, updates for that repository are paused, and you can still choose stories again.
+- Once stories are linked, only remote changes to the linked stories or pending invitations light the avatar's red dot. If you linked only A, other people's changes to B and C won't alert you. When automatic sync fails, your changes stay on this Mac and you can retry manually.
+- **Old repositories** need to read the existing whole encrypted snapshot the first time they are converted. After you confirm the conversion, the repository uses an encrypted catalog and separately encrypted stories, and old clients can't read the new format. Have all collaborators upgrade first. Choosing stories controls only the local sync scope, while repository permissions and the encryption passphrase are still shared by the whole repository.
 
-## 备份与恢复
+## Backup and restore
 
-本地备份包含本机和共享故事。恢复完整备份会断开仓库连接，仓库内容保留。点击头像 →「本地备份…」，选择「导出加密备份…」。恢复时，选择「导入加密备份…」，输入导出时的口令，核对预览后再确认替换。
+A local backup contains both local and shared stories. Restoring a full backup disconnects the repository connections, and the repository contents are kept. Click the avatar → "Local Backup…" and choose "Export Encrypted Backup…". To restore, choose "Import Encrypted Backup…", enter the passphrase you used when exporting, check the preview and then confirm the replacement.
 
-本机工作文件以明文保存在 `~/Library/Application Support/Daypick/`。从「文件」→「在访达中显示数据文件夹」可以找到它。跨设备迁移时，请使用加密备份或仓库同步。
+The local working files are stored as plain text in `~/Library/Application Support/Daypick/`. You can find them through "File" → "Show Data Folder in Finder". To move to another computer, use an encrypted backup or repository sync.
 
-更多操作见 [Daypick 使用手册](MACOS.md)，包括多人指派、变更署名和同步冲突处理。
+For more, see the [Daypick manual](MACOS.md), including multi-person assignment, change attribution and handling sync conflicts.

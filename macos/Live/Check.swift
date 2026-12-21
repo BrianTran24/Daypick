@@ -10,10 +10,10 @@ import Foundation
       guard dlopen(path, RTLD_NOW | RTLD_LOCAL) != nil,
         NSClassFromString(name + ".Factory") is LiveFactory.Type else {
         if let error = dlerror() { print(String(cString: error)) }
-        print("无法载入 " + name)
+        print("Unable to load " + name)
         exit(1)
       }
-      print("已验证 " + name)
+      print("Verified " + name)
     }
   }
 }

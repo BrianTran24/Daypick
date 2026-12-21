@@ -23,7 +23,7 @@ if [[ -n "${DAYPICK_GITHUB_CLIENT_ID:-}" ]]; then
   plutil -replace DaypickGitHubClientID -string "$DAYPICK_GITHUB_CLIENT_ID" "$bundle/Info.plist"
 fi
 if [[ -n "${DAYPICK_VERSION:-}" ]]; then
-  [[ "$DAYPICK_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "无效的版本号"; exit 1; }
+  [[ "$DAYPICK_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "Invalid version number"; exit 1; }
   if [[ "$DAYPICK_VERSION" != "$(plutil -extract CFBundleShortVersionString raw "$bundle/Info.plist")" ]]; then
     plutil -replace CFBundleShortVersionString -string "$DAYPICK_VERSION" "$bundle/Info.plist"
     plutil -replace CFBundleVersion -string "$DAYPICK_VERSION" "$bundle/Info.plist"
@@ -54,7 +54,7 @@ build_executable "$bundle/MacOS/Daypick" -parse-as-library macos/main.swift maco
 codesign --force --sign - "$work/Daypick.app"
 bash macos/verify-native.sh "$work/Daypick.app"
 if [[ "${1:-}" == "--app-only" ]]; then
-  [[ ! -e "$app" && ! -L "$app" ]] || { echo "构建目录已有 Daypick.app" >&2; exit 1; }
+  [[ ! -e "$app" && ! -L "$app" ]] || { echo "The build folder already contains Daypick.app" >&2; exit 1; }
   mv "$work/Daypick.app" "$app"
   exit 0
 fi

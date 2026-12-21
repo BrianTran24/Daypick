@@ -69,7 +69,7 @@ struct RepositoryAccessPanel: View {
     VStack(alignment: .leading, spacing: 16) {
       HStack {
         Text((checkingAccess ? store.canManageCollaborators(for: address) : canManageInvitations)
-          ? L("协作者管理") : L("仓库权限与协作者"))
+          ? L("Manage Collaborators") : L("Repository Access & Collaborators"))
           .font(DaypickStyle.panelTitle).fixedSize()
         if let repo = info?.repository {
           Text(verbatim: repo.path).foregroundStyle(.secondary)
@@ -78,7 +78,7 @@ struct RepositoryAccessPanel: View {
         Spacer(minLength: 0)
         if checkingAccess || busy { ProgressView().controlSize(.small) }
         Button { store.panel = nil } label: { Image(systemName: "xmark.circle.fill") }
-          .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel(L("关闭")).disabled(writing)
+          .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel(L("Close")).disabled(writing)
       }
       .frame(height: 24)
       repositorySettings
@@ -104,7 +104,7 @@ struct RepositoryAccessPanel: View {
           Color.clear.frame(height: 32 + RosterLayout.sectionGap + RosterLayout.rows(2))
         }
       } else {
-        Text(L("仓库状态已变更。")).foregroundStyle(.secondary)
+        Text(L("The repository state changed.")).foregroundStyle(.secondary)
       }
     }
   }
@@ -112,15 +112,15 @@ struct RepositoryAccessPanel: View {
   @ViewBuilder private func loginRecovery(_ repo: GitHubRepository) -> some View {
     Group {
       if credentialRejected {
-        Button(L("重新验证 GitHub 登录")) { upgrading = true }
+        Button(L("Verify GitHub Sign-In Again")) { upgrading = true }
       } else if store.profile.browserAccount == nil {
-        Button(L("登录 GitHub")) { upgrading = true }
+        Button(L("Sign In to GitHub")) { upgrading = true }
       } else if store.browserAccountForCollaboration == nil {
-        Button(L("授权仓库同步与协作…")) { upgrading = true }
+        Button(L("Authorize Repository Sync and Collaboration…")) { upgrading = true }
       } else if directory == nil {
-        Button(error == nil ? L("GitHub 授权") : L("重试")) { verify(repo, browser: true) }
+        Button(error == nil ? L("Authorize with GitHub") : L("Retry")) { verify(repo, browser: true) }
       } else if accessRequiresRefresh {
-        Button(L("重试")) { Task { await refresh() } }
+        Button(L("Retry")) { Task { await refresh() } }
       }
     }
     .disabled(credentialControlsDisabled)
@@ -131,20 +131,20 @@ struct RepositoryAccessPanel: View {
     let showingPending = tab == .invitations
     let showSearch = showingPending && canManageInvitations
     if let pending {
-      Switcher(title: L("仓库权限与协作者"), options: RepositoryAccessTab.allCases,
+      Switcher(title: L("Repository Access & Collaborators"), options: RepositoryAccessTab.allCases,
         selection: $selectedTab, expand: true) { tab in
-        tab == .invitations ? L("已发出的邀请 · %1$@", pending.count) : L("协作者 · %1$@", directory.members.count)
+        tab == .invitations ? L("Sent Invitations · %1$@", pending.count) : L("Collaborators · %1$@", directory.members.count)
       }
     } else {
-      Text(L("协作者 · %1$@", directory.members.count)).font(DaypickStyle.heading)
+      Text(L("Collaborators · %1$@", directory.members.count)).font(DaypickStyle.heading)
     }
     if showSearch {
       HStack(spacing: 8) {
         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-        TextField(L("输入完整的 GitHub 用户名"), text: $username)
+        TextField(L("Full GitHub username"), text: $username)
           .textFieldStyle(.plain).onSubmit { search(repo) }
           .onChange(of: username) { candidate = nil; status = nil; error = nil }
-        Button(L("查找")) { search(repo) }.disabled(username.clean.isEmpty || accessRequiresRefresh)
+        Button(L("Find")) { search(repo) }.disabled(username.clean.isEmpty || accessRequiresRefresh)
       }
       .padding(.horizontal, 10).frame(height: RosterLayout.searchHeight)
       .background(.primary.opacity(0.05), in: .rect(cornerRadius: 12))
@@ -153,11 +153,11 @@ struct RepositoryAccessPanel: View {
           account(candidate)
           Spacer()
           if candidate.id == directory.viewer.id || directory.members.contains(where: { $0.id == candidate.id }) {
-            Text(L("已是协作者")).foregroundStyle(.secondary)
+            Text(L("Already a collaborator")).foregroundStyle(.secondary)
           } else if pending?.contains(where: { $0.invitee?.id == candidate.id }) == true {
-            Text(L("待接受")).foregroundStyle(.secondary)
+            Text(L("Pending")).foregroundStyle(.secondary)
           } else {
-            Button(L("邀请…")) {
+            Button(L("Invite…")) {
               if !busy && canWrite { confirmation = .send(candidate) }
             }.buttonStyle(.borderedProminent).disabled(accessRequiresRefresh)
           }
@@ -170,7 +170,7 @@ struct RepositoryAccessPanel: View {
     FadingScrollView {
       LazyVStack(spacing: RosterLayout.rowGap) {
         if showingPending, let pending {
-          if pending.isEmpty { empty(L("暂无待接受的邀请")) }
+          if pending.isEmpty { empty(L("No pending invitations")) }
           ForEach(pending) { invite in
             HStack(spacing: 8) {
               if let member = invite.invitee { account(member) }
@@ -178,20 +178,20 @@ struct RepositoryAccessPanel: View {
               Spacer()
               role(invite.permissions)
               if canManageInvitations {
-                Button(L("撤销…")) {
+                Button(L("Revoke…")) {
                   if !busy && canWrite { confirmation = .cancel(invite) }
                 }
                   .disabled(accessRequiresRefresh)
-                  .accessibilityLabel(L("撤销给 %1$@ 的邀请", invite.invitee.map { store.profile.displayName($0, for: repo) } ?? invite.label))
+                  .accessibilityLabel(L("Revoke invitation to %1$@", invite.invitee.map { store.profile.displayName($0, for: repo) } ?? invite.label))
               }
             }.frame(height: RosterLayout.rowHeight)
           }
         } else {
-          if directory.members.isEmpty { empty(L("暂无协作者")) }
+          if directory.members.isEmpty { empty(L("No collaborators")) }
           ForEach(directory.members) { member in
             HStack(spacing: 8) {
               account(member)
-              if member.id == directory.viewer.id { Text(L("我")).foregroundStyle(.secondary) }
+              if member.id == directory.viewer.id { Text(L("Me")).foregroundStyle(.secondary) }
               Spacer()
               role(directory.roles?[String(member.id)])
             }.frame(height: RosterLayout.rowHeight)
@@ -228,14 +228,14 @@ struct RepositoryAccessPanel: View {
     switch action {
     case .send(let user):
       return Alert(
-        title: Text(L("邀请 %1$@？", store.accountLabel(user, for: repo))),
-        message: Text(L("将以 %1$@ 的身份邀请对方读写整个 %2$@ 仓库。请另行提供工作区加密口令。", store.accountLabel(viewer, for: repo), repo.path)),
-        primaryButton: .default(Text(L("发送邀请"))) { perform() }, secondaryButton: .cancel(Text(L("取消"))))
+        title: Text(L("Invite %1$@?", store.accountLabel(user, for: repo))),
+        message: Text(L("Invite this user as %1$@ with read and write access to the entire %2$@ repository. Share the workspace passphrase separately.", store.accountLabel(viewer, for: repo), repo.path)),
+        primaryButton: .default(Text(L("Send Invitation"))) { perform() }, secondaryButton: .cancel(Text(L("Cancel"))))
     case .cancel(let invite):
       return Alert(
-        title: Text(L("撤销给 %1$@ 的邀请？", invite.invitee.map { store.accountLabel($0, for: repo) } ?? invite.label)),
-        message: Text(L("将以 %1$@ 的身份撤销 %2$@ 的仓库邀请。", store.accountLabel(viewer, for: repo), repo.path)),
-        primaryButton: .destructive(Text(L("撤销邀请"))) { perform() }, secondaryButton: .cancel(Text(L("取消"))))
+        title: Text(L("Revoke the invitation to %1$@?", invite.invitee.map { store.accountLabel($0, for: repo) } ?? invite.label)),
+        message: Text(L("Revoke the invitation to %2$@ as %1$@.", store.accountLabel(viewer, for: repo), repo.path)),
+        primaryButton: .destructive(Text(L("Revoke Invitation"))) { perform() }, secondaryButton: .cancel(Text(L("Cancel"))))
     }
   }
 
@@ -291,7 +291,7 @@ struct RepositoryAccessPanel: View {
         candidate = nil
         status = nil
       }
-      guard let currentDirectory else { throw Issue(L("仓库状态已变更。")) }
+      guard let currentDirectory else { throw Issue(L("The repository state changed.")) }
       let updated = try await store.repositoryAccessSnapshot(for: address, directory: currentDirectory)
       try Task.checkCancellation()
       snapshot = updated
@@ -349,12 +349,12 @@ private enum RosterLayout {
 
 func repositoryRole(_ value: String?) -> String {
   switch value {
-  case "admin": L("管理")
-  case "maintain": L("维护")
-  case "write", "push": L("写入")
-  case "triage": L("分类")
-  case "read", "pull": L("只读")
-  case nil, "": L("权限未知")
+  case "admin": L("Admin")
+  case "maintain": L("Maintain")
+  case "write", "push": L("Write")
+  case "triage": L("Triage")
+  case "read", "pull": L("Read only")
+  case nil, "": L("Unknown permission")
   default: value ?? ""
   }
 }
@@ -366,7 +366,7 @@ func repositoryRole(_ value: String?) -> String {
     store.profile.directory = MemberDirectory(path: "preview/example", viewer: GitHubMember(id: 1, login: "demo"), members: [], fetched: Date(), usesBrowserAuthorization: true)
     return store
 }
-#Preview("协作者管理") {
+#Preview("Collaborators") {
     RepositoryAccessPanel(address: "https://github.com/preview/example.git")
         .environmentObject(collaborationPreviewStore())
         .frame(width: 600, height: 600)

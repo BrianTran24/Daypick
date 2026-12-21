@@ -39,7 +39,7 @@ struct Item: Codable, Identifiable, Equatable {
   var stamp: String {
     day.isEmpty
       ? ""
-      : (day == Clock.today ? L("今天") : String(day.suffix(5)).replacingOccurrences(of: "-", with: "/"))
+      : (day == Clock.today ? L("Today") : String(day.suffix(5)).replacingOccurrences(of: "-", with: "/"))
         + " " + time
   }
 }
@@ -69,7 +69,7 @@ struct Branch: Codable, Identifiable {
   var parentTaskId: String?
   var parallel: Bool?
   var colorSlot: Int?
-  var label: String { id == "main" ? L("主线") : name }
+  var label: String { id == "main" ? L("Main line") : name }
 }
 // Keep task ownership out of the serialized workspace. A main-line selection
 // includes its active branches, while a branch selection only includes itself.
@@ -128,7 +128,8 @@ struct Space: Codable, Identifiable {
   }
   var spaceId, lineName: String?
   var storyID: String { spaceId ?? id }
-  var displayLineTitle: String { lineName ?? L("默认主线") }
+  var displayLineTitle: String { lineName ?? L("Default main line") }
+  // "默认主线" is the stored fallback title (Default main line).
   var lineTitle: String { lineName ?? "默认主线" }
   let id: String
   var name: String
@@ -155,7 +156,7 @@ struct Space: Codable, Identifiable {
   }
   func name(_ id: String) -> String {
     if id == "main" { return displayLineTitle }
-    return branches.first { $0.id == id }?.label ?? history.first { $0.id == id }?.name ?? L("任务")
+    return branches.first { $0.id == id }?.label ?? history.first { $0.id == id }?.name ?? L("Task")
   }
 }
 struct Story: Identifiable {
@@ -217,10 +218,10 @@ struct SyncInfo: Codable {
     return repository
   }
   func deletionBlock(for story: String, viewer: GitHubMember?) -> String? {
-    if needsScope && head != nil { return L("请先更新旧连接，确认故事所属的仓库。") }
+    if needsScope && head != nil { return L("Update existing connections first to verify which repository each story belongs to.") }
     guard shares(story), !isOwner(viewer) else { return nil }
-    if viewer == nil { return L("只有仓库所有者能删除共享故事。请先在「仓库权限与协作者」验证 GitHub 身份。") }
-    return L("只有仓库所有者能删除共享故事。")
+    if viewer == nil { return L("Only the repository owner can delete shared stories. Verify your GitHub identity in Attribution & Repository Access first.") }
+    return L("Only the repository owner can delete shared stories.")
   }
   func canRename(_ story: String, viewer: GitHubMember?) -> Bool {
     if needsScope && head != nil { return false }
@@ -297,12 +298,14 @@ struct BoardColumn: Codable, Identifiable, Equatable {
   func savedName(_ input: String) -> String { input == displayName ? name : input }
 
   static let icons = [
-    ("clock", "时钟"), ("chevron.forward.2", "前进"), ("checkmark", "对勾"), ("list.bullet", "列表"),
-    ("tray", "收件箱"), ("flag", "旗帜"), ("star", "星标"), ("bookmark", "书签"),
-    ("lightbulb", "灵感"), ("hammer", "工具"), ("magnifyingglass", "搜索"), ("eye", "查看"),
-    ("pause", "暂停"), ("hourglass", "沙漏"), ("calendar", "日历"), ("paperplane", "发送"),
+    ("clock", "Clock"), ("chevron.forward.2", "Forward"), ("checkmark", "Checkmark"), ("list.bullet", "List"),
+    ("tray", "Inbox"), ("flag", "Flag"), ("star", "Star"), ("bookmark", "Bookmark"),
+    ("lightbulb", "Idea"), ("hammer", "Tools"), ("magnifyingglass", "Search"), ("eye", "View"),
+    ("pause", "Pause"), ("hourglass", "Hourglass"), ("calendar", "Calendar"), ("paperplane", "Send"),
   ]
 
+  /// Stored workspaces keep these Chinese names (To Do, In Progress, Done) and look them up as
+  /// localization keys under "Legacy keys". Translate them only through Localizable.strings.
   static let defaults = [
     BoardColumn(id: 0, name: "待处理", icon: "clock"),
     BoardColumn(id: 1, name: "进行中", icon: "chevron.forward.2"),
@@ -316,6 +319,8 @@ extension Array where Element == BoardColumn {
 }
 
 // Index by the stored value. Only the display order runs from low to high.
+// Stored labels (High, Medium, Low). They are also accepted as quick-entry words and used as
+// localization keys under "Legacy keys", so they stay as they are.
 let priorities = ["高", "中", "低"]
 let priorityOrder = Array(priorities.indices.reversed())
 
@@ -333,7 +338,7 @@ struct GitHubMember: Codable, Equatable, Identifiable, Sendable {
 struct ChangeAuthor: Codable, Equatable {
   let github: GitHubMember?
   let localName: String?
-  var label: String { github?.label ?? localName.map { $0 + L(" · 本地") } ?? L("未记录") }
+  var label: String { github?.label ?? localName.map { $0 + L(" · Local") } ?? L("Not recorded") }
 }
 
 extension String { var clean: String { trimmingCharacters(in: .whitespacesAndNewlines) } }

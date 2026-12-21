@@ -236,7 +236,7 @@ extension RepositorySyncTests {
     try reopened.signOutAccount(reopened.accountSignOut!)
     let localOnly = client()
     precondition(localOnly.connections.isEmpty && localOnly.inbox.viewer == nil)
-    precondition(localOnly.workspace!.stories.count == 1 && localOnly.workspace!.space.name == L("我的故事"))
+    precondition(localOnly.workspace!.stories.count == 1 && localOnly.workspace!.space.name == L("My Story"))
     precondition(localOnly.workspace!.taskScope.tasks.isEmpty && !reopened.hasAnyTaskDraft)
     precondition(passwords.read(repo.https) == nil && secrets.read("30") == nil)
     let remoteAfterLogout = try git.remoteHead()

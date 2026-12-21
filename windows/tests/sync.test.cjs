@@ -49,7 +49,7 @@ function fixture(t) {
     if (endpoint === '/git/blobs') {
       const bytes = Buffer.from(body.content, 'base64')
       assert.equal(bytes.subarray(0, 4).toString(), 'DPK1')
-      for (const word of [pass, '来自 Windows', '快速上手']) assert.ok(!bytes.includes(word))
+      for (const word of [pass, 'From Windows', 'Quick Start']) assert.ok(!bytes.includes(word))
       return answer({ sha: str(['hash-object', '-w', '--stdin'], bytes) })
     }
     if (endpoint === '/git/trees') {
@@ -104,13 +104,14 @@ function fixture(t) {
 test('Mac encrypted legacy backup and authentication failure', async () => {
   const files = path.join(__dirname, '../../tests/Fixtures')
   const bytes = Buffer.from(fs.readFileSync(path.join(files, 'legacy-backup.base64'), 'utf8'), 'base64')
+  // The legacy fixture was encrypted with this exact passphrase, so it must stay unchanged.
   const rows = await s.open(bytes, '备份测试密钥-e\u0301-daypick')
   assert.deepEqual(
     m.validate(rows),
     JSON.parse(fs.readFileSync(path.join(files, 'legacy-workspace.json'))).repos,
   )
   bytes[50] ^= 1
-  await assert.rejects(s.open(bytes, '备份测试密钥-é-daypick'), /损坏/)
+  await assert.rejects(s.open(bytes, '备份测试密钥-é-daypick'), /damaged/)
   await assert.rejects(s.seal(rows, 'tiny'), /12/)
 })
 test('OAuth browser flow, polling, cancellation and scope checks', async () => {
@@ -134,26 +135,26 @@ test('OAuth browser flow, polling, cancellation and scope checks', async () => {
   d.next = 0
   assert.equal((await d.poll()).wait, 10000)
   d.next = 0
-  await assert.rejects(d.poll(), /权限/)
-  await assert.rejects(d.poll(), /过期/)
+  await assert.rejects(d.poll(), /permissions/)
+  await assert.rejects(d.poll(), /expired/)
   assert.throws(() => repoName('https://attack.invalid/demo/test'))
   assert.equal(repoName('git@github.com:Demo/Test.git'), 'demo/test')
 })
 test('write one encrypted story, selective read, signature, stale head and unrelated stories', async (t) => {
   const { repo, head } = fixture(t)
   const lines = m.seed().lines,
-    other = [m.line('第二个故事')]
+    other = [m.line('Second Story')]
   const first = await s.write(repo, pass, await s.catalog(repo, pass), lines)
-  const next = await s.write(repo, pass, first, other, { id: 72, name: '雨' })
+  const next = await s.write(repo, pass, first, other, { id: 72, name: 'Rain' })
   assert.equal(first.index.stories[0].revision, next.index.stories[0].revision)
   assert.deepEqual(await s.readStory(repo, pass, next, lines[0].id), lines)
-  await assert.rejects(s.catalog(repo, 'wrong-local-passphrase'), /口令/)
-  await assert.rejects(s.write(repo, pass, first, lines), /变化/)
+  await assert.rejects(s.catalog(repo, 'wrong-local-passphrase'), /passphrase/)
+  await assert.rejects(s.write(repo, pass, first, lines), /changed/)
   assert.equal(head(), next.head)
-  await assert.rejects(s.readStory(repo, pass, next, 'unknown'), /移除/)
+  await assert.rejects(s.readStory(repo, pass, next, 'unknown'), /removed/)
   const wrong = structuredClone(next)
   wrong.index.stories[0].revision = next.index.stories[1].revision
-  await assert.rejects(s.readStory(repo, pass, wrong, lines[0].id), /不一致/)
+  await assert.rejects(s.readStory(repo, pass, wrong, lines[0].id), /match/)
 })
 test('login secret isolation, publish confirmation, read-only join, assignment, scope and admin gate', async (t) => {
   const { transport, access, head, calls } = fixture(t)
@@ -168,25 +169,25 @@ test('login secret isolation, publish confirmation, read-only join, assignment, 
   await assert.rejects(a.run('publish', { repo, head: '' }))
   assert.equal(head(), '')
   await a.run('publish', { repo, head: '', confirm: true })
-  await a.run('signature', { repo, name: '云', confirm: true })
+  await a.run('signature', { repo, name: 'Cloud', confirm: true })
   const old = head()
   await b.run('connect', { repo, pass })
   const cat = await b.run('catalog', { repo })
   await b.run('join', { id: local, repo, head: cat.head, confirm: true })
   assert.equal(head(), old)
-  assert.equal(b.state.repos[0].signatures['72'], '云')
-  await assert.rejects(b.run('invite', { repo, login: 'bob', confirm: true }), /管理员/)
+  assert.equal(b.state.repos[0].signatures['72'], 'Cloud')
+  await assert.rejects(b.run('invite', { repo, login: 'bob', confirm: true }), /admins/)
   assert.ok(!calls.some(([method]) => method === 'PUT'))
   const task = b.state.lines.find((l) => l.id === local).branches[0].tasks[0].id
   await assert.rejects(
     b.run('edit', { branch: 'main', task, patch: { assignee: { id: 99, login: 'fake' } } }),
-    /协作者/,
+    /collaborators/,
   )
   await b.run('edit', { branch: 'main', task, patch: { assignee: acct.user } })
-  await b.run('newStory', { name: '私人' })
+  await b.run('newStory', { name: 'Private' })
   const params = { line: local, story: local, repo }
   access.push = false
-  await assert.rejects(b.run('sync', params), /写入权限/)
+  await assert.rejects(b.run('sync', params), /write access/)
   assert.equal(head(), old)
   access.push = true
   await b.run('sync', params)
@@ -203,9 +204,9 @@ test('same-field and delete/edit conflict preserve both sides', () => {
     b = structuredClone(base)
   a[0].branches[0].tasks[0].notes = 'left'
   b[0].branches[0].tasks[0].notes = 'right'
-  assert.throws(() => m.merge(base, a, b), /保留/)
+  assert.throws(() => m.merge(base, a, b), /kept/)
   a[0].branches[0].tasks.shift()
-  assert.throws(() => m.merge(base, a, b), /保留/)
+  assert.throws(() => m.merge(base, a, b), /kept/)
 })
 test(
   'Mac reads Windows, edits, Windows merges independent fields, Mac verifies',
@@ -220,15 +221,15 @@ test(
       b,
       b.tasks[0],
       {
-        title: '来自 Windows',
+        title: 'From Windows',
         priority: 1,
         assignee: { id: 72, login: 'anna' },
         additionalAssignees: [{ id: 73, login: 'lee' }],
       },
       { id: 72, login: 'anna' },
     )
-    base.push(m.line(l.name, l.id, '验收主线'))
-    await s.write(repo, pass, await s.catalog(repo, pass), base, { id: 72, name: '雨' })
+    base.push(m.line(l.name, l.id, 'Review line'))
+    await s.write(repo, pass, await s.catalog(repo, pass), base, { id: 72, name: 'Rain' })
     const bridge = (mode) =>
       execFileSync(process.env.DAYPICK_TEST_BRIDGE, [root, mode], {
         encoding: 'utf8',
@@ -239,7 +240,7 @@ test(
       branch = mine[0].branches[0]
     m.edit(mine[0], branch, branch.tasks[0], { priority: 0 }, { id: 72, login: 'anna' })
     const result = await s.synchronize(repo, pass, { id: l.id, base }, mine, true)
-    assert.equal(result.lines[0].branches[0].tasks[0].notes, 'Mac 已更新')
+    assert.equal(result.lines[0].branches[0].tasks[0].notes, 'Updated on Mac')
     assert.match(bridge('verify'), /Mac verified/)
   },
 )
@@ -263,11 +264,11 @@ test('invitations bind to the requested repository, recheck admin and leave exis
   }
   const client = new GitHub('fixture', transport),
     repo = client.repo('demo/two')
-  await assert.rejects(client.answer(51, 'demo/two', true), /变更/)
-  await assert.rejects(repo.invite('lee', 11), /管理员/)
+  await assert.rejects(client.answer(51, 'demo/two', true), /changed/)
+  await assert.rejects(repo.invite('lee', 11), /admins/)
   rights.admin = true
-  await assert.rejects(repo.invite('lee', 12), /管理员/)
-  await assert.rejects(repo.invite('existing', 11), /角色/)
+  await assert.rejects(repo.invite('lee', 12), /admins/)
+  await assert.rejects(repo.invite('existing', 11), /role/)
   assert.deepEqual(actions, [])
   await client.answer(51, 'demo/one', true)
   await client.answer(51, 'demo/one', false)
@@ -285,8 +286,8 @@ test('duplicate story/line ids and unsafe column ids block writes', async (t) =>
   const invalid = structuredClone(base)
   invalid[0].columns = [0, 1, 2, '"><img>'].map((id) => ({ id, name: String(id) }))
   assert.throws(() => m.validate(invalid))
-  const other = m.line('个人')
-  const imported = m.line(base[0].name, id, '另一条主线')
+  const other = m.line('Personal')
+  const imported = m.line(base[0].name, id, 'Another main line')
   imported.id = other.id
   const next = await s.write(repo, pass, await s.catalog(repo, pass), [...base, imported])
   const local = structuredClone(base)
@@ -300,12 +301,12 @@ test('failed local persistence preserves previous state and unknown fields', asy
   const seed = m.seed()
   seed.lines[0].opaque = { custom: 'extension' }
   const svc = new Service(seed, () => {
-    throw Error('保存失败')
+    throw Error('Save failed')
   })
   const initial = structuredClone(seed)
   await assert.rejects(
     svc.run('edit', { branch: 'main', task: seed.lines[0].branches[0].tasks[0].id, patch: { notes: 'new' } }),
-    /保存/,
+    /Save failed/,
   )
   assert.deepEqual(svc.state, initial)
 })
@@ -313,24 +314,24 @@ test('failed local persistence preserves previous state and unknown fields', asy
 test('private history uses the signed-in handle, never a repository alias, and omits authors after logout', async () => {
   const user = { id: 72, login: 'anna' }
   const state = m.seed()
-  state.lines[0].events[0].author = { localName: '历史署名' }
+  state.lines[0].events[0].author = { localName: 'Historical signature' }
   state.account = { user, token: 'fixture' }
-  state.repos.push({ name: 'demo/test', signatures: { 72: '仓库署名' } })
+  state.repos.push({ name: 'demo/test', signatures: { 72: 'Repository signature' } })
   const svc = new Service(state, () => {})
   const events = () => svc.state.lines[0].events
   const branch = 'main'
-  await svc.run('edit', { branch, patch: { title: '私人任务', day: m.day() } })
+  await svc.run('edit', { branch, patch: { title: 'Private task', day: m.day() } })
   const task = events().at(-1).task.id
   assert.deepEqual(events().at(-1).author, { github: user })
-  await svc.run('fork', { name: '私人支线' })
+  await svc.run('fork', { name: 'Private branch' })
   assert.deepEqual(events().at(-1).author, { github: user })
   await svc.run('remove', { task, branch, confirm: true })
   assert.deepEqual(events().at(-1).author, { github: user })
   const history = structuredClone(events())
   await svc.run('logout', { confirm: true })
-  await svc.run('edit', { branch, patch: { title: '离线任务', day: m.day() } })
+  await svc.run('edit', { branch, patch: { title: 'Offline task', day: m.day() } })
   assert.equal(Object.hasOwn(events().at(-1), 'author'), false)
   assert.deepEqual(events().slice(0, -1), history)
-  assert.equal(events()[0].author.localName, '历史署名')
+  assert.equal(events()[0].author.localName, 'Historical signature')
   assert.equal(svc.state.links.length, 0)
 })

@@ -17,7 +17,7 @@ do {
     if !fm.fileExists(atPath: file.path) {
       let bytes = Curve25519.Signing.PrivateKey().rawRepresentation
       let descriptor = open(file.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
-      guard descriptor >= 0 else { fail("无法创建发布密钥。") }
+      guard descriptor >= 0 else { fail("Unable to create the release key.") }
       let output = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
       try output.write(contentsOf: bytes)
       try output.close()
@@ -25,18 +25,18 @@ do {
     let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(contentsOf: file))
     print(key.publicKey.rawRepresentation.base64EncodedString())
   } else {
-    guard args.count == 3 else { fail("需要更新包路径和受信任的公钥。") }
+    guard args.count == 3 else { fail("The update package path and the trusted public key are required.") }
     let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(contentsOf: file))
     guard key.publicKey.rawRepresentation.base64EncodedString() == args[2] else {
-      fail("当前密钥与 Daypick 公钥不一致，未签名。")
+      fail("The current key does not match the Daypick public key. Nothing was signed.")
     }
     let package = URL(fileURLWithPath: args[1])
     let archive = try Data(contentsOf: package)
     let output = package.appendingPathExtension("sig")
     try key.signature(for: archive).write(to: output, options: .atomic)
     guard key.publicKey.isValidSignature(try Data(contentsOf: output), for: archive) else {
-      fail("更新包签名验证失败。")
+      fail("Update package signature verification failed.")
     }
-    print("已签名 " + package.lastPathComponent)
+    print("Signed " + package.lastPathComponent)
   }
-} catch { fail("无法读取发布密钥或签名，请检查发布机的密钥和安装包。") }
+} catch { fail("Unable to read the release key or signature. Check the release machine’s key and the package.") }

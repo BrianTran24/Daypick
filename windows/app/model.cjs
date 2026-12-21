@@ -11,7 +11,7 @@ const fields = {
   deadline: ['day', 'due'],
   position: ['status', 'rank'],
 }
-function check(ok, msg = '故事数据不完整或格式不兼容，已停止操作。') {
+function check(ok, msg = 'The story data is incomplete or in an incompatible format. The operation was stopped.') {
   if (!ok) throw Error(msg)
 }
 const text = (s) => typeof s === 'string' && !!s.trim()
@@ -36,9 +36,10 @@ function validate(lines) {
     const id = storyID(l)
     check(text(id) && text(l.name) && (!stories.has(id) || stories.get(id) === l.name))
     stories.set(id, l.name)
-    check(!ids.has(l.id) || id === l.id, '主线与其他故事编号冲突。')
+    check(!ids.has(l.id) || id === l.id, 'A main line ID conflicts with another story.')
+    // '默认主线' is the stored fallback title (Default main line). The Mac app uses the same value.
     const title = JSON.stringify([id, l.lineName ?? '默认主线'])
-    check((l.lineName === undefined || text(l.lineName)) && !titles.has(title), '主线名称无效或重复。')
+    check((l.lineName === undefined || text(l.lineName)) && !titles.has(title), 'The main line name is invalid or duplicated.')
     titles.add(title)
     if (l.columns !== undefined)
       check(
@@ -110,6 +111,8 @@ function line(name, spaceId, lineName) {
   const l = {
     id: uuid(),
     name,
+    // Stored values shared with the Mac app: the main branch is named '任务' (Tasks) and the root
+    // event title starts with '创建故事' (Created story).
     branches: [{ id: 'main', name: '任务', tasks: [] }],
     history: [],
     events: [{ id: uuid(), kind: 'root', branch: 'main', title: '创建故事「' + name + '」' }],
@@ -120,6 +123,8 @@ function line(name, spaceId, lineName) {
   }
   return l
 }
+// Activity kinds and titles are stored in Chinese so the Mac app can read them: 新增 Added, 编辑 Edited,
+// 移至<list> Moved to <list>, 删除 Deleted, 创建支线「name」 Created branch.
 function event(l, b, kind, t, user) {
   const e = { id: uuid(), branch: b.id, kind, title: t ? t.title : '创建支线「' + b.name + '」' }
   if (t) e.task = structuredClone(t)
@@ -127,7 +132,7 @@ function event(l, b, kind, t, user) {
   l.events.push(e)
 }
 function fork(l, name, user, parentTaskId) {
-  check(text(name) && !l.branches.some((b) => b.name === name), '请使用不同的支线名称。')
+  check(text(name) && !l.branches.some((b) => b.name === name), 'Use a different branch name.')
   const b = {
     id: uuid(),
     name,
@@ -160,14 +165,14 @@ function edit(l, b, old, patch, user) {
           createdAt: now,
         }
   if (old)
-    check(b.tasks.includes(old) && !b.base?.some((x) => x.id === old.id), '继承的任务请在所属主线修改。')
+    check(b.tasks.includes(old) && !b.base?.some((x) => x.id === old.id), 'Edit inherited tasks on the main line they belong to.')
   for (const k of Object.values(fields).flat())
     if (Object.hasOwn(patch, k)) {
       if (patch[k] === null && ['tags', 'assignee', 'additionalAssignees'].includes(k)) delete t[k]
       else t[k] = patch[k]
     }
-  check(text(t.title), '请填写任务标题。')
-  check(old || t.day, '请选择截止日期。')
+  check(text(t.title), 'Enter a task title.')
+  check(old || t.day, 'Choose a deadline.')
   if (!old || old.status !== t.status)
     t.rank = Math.min(0, ...b.tasks.filter((x) => x.status === t.status).map((x) => x.rank)) - 1
   if (same(old, t)) return old
@@ -194,29 +199,29 @@ function edit(l, b, old, patch, user) {
   return t
 }
 function seed() {
-  const l = line('快速上手'),
-    b = fork(l, '跨设备协作')
+  const l = line('Quick Start'),
+    b = fork(l, 'Cross-device collaboration')
   const examples = [
     [
-      '在 Mac 和 Windows 上接力工作',
+      'Work across Mac and Windows',
       0,
       0,
       0,
-      '协作',
+      'Teamwork',
       'orange',
-      '两台电脑登录 GitHub，连接同一个仓库，输入相同的工作区加密口令。',
+      'Sign in to GitHub on both computers, connect the same repository and enter the same workspace passphrase.',
     ],
-    ['给今天的任务加上标签', 0, 1, 1, '练习', 'blue', '打开任务详情，可以同时添加多个彩色标签。'],
-    ['拖动卡片到另一列', 1, 0, 1, '看板', 'teal', '拖到已完成，或者点卡片上的圆圈。'],
-    ['打开 Daypick', 2, 0, 2, '入门', 'green', '选择左边的支线，只查看这条支线上的任务。'],
+    ['Add tags to today’s task', 0, 1, 1, 'Practice', 'blue', 'Open the task details to add several colored tags at once.'],
+    ['Drag a card to another list', 1, 0, 1, 'Board', 'teal', 'Drag it to Done, or click the circle on the card.'],
+    ['Open Daypick', 2, 0, 2, 'Getting started', 'green', 'Select a branch on the left to see only the tasks on that branch.'],
     [
-      '从 GitHub 加入团队故事',
+      'Join a team story from GitHub',
       0,
       2,
       1,
-      '协作',
+      'Teamwork',
       'purple',
-      '通过右上角登录，查看仓库邀请。点击关联仓库后选择要加入的故事。',
+      'Sign in at the top right to see repository invitations. Choose Link Repository, then pick the story to join.',
     ],
   ]
   examples.forEach(([title, status, offset, priority, name, color, notes], i) =>
@@ -236,7 +241,7 @@ function seed() {
 // Keep opaque Mac fields. Resolve only changes with an unambiguous common base.
 function merge(base, local, remote) {
   const conflict = () => {
-    throw Error('两端有不兼容的修改，已保留两份数据。请导出备份后核对冲突。')
+    throw Error('Both sides made incompatible changes. Both copies were kept. Export a backup and review the conflicts.')
   }
   function combine(b, l, r, key = 'lines') {
     if (same(l, b) || same(l, r)) return r

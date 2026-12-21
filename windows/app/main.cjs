@@ -24,7 +24,7 @@ else {
     .catch(() => {
       dialog.showErrorBox(
         'Daypick',
-        '无法解锁或读取本机工作区。请使用原 Windows 用户登录，检查磁盘权限。原文件已保留。',
+        'Unable to unlock or read the local workspace. Sign in as the original Windows user and check disk permissions. The original file was kept.',
       )
       app.quit()
     })
@@ -41,7 +41,7 @@ function start() {
       fs.writeFileSync(tmp, bytes, { flush: true })
       fs.renameSync(tmp, file)
     } catch {
-      throw Error('保存失败，请确认磁盘空间及写入权限。')
+      throw Error('Save failed. Check disk space and write permissions.')
     }
   }
   const service = new Service(data, save, clientId)
@@ -86,7 +86,7 @@ function start() {
         const bytes = await seal(service.state.lines, p.pass)
         const target = await dialog.showSaveDialog(win, {
           defaultPath: 'Daypick-' + new Date().toISOString().slice(0, 10) + '.enc',
-          filters: [{ name: 'Daypick 加密备份', extensions: ['enc'] }],
+          filters: [{ name: 'Daypick Encrypted Backup', extensions: ['enc'] }],
         })
         if (target.canceled) return { canceled: true }
         fs.writeFileSync(target.filePath, bytes, { flush: true })
@@ -95,10 +95,10 @@ function start() {
       if (type === 'import') {
         const src = await dialog.showOpenDialog(win, {
           properties: ['openFile'],
-          filters: [{ name: 'Daypick 加密备份', extensions: ['enc'] }],
+          filters: [{ name: 'Daypick Encrypted Backup', extensions: ['enc'] }],
         })
         if (src.canceled) return { canceled: true }
-        check(fs.statSync(src.filePaths[0]).size <= 33554432, '备份超过 32 MB。')
+        check(fs.statSync(src.filePaths[0]).size <= 33554432, 'The backup exceeds 32 MB.')
         return await service.run(type, { pass: p.pass, bytes: fs.readFileSync(src.filePaths[0]) })
       }
       return await service.run(type, p)
@@ -107,7 +107,7 @@ function start() {
         error:
           e.message && /^[\u3400-\u9fff]/.test(e.message)
             ? e.message
-            : '操作未完成。请检查数据格式和网络后重试。',
+            : 'The action wasn’t completed. Check the data format and your network, then try again.',
       }
     }
   })

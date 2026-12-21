@@ -1,9 +1,18 @@
 import Foundation
 
+/// The raw values are saved in UserDefaults by earlier versions, so they stay as they were.
 enum HeatmapDimension: String, CaseIterable {
   case assignee = "执行人"
   case priority = "优先级"
   case status = "状态"
+
+  var title: String {
+    switch self {
+    case .assignee: L("Assignee")
+    case .priority: L("Priority")
+    case .status: L("Status")
+    }
+  }
 }
 
 struct HeatmapGroup: Identifiable {

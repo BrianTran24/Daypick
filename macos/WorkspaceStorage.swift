@@ -213,7 +213,7 @@ struct WorkspaceStorage {
     if sync["storyIDs"] == .array([]), sync["selectedOnly"] == .bool(true) || !sync["leftStoryIDs"].rows.isEmpty { return .array([]) }
     let ids = Set(sync["storyIDs"].rows.compactMap(\.text))
     guard sync["address"].text?.isEmpty == false, !ids.isEmpty else {
-      throw Issue(L("请先确认仓库的共享故事。"))
+      throw Issue(L("Confirm the shared stories for this repository first."))
     }
     var reverse = [String: String]()
     for field in sync["localIDs"].members {
@@ -297,7 +297,7 @@ struct WorkspaceStorage {
       }
       result.append(line)
     }
-    if result.isEmpty { result.append(try Value(encoding: SampleWorkspace.blank(L("我的故事")))) }
+    if result.isEmpty { result.append(try Value(encoding: SampleWorkspace.blank(L("My Story")))) }
     if let only {
       // Preserve the order and selection of unrelated stories while updating in place.
       let before = workspace["repos"].rows.prefix { $0.storyID != only }.count
@@ -344,7 +344,7 @@ struct WorkspaceStorage {
     let target: Value
     if let address = fields["target"] as? String {
       guard let found = connections(workspace).first(where: { $0["address"].text == address })
-      else { throw Issue(L("仓库状态已变更。")) }
+      else { throw Issue(L("The repository state changed.")) }
       target = found
     } else { target = workspace["sync"] }
     switch action {
@@ -382,9 +382,9 @@ struct WorkspaceStorage {
       let ids = Set(removing.flatMap { $0["storyIDs"].rows.compactMap(\.text) })
       guard !addresses.isEmpty, removing.count == addresses.count,
         kept.allSatisfy({ ids.isDisjoint(with: $0["storyIDs"].rows.compactMap(\.text)) })
-      else { throw Issue(L("仓库状态已变更。")) }
+      else { throw Issue(L("The repository state changed.")) }
       var lines = workspace["repos"].rows.filter { !ids.contains($0.storyID) }
-      if lines.isEmpty { lines = [try Value(encoding: SampleWorkspace.blank(L("我的故事")))] }
+      if lines.isEmpty { lines = [try Value(encoding: SampleWorkspace.blank(L("My Story")))] }
       workspace["repos"] = .array(lines)
       saveConnections(kept, in: &workspace)
     case "restoreConnections":
@@ -408,7 +408,7 @@ struct WorkspaceStorage {
       workspace["sync"] = try syncInfo()
       if fields["keepSelection"] as? Bool != true { workspace["selection"] = .missing }
     case "load": break
-    default: throw Issue(L("未知工作区操作"))
+    default: throw Issue(L("Unknown workspace action."))
     }
     let lines = try WorkspaceValidation.validate(workspace["repos"])
     let selection = workspace["selection"]

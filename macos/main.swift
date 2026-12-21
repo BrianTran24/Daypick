@@ -49,9 +49,9 @@ import SwiftUI
           if loginReady { Root() }
           else if upgradeFailed {
             VStack(spacing: 12) {
-              Text(L("无法移除本机钥匙串中的 GitHub 令牌。"))
-              Button(L("重试")) { startUpgrade() }
-              Button(L("继续本地使用")) { loginReady = true }
+              Text(L("Can’t remove the GitHub token from Keychain."))
+              Button(L("Retry")) { startUpgrade() }
+              Button(L("Continue Offline")) { loginReady = true }
             }
           } else { ProgressView().controlSize(.small) }
         #endif
@@ -106,10 +106,10 @@ import SwiftUI
         #endif
       }
       CommandGroup(replacing: .newItem) {
-        Button(L("添加卡片")) { store.focusID = UUID() }.keyboardShortcut("n").disabled(!store.editable)
-        Button(L("GitHub 仓库同步…")) { store.openSync() }.keyboardShortcut(",").disabled(
+        Button(L("Add Card")) { store.focusID = UUID() }.keyboardShortcut("n").disabled(!store.editable)
+        Button(L("GitHub Sync…")) { store.openSync() }.keyboardShortcut(",").disabled(
           !store.editable)
-        Button(L("在访达中显示数据文件夹")) { NSWorkspace.shared.open(store.root) }
+        Button(L("Show Data Folder in Finder")) { NSWorkspace.shared.open(store.root) }
       }
       CommandGroup(after: .toolbar) {
         ForEach(Array(Page.allCases.enumerated()), id: \.offset) { n, p in

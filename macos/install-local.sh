@@ -15,7 +15,7 @@ fi
 bash macos/verify-native.sh "$candidate"
 for app in "$candidate" "$target"; do
   if [[ -L "$app" ]] || { [[ -e "$app" ]] && [[ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" != app.daypick.desktop ]]; }; then
-    echo "无法确认 Daypick 应用路径 $app" >&2
+    echo "Unable to confirm the Daypick app path $app" >&2
     exit 1
   fi
 done
@@ -34,8 +34,8 @@ fi
 if ! bash macos/verify-native.sh "$target"; then
   if [[ -e "$candidate" ]]; then
     trap - EXIT
-    swap_apps || { echo "原应用已保留在 $stage" >&2; exit 1; }
+    swap_apps || { echo "The original app was kept at $stage" >&2; exit 1; }
   fi
   exit 1
 fi
-echo "已确认安装 $target"
+echo "Installation confirmed: $target"

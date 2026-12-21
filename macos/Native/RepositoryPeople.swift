@@ -272,7 +272,7 @@ struct RepositoryInvitation: Decodable, Identifiable, Sendable {
   let id: Int64
   let invitee: GitHubMember?
   let permissions: String?
-  var label: String { invitee?.label ?? L("邀请 #%1$@", id) }
+  var label: String { invitee?.label ?? L("Invitation #%1$@", id) }
 }
 
 enum InvitationAction: Identifiable {
@@ -299,12 +299,12 @@ private final class GitHubSession: NSObject, URLSessionTaskDelegate {
 
 struct MemberService: Sendable {
   struct InvalidCredential: LocalizedError {
-    var errorDescription: String? { L("GitHub 令牌无效或已过期，请重新验证。") }
+    var errorDescription: String? { L("Your GitHub token is invalid or expired. Verify it again.") }
   }
 
   struct OutgoingInvitationsUnavailable: LocalizedError {
     var errorDescription: String? {
-      L("查看已发出的邀请需要仓库管理权限。")
+      L("Viewing sent invitations requires repository admin access.")
     }
   }
 
@@ -325,7 +325,7 @@ struct MemberService: Sendable {
       !token.contains(where: \.isWhitespace)
     else { throw InvalidCredential() }
     try Task.checkCancellation()
-    guard let url = URL(string: "https://api.github.com/" + path) else { throw Issue(L("GitHub 地址无效。")) }
+    guard let url = URL(string: "https://api.github.com/" + path) else { throw Issue(L("Invalid GitHub address.")) }
     var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 18)
     request.httpMethod = method
     request.setValue("Daypick", forHTTPHeaderField: "User-Agent")
@@ -337,33 +337,33 @@ struct MemberService: Sendable {
       request.setValue("0", forHTTPHeaderField: "Content-Length")
     }
     let (data, response) = try await fetch(request)
-    guard let http = response as? HTTPURLResponse else { throw Issue(L("GitHub 响应异常。")) }
+    guard let http = response as? HTTPURLResponse else { throw Issue(L("Unexpected response from GitHub.")) }
     let status = http.statusCode
     if accepting.contains(status) {
       return (data, status, http.value(forHTTPHeaderField: "Link")?.contains("rel=\"next\"") == true)
     }
     if status == 429 || http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0" {
-      throw Issue(L("GitHub 请求次数已达上限，请稍后重试。"))
+      throw Issue(L("GitHub’s rate limit was reached. Try again later."))
     }
     let listsOutgoingInvitations = method == "GET" && url.path.hasPrefix("/repos/") &&
       url.path.hasSuffix("/invitations")
     switch status {
     case 401: throw InvalidCredential()
     case 404 where path.hasPrefix("user/repository_invitations/"):
-      throw Issue(L("邀请已失效或无法访问，请刷新收到的邀请。"))
+      throw Issue(L("This invitation expired or is inaccessible. Refresh received invitations."))
     case 403 where path.hasPrefix("user/repository_invitations"), 404 where path.hasPrefix("user/repository_invitations"):
-      throw Issue(L("无法访问收到的邀请，请检查 GitHub 登录权限。"))
+      throw Issue(L("Cannot access received invitations. Check your GitHub authorization."))
     case let status where (status == 403 || status == 404) && listsOutgoingInvitations:
       throw OutgoingInvitationsUnavailable()
-    case 404 where path.hasPrefix("users/"): throw Issue(L("找不到该 GitHub 用户，请检查用户名。"))
-    case 404 where method == "DELETE": throw Issue(L("邀请可能已失效或被接受，请刷新列表。"))
+    case 404 where path.hasPrefix("users/"): throw Issue(L("GitHub user not found. Check the username."))
+    case 404 where method == "DELETE": throw Issue(L("The invitation may have expired or been accepted. Refresh the list."))
     case 403, 404:
       if method != "GET" {
-        throw Issue(L("请检查仓库管理权限和组织的邀请限制。"))
+        throw Issue(L("Check repository admin access and your organization’s invitation restrictions."))
       }
-      throw Issue(L("无法读取 GitHub 数据，请检查仓库和登录权限。"))
-    case 422: throw Issue(L("GitHub 未接受邀请，请刷新列表并检查用户名、邀请限额及组织限制。"))
-    default: throw Issue(L("GitHub 无法完成操作，请刷新后再试。"))
+      throw Issue(L("Cannot read GitHub data. Check repository access and GitHub authorization."))
+    case 422: throw Issue(L("GitHub rejected the invitation. Refresh the list and check the username, invitation limits, and organization restrictions."))
+    default: throw Issue(L("GitHub couldn’t complete this action. Refresh and try again."))
     }
   }
 
@@ -376,13 +376,13 @@ struct MemberService: Sendable {
       if !response.more { return result }
       if rows.isEmpty { break }
     }
-    throw Issue(L("GitHub 列表未能完整加载。"))
+    throw Issue(L("Couldn’t load the full GitHub list."))
   }
 
   func viewer(token: String) async throws -> GitHubMember {
     let account = try await request("user", token: token)
     let viewer = try JSONDecoder().decode(GitHubMember.self, from: account.data)
-    guard viewer.valid else { throw Issue(L("无法确认 GitHub 用户。")) }
+    guard viewer.valid else { throw Issue(L("Couldn’t verify the GitHub user.")) }
     return viewer
   }
 
@@ -425,11 +425,11 @@ struct MemberService: Sendable {
     let login = text.clean.hasPrefix("@") ? String(text.clean.dropFirst()) : text.clean
     guard !login.hasPrefix("github_pat_"), !login.hasPrefix("ghp_"),
       login.range(of: #"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$"#, options: .regularExpression) != nil
-    else { throw Issue(L("请输入完整的 GitHub 用户名。")) }
+    else { throw Issue(L("Enter the full GitHub username.")) }
     let response = try await request("users/\(login)", token: token)
     let account = try JSONDecoder().decode(GitHubMember.self, from: response.data)
     guard account.valid, account.login.caseInsensitiveCompare(login) == .orderedSame else {
-      throw Issue(L("GitHub 账号已变更，请重新查找。"))
+      throw Issue(L("The GitHub account changed. Search again."))
     }
     return account
   }
@@ -438,15 +438,15 @@ struct MemberService: Sendable {
     let path = "repos/\(repo.path)"
     switch action {
     case .send(let user):
-      guard user.valid else { throw Issue(L("GitHub 账号无效。")) }
+      guard user.valid else { throw Issue(L("Invalid GitHub account.")) }
       let response = try await request("\(path)/collaborators/\(user.login)", token: token,
         method: "PUT", accepting: [201, 204])
-      return response.status == 201 ? L("已邀请 %1$@，等待对方接受。", user.label) : L("GitHub 已确认 %1$@ 有仓库访问权限。", user.label)
+      return response.status == 201 ? L("Invitation sent to %1$@. Waiting for acceptance.", user.label) : L("GitHub confirmed that %1$@ has repository access.", user.label)
     case .cancel(let invitation):
-      guard invitation.id > 0 else { throw Issue(L("邀请编号无效。")) }
+      guard invitation.id > 0 else { throw Issue(L("Invalid invitation ID.")) }
       _ = try await request("\(path)/invitations/\(invitation.id)", token: token,
         method: "DELETE", accepting: [204])
-      return L("已撤销给 %1$@ 的邀请。", invitation.label)
+      return L("Invitation to %1$@ revoked.", invitation.label)
     }
   }
 }
@@ -467,7 +467,7 @@ extension Store {
 
   func assigneeLabels(_ members: [GitHubMember]) -> String {
     let names = profile.displayNames(for: storyRepository)
-    return members.map { $0.displayName(using: names) }.joined(separator: L("、"))
+    return members.map { $0.displayName(using: names) }.joined(separator: L("List separator"))
   }
 
   var browserAccountForCollaboration: GitHubMember? {
@@ -512,14 +512,14 @@ extension Store {
   func setRepositoryName(_ value: String, for address: String, sharingAs viewer: GitHubMember? = nil) throws {
     let name = value.clean
     guard RepositorySignature.valid(name)
-    else { throw Issue(L("请输入 1 至 40 个字符的署名。")) }
+    else { throw Issue(L("Enter an author name between 1 and 40 characters.")) }
     var next = profile
-    guard let repo = connection(address)?.repository else { throw Issue(L("仓库状态已变更。")) }
+    guard let repo = connection(address)?.repository else { throw Issue(L("The repository state changed.")) }
     var names = next.repositoryNames ?? [:]
     let path = repo.path.lowercased()
     if let viewer {
       guard signatureViewer(for: address)?.id == viewer.id else {
-        throw Issue(L("GitHub 身份已更换，请重新验证。"))
+        throw Issue(L("Your GitHub account changed. Verify it again."))
       }
       var pending = next.pendingSignatures ?? [:]
       pending[path] = RepositorySignature(id: viewer.id, name: name)
@@ -582,7 +582,7 @@ extension Store {
   @discardableResult
   func openRepositoryAccess(_ address: String) -> Task<Void, Never>? {
     guard let info = connection(address) else {
-      showToast(L("仓库状态已变更。"), kind: .warning)
+      showToast(L("The repository state changed."), kind: .warning)
       return nil
     }
     let reuse = canReuseLoginForMembers(at: address)
@@ -593,16 +593,16 @@ extension Store {
       panel = .repositoryAccess(address)
       return nil
     }
-    return loadBeforeOpening(L("正在读取 GitHub 参与者…")) { [self] () async throws -> RepositoryAccessSnapshot? in
+    return loadBeforeOpening(L("Loading GitHub participants…")) { [self] () async throws -> RepositoryAccessSnapshot? in
       do {
         try await refreshMembers(usingBrowserAuthorization: reuse, for: address)
         guard let verified = connection(address).flatMap(profile.members) else {
-          throw Issue(L("仓库状态已变更。"))
+          throw Issue(L("The repository state changed."))
         }
         return try await repositoryAccessSnapshot(for: address, directory: verified)
       } catch is MemberService.InvalidCredential {
         try Task.checkCancellation()
-        guard connection(address) != nil else { throw Issue(L("仓库状态已变更。")) }
+        guard connection(address) != nil else { throw Issue(L("The repository state changed.")) }
         rejectedCredentials.insert(address)
         confirmedRepositoryManagers[address] = nil
         return nil
@@ -614,7 +614,7 @@ extension Store {
   }
 
   func repositoryAccessSnapshot(for address: String, directory: MemberDirectory) async throws -> RepositoryAccessSnapshot {
-    guard let repo = connection(address)?.repository else { throw Issue(L("仓库状态已变更。")) }
+    guard let repo = connection(address)?.repository else { throw Issue(L("The repository state changed.")) }
     var result = RepositoryAccessSnapshot(directory: directory)
     guard directory.administersRepository == true else { return result }
     let token = try await memberToken(for: repo)
@@ -622,19 +622,19 @@ extension Store {
       result.pending = try await memberService.pending(repo, token: token)
       result.canWrite = try await verifyRepositoryManagement(for: address, allowingInteraction: true)
       if !result.canWrite {
-        result.outgoingError = L("尚未确认此账号和凭据有发送或撤销邀请的权限。")
+        result.outgoingError = L("Permission to send or withdraw invitations could not be verified for this account and credential.")
       }
     } catch let access as MemberService.OutgoingInvitationsUnavailable {
       try Task.checkCancellation()
       guard connection(address).flatMap(profile.members)?.fetched == directory.fetched else {
-        throw Issue(L("仓库或账号已切换，请重新打开仓库权限面板。"))
+        throw Issue(L("The repository or account changed. Reopen Manage Collaborators."))
       }
       confirmedRepositoryManagers[address] = nil
       result.outgoingError = access.localizedDescription
     }
     try Task.checkCancellation()
     guard connection(address).flatMap(profile.members)?.fetched == directory.fetched else {
-      throw Issue(L("仓库或账号已切换，请重新打开仓库权限面板。"))
+      throw Issue(L("The repository or account changed. Reopen Manage Collaborators."))
     }
     return result
   }
@@ -642,24 +642,24 @@ extension Store {
   func memberToken(for repo: GitHubRepository, allowingInteraction: Bool = true) async throws -> String {
     guard let target = connections.first(where: { $0.repository == repo }),
       let address = target.address, let directory = profile.members(for: target)
-    else { throw Issue(L("请先验证 GitHub 身份。")) }
+    else { throw Issue(L("Verify your GitHub account first.")) }
     guard directory.usesBrowserAuthorization == true else { throw MemberService.InvalidCredential() }
     let browser = directory.viewer
     let token = try await readMemberToken(browser: browser, allowingInteraction: allowingInteraction)
     guard let current = connection(address).flatMap(profile.members), current.fetched == directory.fetched,
       current.viewer.id == directory.viewer.id, current.usesBrowserAuthorization == directory.usesBrowserAuthorization
-    else { throw Issue(L("仓库或账号已切换，请重新打开仓库权限面板。")) }
+    else { throw Issue(L("The repository or account changed. Reopen Manage Collaborators.")) }
     return token
   }
 
   private func readMemberToken(browser: GitHubMember, allowingInteraction: Bool = true) async throws -> String {
     guard browserAccountForCollaboration?.id == browser.id else {
-      throw Issue(L("此仓库的 GitHub 登录授权已失效，请重新验证仓库协作权限。"))
+      throw Issue(L("The GitHub sign-in authorization for this repository is no longer valid. Verify repository access again."))
     }
     let secrets = memberService.browserSecrets
     let saved: String?
     do { saved = try await Task.detached { try secrets.read(String(browser.id), allowingInteraction: allowingInteraction) }.value }
-    catch { throw Issue(L("无法从本机钥匙串读取 GitHub 令牌。")) }
+    catch { throw Issue(L("Can’t read the GitHub token from Keychain.")) }
     guard browserAccountForCollaboration?.id == browser.id, let saved, saved.hasPrefix("gho_") else {
       throw MemberService.InvalidCredential()
     }
@@ -671,35 +671,35 @@ extension Store {
     let token = try await memberToken(for: repo)
     guard let target = connections.first(where: { $0.repository == repo }), let address = target.address,
       let verified = profile.members(for: target), confirmedViewerID == nil || confirmedViewerID == verified.viewer.id
-    else { throw Issue(L("仓库或账号已切换，请重新打开仓库权限面板。")) }
+    else { throw Issue(L("The repository or account changed. Reopen Manage Collaborators.")) }
     let viewer = verified.viewer
     // GitHub's add endpoint can also change an existing collaborator's role.
     // Recheck the confirmed identity and both lists immediately before a write.
     let directory = try await memberService.load(repo, token: token)
-    guard directory.viewer.id == viewer.id else { throw Issue(L("GitHub 身份已更换，请重新验证。")) }
+    guard directory.viewer.id == viewer.id else { throw Issue(L("Your GitHub account changed. Verify it again.")) }
     guard try await memberService.canWriteInvitations(repo, token: token, directory: directory) else {
-      throw Issue(L("尚未确认此账号和凭据有发送或撤销邀请的权限。"))
+      throw Issue(L("Permission to send or withdraw invitations could not be verified for this account and credential."))
     }
     let current = try await memberService.pending(repo, token: token)
     switch action {
     case .send(let user):
       guard !current.contains(where: { $0.invitee?.id == user.id }) else {
-        throw Issue(L("该用户已有待接受的邀请，请刷新列表。"))
+        throw Issue(L("This user already has a pending invitation. Refresh the list."))
       }
       let found = try await memberService.lookup(user.login, token: token)
-      guard found == user else { throw Issue(L("GitHub 账号已变更，请重新查找。")) }
+      guard found == user else { throw Issue(L("The GitHub account changed. Search again.")) }
       guard viewer.id != user.id, !directory.members.contains(where: {
         $0.id == user.id || $0.login.caseInsensitiveCompare(user.login) == .orderedSame
-      }) else { throw Issue(L("该用户已经是仓库协作者，无需邀请。")) }
+      }) else { throw Issue(L("This user is already a collaborator.")) }
     case .cancel(let invitation):
       guard current.contains(where: {
         $0.id == invitation.id && $0.invitee?.id == invitation.invitee?.id
-      }) else { throw Issue(L("邀请可能已失效或被接受，请刷新列表。")) }
+      }) else { throw Issue(L("The invitation may have expired or been accepted. Refresh the list.")) }
     }
     try Task.checkCancellation()
     guard let current = connection(address).flatMap(profile.members), current.viewer.id == viewer.id,
       current.fetched == verified.fetched, current.usesBrowserAuthorization == verified.usesBrowserAuthorization else {
-      throw Issue(L("仓库或账号已切换，请重新打开仓库权限面板。"))
+      throw Issue(L("The repository or account changed. Reopen Manage Collaborators."))
     }
     return try await memberService.apply(action, repo: repo, token: token)
   }
@@ -709,16 +709,16 @@ extension Store {
     let target: SyncInfo
     if let address {
       guard let linked = connection(address)
-      else { throw Issue(L("仓库状态已变更。")) }
+      else { throw Issue(L("The repository state changed.")) }
       target = linked
     } else {
       target = sync
     }
     guard let targetAddress = target.address, let repo = target.repository else {
-      throw Issue(L("请先连接 GitHub 仓库。"))
+      throw Issue(L("Connect a GitHub repository first."))
     }
     if loadingMembers {
-      if usingBrowserAuthorization || address != nil { throw Issue(L("正在读取 GitHub 参与者…")) }
+      if usingBrowserAuthorization || address != nil { throw Issue(L("Loading GitHub participants…")) }
       return
     }
     loadingMembersAddress = targetAddress
@@ -727,7 +727,7 @@ extension Store {
     guard let browser = browserAccountForCollaboration else { throw MemberService.InvalidCredential() }
     let credential: String
     if usingBrowserAuthorization {
-      guard previous == nil else { throw Issue(L("仓库状态已变更。")) }
+      guard previous == nil else { throw Issue(L("The repository state changed.")) }
       credential = try await readMemberToken(browser: browser)
     } else {
       credential = try await memberToken(for: repo)
@@ -737,11 +737,11 @@ extension Store {
     let current = profile.members(for: target)
     guard connection(targetAddress)?.repository == repo, address != nil || sync.repository == repo,
       current?.viewer.id == previous?.viewer.id, current?.usesBrowserAuthorization == previous?.usesBrowserAuthorization else {
-      throw Issue(L("仓库已切换，请重新选择。"))
+      throw Issue(L("The repository changed. Select it again."))
     }
     guard directory.viewer.id == browser.id, browserAccountForCollaboration?.id == browser.id,
       previous == nil || previous?.viewer.id == directory.viewer.id else {
-      throw Issue(L("GitHub 身份已更换，请重新验证。"))
+      throw Issue(L("Your GitHub account changed. Verify it again."))
     }
     directory.usesBrowserAuthorization = true
     var next = profile
@@ -759,7 +759,7 @@ extension Store {
 
   func clearMembers(for address: String? = nil) throws {
     let target = try address.map {
-      guard let info = connection($0) else { throw Issue(L("仓库状态已变更。")) }
+      guard let info = connection($0) else { throw Issue(L("The repository state changed.")) }
       return info
     } ?? sync
     guard let repo = target.repository, let directory = profile.members(for: target) else { return }
@@ -775,7 +775,7 @@ extension Store {
       do { try memberService.secrets.remove(directory.path) }
       catch {
         try profile.save(to: root)
-        throw Issue(L("无法移除本机钥匙串中的 GitHub 令牌。"))
+        throw Issue(L("Can’t remove the GitHub token from Keychain."))
       }
     }
     profile = next
