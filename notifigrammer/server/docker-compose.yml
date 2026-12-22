@@ -1,0 +1,39 @@
+# docker compose up -d --build
+# Nhập người dùng: docker compose run --rm -v ./users.csv:/users.csv:ro app import-users -file /users.csv
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: notifi
+      POSTGRES_PASSWORD: notifi
+      POSTGRES_DB: notifi
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notifi -d notifi"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://notifi:notifi@db:5432/notifi?sslmode=disable
+      ZENTAO_URL: ${ZENTAO_URL:-}
+      ZENTAO_ACCOUNT: ${ZENTAO_ACCOUNT:-}
+      ZENTAO_PASSWORD: ${ZENTAO_PASSWORD:-}
+      ZENTAO_PRODUCTS: ${ZENTAO_PRODUCTS:-}
+      ZENTAO_TIMEZONE: ${ZENTAO_TIMEZONE:-Asia/Shanghai}
+      ZENTAO_WEBHOOK_SECRET: ${ZENTAO_WEBHOOK_SECRET:-}
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      DISCORD_CHANNELS: ${DISCORD_CHANNELS:-}
+    ports:
+      - "8090:8090"
+    restart: unless-stopped
+
+volumes:
+  pgdata:

@@ -1,0 +1,4 @@
+/notifigrammer
+*.exe
+.env.local
+users.csv

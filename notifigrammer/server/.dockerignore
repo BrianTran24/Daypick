@@ -1,0 +1,4 @@
+*.exe
+.env*
+users.csv
+docker-compose.yml
