@@ -58,7 +58,7 @@ class _Column extends StatelessWidget {
             const SizedBox(width: 6),
             Text('${cards.length}', style: TextStyle(color: p.sub)),
             const Spacer(),
-            IconBtn(Icons.add, 'Add task', () => openEditor(context, c, status: id)),
+            IconBtn(Icons.add, c.t.addTask, () => openEditor(context, c, status: id)),
           ]),
           const SizedBox(height: 6),
           Expanded(
@@ -73,7 +73,7 @@ class _Column extends StatelessWidget {
                     child: TaskCard(x, c),
                   ),
                 ),
-              Soft('Add task', () => openEditor(context, c, status: id), icon: Icons.add),
+              Soft(c.t.addTask, () => openEditor(context, c, status: id), icon: Icons.add),
             ]),
           ),
         ]),

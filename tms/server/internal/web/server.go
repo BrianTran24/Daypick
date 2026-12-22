@@ -4,6 +4,7 @@ package web
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/subtle"
 	"embed"
 	"encoding/base64"
@@ -38,11 +39,21 @@ type Server struct {
 	pages  map[string]*template.Template
 	secure bool // set the Secure flag on cookies (behind HTTPS)
 	mux    *http.ServeMux
+
+	key        ed25519.PrivateKey
+	buildToken string
 }
 
-// New builds the server. secureCookies should be true when the site is served over HTTPS.
-func New(svc *service.Service, secureCookies bool) (*Server, error) {
-	s := &Server{svc: svc, secure: secureCookies, pages: map[string]*template.Template{}}
+// Options configures the server.
+type Options struct {
+	SecureCookies bool               // the site is served over HTTPS
+	SigningKey    ed25519.PrivateKey // signs what the app downloads; without it the app gets nothing
+	BuildToken    string             // lets the packaging script record app builds; empty turns that off
+}
+
+// New builds the server.
+func New(svc *service.Service, o Options) (*Server, error) {
+	s := &Server{svc: svc, secure: o.SecureCookies, key: o.SigningKey, buildToken: o.BuildToken, pages: map[string]*template.Template{}}
 	names, err := fs.Glob(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, err

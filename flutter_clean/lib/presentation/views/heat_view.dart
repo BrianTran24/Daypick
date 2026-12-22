@@ -30,7 +30,7 @@ class HeatView extends StatelessWidget {
     return Surface(
       child: SingleChildScrollView(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Last 52 weeks · task deadlines', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          Text(c.t.last52WeeksTaskDeadlines, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
           const SizedBox(height: 12),
           Wrap(spacing: 4, runSpacing: 4, children: [
             for (final d in cells)
@@ -38,7 +38,7 @@ class HeatView extends StatelessWidget {
                 final key = dateKey(d);
                 final count = counts[key] ?? 0;
                 return Tooltip(
-                  message: '$key · $count ${count == 1 ? 'task' : 'tasks'}',
+                  message: c.t.dayTaskCount(key, '$count'),
                   child: InkWell(
                     onTap: () => c.setFocus(key),
                     child: Container(
@@ -58,7 +58,7 @@ class HeatView extends StatelessWidget {
           Text(c.focusDate, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
           const SizedBox(height: 10),
           if (dayTasks.isEmpty)
-            Align(alignment: Alignment.centerLeft, child: Soft('Add a task for this day', () => openEditor(context, c, date: c.focusDate), icon: Icons.add))
+            Align(alignment: Alignment.centerLeft, child: Soft(c.t.addATaskForThisDay, () => openEditor(context, c, date: c.focusDate), icon: Icons.add))
           else
             Wrap(spacing: 10, runSpacing: 10, children: [for (final x in dayTasks) SizedBox(width: 300, child: TaskCard(x, c))]),
         ]),

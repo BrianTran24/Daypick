@@ -21,6 +21,7 @@ func (s *Server) routes() {
 	m.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(static))))
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") })
 
+	s.apiRoutes(m)
 	m.HandleFunc("GET /login", s.loginPage)
 	m.HandleFunc("POST /login", s.login)
 	m.HandleFunc("POST /logout", s.auth(s.logout))
@@ -42,10 +43,11 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /p/{p}/keys/{id}/source", s.auth(s.project(s.updateSource)))
 	m.HandleFunc("POST /p/{p}/keys/{id}/archive", s.auth(s.project(s.archive)))
 	m.HandleFunc("POST /p/{p}/versions/{vid}/review", s.auth(s.project(s.review)))
+	m.HandleFunc("POST /p/{p}/approve-pending", s.auth(s.project(s.approvePending)))
 	m.HandleFunc("GET /p/{p}/releases", s.auth(s.project(s.releases)))
-	m.HandleFunc("POST /p/{p}/releases", s.auth(s.project(s.createRelease)))
+	m.HandleFunc("POST /p/{p}/releases", s.auth(s.project(s.publish)))
 	m.HandleFunc("GET /p/{p}/releases/{r}", s.auth(s.project(s.releasePage)))
-	m.HandleFunc("POST /p/{p}/releases/{r}/distribute", s.auth(s.project(s.distribute)))
+	m.HandleFunc("POST /p/{p}/releases/{r}/republish", s.auth(s.project(s.republish)))
 	m.HandleFunc("GET /p/{p}/releases/{r}/files/{name}", s.auth(s.project(s.downloadARB)))
 	m.HandleFunc("GET /p/{p}/releases/{r}/l10n.zip", s.auth(s.project(s.downloadZip)))
 	m.HandleFunc("GET /p/{p}/import", s.auth(s.project(s.importPage)))
@@ -527,17 +529,58 @@ func (s *Server) releases(w http.ResponseWriter, r *http.Request, u tms.User, p 
 	return s.render(w, r, "releases", page{Title: "Phát hành", Section: "releases", Project: &p, Data: releasesData{list, plan}})
 }
 
-func (s *Server) createRelease(w http.ResponseWriter, r *http.Request, u tms.User, p tms.Project) error {
-	if _, err := s.svc.CreateRelease(r.Context(), u, p, r.PostFormValue("appVersion"), r.PostFormValue("notes")); err != nil {
+// approvePending approves everything that waits for review in one language.
+func (s *Server) approvePending(w http.ResponseWriter, r *http.Request, u tms.User, p tms.Project) error {
+	approved, left, err := s.svc.ApprovePending(r.Context(), &u, p, r.PostFormValue("locale"))
+	if err != nil {
 		return err
 	}
-	s.flash(w, "ok", "Đã tạo bản phát hành. Xem trước rồi bấm Phân phối.")
-	return redirect(w, r, fmt.Sprintf("/p/%s/releases/%s", p.Slug, url.PathEscape(strings.TrimSpace(r.PostFormValue("appVersion")))))
+	msg := fmt.Sprintf("Đã duyệt %d bản dịch.", approved)
+	if left > 0 {
+		msg += fmt.Sprintf(" %d bản vi phạm ràng buộc được giữ lại ở trạng thái chờ duyệt.", left)
+	}
+	s.flash(w, "ok", msg)
+	return redirect(w, r, back(r))
+}
+
+func (s *Server) publish(w http.ResponseWriter, r *http.Request, u tms.User, p tms.Project) error {
+	rel, err := s.svc.Publish(r.Context(), &u, p, r.PostFormValue("notes"))
+	if err != nil {
+		return err
+	}
+	s.flash(w, "ok", fmt.Sprintf("Đã phát hành bản #%d. App sẽ tự tải ở lần kiểm tra kế tiếp.", rel.Number))
+	return redirect(w, r, releaseURL(p, rel))
+}
+
+func (s *Server) republish(w http.ResponseWriter, r *http.Request, u tms.User, p tms.Project) error {
+	old, err := s.release(r, p)
+	if err != nil {
+		return err
+	}
+	rel, err := s.svc.Republish(r.Context(), &u, p, old.Number)
+	if err != nil {
+		return err
+	}
+	s.flash(w, "ok", fmt.Sprintf("Đã phát hành lại nội dung bản #%d thành bản #%d.", old.Number, rel.Number))
+	return redirect(w, r, releaseURL(p, rel))
+}
+
+func releaseURL(p tms.Project, rel tms.Release) string {
+	return fmt.Sprintf("/p/%s/releases/%d", p.Slug, rel.Number)
+}
+
+// release is the release named in the path.
+func (s *Server) release(r *http.Request, p tms.Project) (tms.Release, error) {
+	number, err := strconv.Atoi(r.PathValue("r"))
+	if err != nil {
+		return tms.Release{}, service.ErrNotFound
+	}
+	return s.svc.Release(r.Context(), p, number)
 }
 
 type releaseData struct {
 	Release  tms.Release
-	Plan     *service.Plan
+	Latest   bool
 	Contents []shippedRow
 	Locales  []tms.Locale
 	Files    []string
@@ -551,7 +594,11 @@ type shippedRow struct {
 
 func (s *Server) releasePage(w http.ResponseWriter, r *http.Request, u tms.User, p tms.Project) error {
 	ctx := r.Context()
-	rel, err := s.svc.Release(ctx, p, r.PathValue("r"))
+	rel, err := s.release(r, p)
+	if err != nil {
+		return err
+	}
+	latest, err := s.svc.LatestRelease(ctx, p)
 	if err != nil {
 		return err
 	}
@@ -559,50 +606,30 @@ func (s *Server) releasePage(w http.ResponseWriter, r *http.Request, u tms.User,
 	if err != nil {
 		return err
 	}
-	d := releaseData{Release: rel, Locales: targets}
-	if rel.Distributed {
-		contents, err := s.svc.ReleaseContents(ctx, rel)
-		if err != nil {
-			return err
-		}
-		for _, c := range contents {
-			row := shippedRow{Key: c.Key, Source: c.Source}
-			for _, l := range targets {
-				row.Texts = append(row.Texts, c.Texts[l.Code])
-			}
-			d.Contents = append(d.Contents, row)
-		}
-		files, err := s.svc.ExportFiles(ctx, p, rel)
-		if err != nil {
-			return err
-		}
-		for _, f := range files {
-			d.Files = append(d.Files, f.Name)
-		}
-	} else {
-		plan, err := s.svc.Preview(ctx, p)
-		if err != nil {
-			return err
-		}
-		d.Plan = &plan
-	}
-	return s.render(w, r, "release", page{Title: "Bản " + rel.AppVersion, Section: "releases", Project: &p, Data: d})
-}
-
-func (s *Server) distribute(w http.ResponseWriter, r *http.Request, u tms.User, p tms.Project) error {
-	rel, err := s.svc.Release(r.Context(), p, r.PathValue("r"))
+	d := releaseData{Release: rel, Latest: rel.Number == latest.Number, Locales: targets}
+	contents, err := s.svc.ReleaseContents(ctx, rel)
 	if err != nil {
 		return err
 	}
-	if err := s.svc.Distribute(r.Context(), u, p, rel.ID); err != nil {
+	for _, c := range contents {
+		row := shippedRow{Key: c.Key, Source: c.Source}
+		for _, l := range targets {
+			row.Texts = append(row.Texts, c.Texts[l.Code])
+		}
+		d.Contents = append(d.Contents, row)
+	}
+	files, err := s.svc.ExportFiles(ctx, p, rel)
+	if err != nil {
 		return err
 	}
-	s.flash(w, "ok", "Đã phân phối "+rel.AppVersion+". Các phiên bản bản dịch đi kèm đã được đánh dấu.")
-	return redirect(w, r, fmt.Sprintf("/p/%s/releases/%s", p.Slug, url.PathEscape(rel.AppVersion)))
+	for _, f := range files {
+		d.Files = append(d.Files, f.Name)
+	}
+	return s.render(w, r, "release", page{Title: fmt.Sprintf("Bản #%d", rel.Number), Section: "releases", Project: &p, Data: d})
 }
 
 func (s *Server) downloadARB(w http.ResponseWriter, r *http.Request, u tms.User, p tms.Project) error {
-	rel, err := s.svc.Release(r.Context(), p, r.PathValue("r"))
+	rel, err := s.release(r, p)
 	if err != nil {
 		return err
 	}
@@ -622,7 +649,7 @@ func (s *Server) downloadARB(w http.ResponseWriter, r *http.Request, u tms.User,
 }
 
 func (s *Server) downloadZip(w http.ResponseWriter, r *http.Request, u tms.User, p tms.Project) error {
-	rel, err := s.svc.Release(r.Context(), p, r.PathValue("r"))
+	rel, err := s.release(r, p)
 	if err != nil {
 		return err
 	}
@@ -630,12 +657,7 @@ func (s *Server) downloadZip(w http.ResponseWriter, r *http.Request, u tms.User,
 	if err != nil {
 		return err
 	}
-	name := fmt.Sprintf("%s-l10n-%s.zip", p.Slug, strings.Map(func(c rune) rune {
-		if c == '"' || c == '\\' || c < ' ' {
-			return '_'
-		}
-		return c
-	}, rel.AppVersion))
+	name := fmt.Sprintf("%s-l10n-%d.zip", p.Slug, rel.Number)
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	_, err = w.Write(data)
@@ -696,6 +718,11 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request, u tms.User, p 
 func (s *Server) setLocale(w http.ResponseWriter, r *http.Request, u tms.User, p tms.Project) error {
 	if err := s.svc.SetLocale(r.Context(), u, p, r.PostFormValue("code"), r.PostFormValue("name"), r.PostFormValue("enabled") == "on"); err != nil {
 		return err
+	}
+	if r.PostFormValue("code") != p.SourceLocale {
+		if err := s.svc.SetDownloadable(r.Context(), &u, p, r.PostFormValue("code"), r.PostFormValue("downloadable") == "on"); err != nil {
+			return err
+		}
 	}
 	s.flash(w, "ok", "Đã lưu ngôn ngữ.")
 	return redirect(w, r, "/p/"+p.Slug+"/settings")

@@ -268,27 +268,33 @@ func (s *Service) Stats(ctx context.Context, p tms.Project) ([]Stats, error) {
 	return out, nil
 }
 
-// releasesOf maps version ids to the app versions they were distributed in, oldest first.
+// releasesOf maps version ids to the releases that carry them, oldest first, each with the app
+// versions packaged with it: "#3" or "#3 · app 1.1.0".
 func (s *Service) releasesOf(ctx context.Context, column string, ids []int64) (map[int64][]string, error) {
 	out := map[int64][]string{}
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT DISTINCT ri.`+column+`, r.app_version, r.distributed_at
+	rows, err := s.db.Query(ctx, `SELECT DISTINCT ri.`+column+`, r.number,
+			COALESCE((SELECT string_agg(b.app_version, ', ' ORDER BY b.created_at) FROM app_builds b WHERE b.release_id = r.id), '')
 		FROM release_items ri JOIN releases r ON r.id = ri.release_id
-		WHERE ri.`+column+` = ANY($1) AND r.distributed_at IS NOT NULL ORDER BY r.distributed_at`, ids)
+		WHERE ri.`+column+` = ANY($1) ORDER BY r.number`, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id int64
-		var app string
-		var at any
-		if err := rows.Scan(&id, &app, &at); err != nil {
+		var number int
+		var apps string
+		if err := rows.Scan(&id, &number, &apps); err != nil {
 			return nil, err
 		}
-		out[id] = append(out[id], app)
+		label := fmt.Sprintf("#%d", number)
+		if apps != "" {
+			label += " · app " + apps
+		}
+		out[id] = append(out[id], label)
 	}
 	return out, rows.Err()
 }
@@ -498,6 +504,61 @@ func (s *Service) Review(ctx context.Context, u tms.User, p tms.Project, version
 		}
 		return audit(ctx, tx, p.ID, &u, "translation.review", fmt.Sprintf("%s [%s] v%d: %s %s", k.Key, v.Locale, v.Version, status, note))
 	})
+}
+
+// ApprovePending approves every translation of locale whose latest version waits for review, except
+// those that break a constraint. It returns how many were approved and how many were left. u is nil
+// for the command line.
+func (s *Service) ApprovePending(ctx context.Context, u *tms.User, p tms.Project, locale string) (approved, left int, err error) {
+	if u != nil {
+		if err := requireOperator(*u); err != nil {
+			return 0, 0, err
+		}
+	}
+	if ok, err := s.isTarget(ctx, p, locale); err != nil {
+		return 0, 0, err
+	} else if !ok {
+		return 0, 0, fail("Ngôn ngữ %q không phải ngôn ngữ dịch của dự án.", locale)
+	}
+	err = s.tx(ctx, func(tx pgx.Tx) error {
+		approved, left = 0, 0
+		keys, err := s.keys(ctx, tx, p)
+		if err != nil {
+			return err
+		}
+		latest, err := s.latest(ctx, tx, p, locale, false)
+		if err != nil {
+			return err
+		}
+		cs, err := s.constraints(ctx, tx, p, 0)
+		if err != nil {
+			return err
+		}
+		var ids []int64
+		for _, k := range keys {
+			v, ok := latest[k.ID]
+			if !ok || v.Status != tms.StatusPending {
+				continue
+			}
+			if len(tms.Validate(v.Text, k.Placeholders, cs.effective(k.ID, locale))) > 0 {
+				left++
+				continue
+			}
+			ids = append(ids, v.ID)
+		}
+		// Someone may have reviewed one meanwhile: only pending ones change.
+		tag, err := tx.Exec(ctx, `UPDATE translation_versions SET status = 'approved', reviewed_by = $2, reviewed_at = now()
+			WHERE id = ANY($1) AND status = 'pending'`, ids, actorName(u))
+		if err != nil {
+			return err
+		}
+		approved = int(tag.RowsAffected())
+		if approved == 0 {
+			return nil
+		}
+		return audit(ctx, tx, p.ID, u, "translation.approve_all", fmt.Sprintf("Duyệt %d bản dịch %s cùng lúc; %d bản vi phạm ràng buộc được giữ lại", approved, locale, left))
+	})
+	return approved, left, err
 }
 
 // SetConstraints replaces a key's constraints for every locale (scope "") or for one locale.

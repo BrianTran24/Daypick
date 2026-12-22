@@ -3,8 +3,13 @@
 //	tms serve                      start the web interface (DATABASE_URL, TMS_ADDR)
 //	tms migrate                    create or update the database schema
 //	tms create-user -email … -password … -role translator -locales vi,zh_Hans
-//	tms import -dir ../catalog     create the project and import catalog/app_*.arb
-//	tms export -release 1.0.0 -out ./l10n
+//	tms import                     create the project, import the app's English and catalog/app_*.arb
+//	tms import -source-only        send only the app's English texts
+//	tms approve -locale vi         approve everything that waits for review
+//	tms downloadable -locale vi    let the app download a language
+//	tms publish -notes "…"         publish the next release
+//	tms keygen                     create the key that signs what the app downloads
+//	tms export -release 3 -out ./l10n
 package main
 
 import (
@@ -34,11 +39,15 @@ import (
 const usage = `Cách dùng: tms <lệnh> [tuỳ chọn]
 
 Lệnh:
-  serve         chạy giao diện web (biến môi trường DATABASE_URL, TMS_ADDR, TMS_ADMIN_EMAIL, TMS_ADMIN_PASSWORD)
+  serve         chạy giao diện web (biến môi trường DATABASE_URL, TMS_ADDR, TMS_ADMIN_EMAIL, TMS_ADMIN_PASSWORD, TMS_SIGNING_KEY_FILE, TMS_BUILD_TOKEN)
   migrate       tạo hoặc cập nhật cấu trúc cơ sở dữ liệu
   create-user   thêm người dùng
   import        tạo dự án và nhập các tệp app_*.arb của catalog
-  export        ghi các tệp ARB của một bản đã phân phối ra thư mục
+  approve       duyệt mọi bản dịch đang chờ của một ngôn ngữ
+  downloadable  cho phép (hoặc ngừng cho) app tải một ngôn ngữ
+  publish       phát hành bản kế tiếp để app tự tải
+  keygen        tạo khoá ký các gói app tải về
+  export        ghi các tệp ARB của một bản phát hành ra thư mục
 
 Dùng "tms <lệnh> -h" để xem tuỳ chọn của từng lệnh.
 `
@@ -63,6 +72,14 @@ func main() {
 		err = createUser(ctx, args)
 	case "import":
 		err = importCatalog(ctx, args)
+	case "approve":
+		err = approve(ctx, args)
+	case "downloadable":
+		err = downloadable(ctx, args)
+	case "publish":
+		err = publish(ctx, args)
+	case "keygen":
+		err = keygen(args)
 	case "export":
 		err = export(ctx, args)
 	case "help", "-h", "--help":
@@ -129,7 +146,15 @@ func serve(ctx context.Context, args []string) error {
 		log.Print("chưa có người dùng nào: đặt TMS_ADMIN_EMAIL và TMS_ADMIN_PASSWORD, hoặc chạy tms create-user -role admin")
 	}
 
-	handler, err := web.New(svc, *secure)
+	opts := web.Options{SecureCookies: *secure, BuildToken: os.Getenv("TMS_BUILD_TOKEN")}
+	if opts.SigningKey, err = service.LoadSigningKey(signingKeyFile()); errors.Is(err, os.ErrNotExist) {
+		log.Printf("chưa có khoá ký %s nên app chưa tải được ngôn ngữ: chạy tms keygen rồi khởi động lại", signingKeyFile())
+	} else if err != nil {
+		return err
+	} else {
+		log.Printf("khoá công khai cho app: %s", service.PublicKey(opts.SigningKey))
+	}
+	handler, err := web.New(svc, opts)
 	if err != nil {
 		return err
 	}
@@ -146,6 +171,96 @@ func serve(ctx context.Context, args []string) error {
 		defer cancel()
 		return srv.Shutdown(shutdown)
 	}
+}
+
+// signingKeyFile is outside the repository by default.
+func signingKeyFile() string {
+	if f := os.Getenv("TMS_SIGNING_KEY_FILE"); f != "" {
+		return f
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "."
+	}
+	return filepath.Join(home, ".daypick-tms", "signing.key")
+}
+
+func keygen(args []string) error {
+	fs := flag.NewFlagSet("keygen", flag.ExitOnError)
+	out := fs.String("out", signingKeyFile(), "tệp khoá riêng (không đưa vào git)")
+	fs.Parse(args)
+	key, err := service.CreateSigningKey(*out)
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("%s đã có; đổi khoá sẽ làm app đã cài không nhận bản dịch mới", *out)
+	}
+	if err != nil {
+		return err
+	}
+	log.Printf("đã ghi khoá riêng vào %s. Hãy sao lưu và giữ kín.", *out)
+	fmt.Println(service.PublicKey(key))
+	return nil
+}
+
+// withProject runs f with the project of the -project flag.
+func withProject(ctx context.Context, slug string, f func(*service.Service, tms.Project) error) error {
+	pool, svc, err := open(ctx)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	p, err := svc.Project(ctx, slug)
+	if err != nil {
+		return fmt.Errorf("dự án %s: %w", slug, err)
+	}
+	return f(svc, p)
+}
+
+func approve(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("approve", flag.ExitOnError)
+	slug := fs.String("project", "daypick", "mã dự án")
+	locale := fs.String("locale", "", "ngôn ngữ, vd. vi")
+	fs.Parse(args)
+	return withProject(ctx, *slug, func(svc *service.Service, p tms.Project) error {
+		n, left, err := svc.ApprovePending(ctx, nil, p, *locale)
+		if err == nil {
+			log.Printf("%s: đã duyệt %d bản dịch, %d bản vi phạm ràng buộc được giữ lại", *locale, n, left)
+		}
+		return err
+	})
+}
+
+func downloadable(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("downloadable", flag.ExitOnError)
+	slug := fs.String("project", "daypick", "mã dự án")
+	locale := fs.String("locale", "", "ngôn ngữ, vd. vi")
+	off := fs.Bool("off", false, "ngừng cho tải")
+	fs.Parse(args)
+	return withProject(ctx, *slug, func(svc *service.Service, p tms.Project) error {
+		targets, err := svc.TargetLocales(ctx, p)
+		if err != nil {
+			return err
+		}
+		for _, l := range targets {
+			if l.Code == *locale {
+				return svc.SetDownloadable(ctx, nil, p, *locale, !*off)
+			}
+		}
+		return fmt.Errorf("không có ngôn ngữ dịch %q", *locale)
+	})
+}
+
+func publish(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("publish", flag.ExitOnError)
+	slug := fs.String("project", "daypick", "mã dự án")
+	notes := fs.String("notes", "", "ghi chú")
+	fs.Parse(args)
+	return withProject(ctx, *slug, func(svc *service.Service, p tms.Project) error {
+		rel, err := svc.Publish(ctx, nil, p, *notes)
+		if err == nil {
+			log.Printf("đã phát hành bản #%d", rel.Number)
+		}
+		return err
+	})
 }
 
 func displayAddr(addr string) string {
@@ -205,11 +320,13 @@ type catalogConfig struct {
 
 func importCatalog(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("import", flag.ExitOnError)
-	dir := fs.String("dir", filepath.Join("..", "catalog"), "thư mục chứa app_<locale>.arb")
+	dir := fs.String("dir", filepath.Join("..", "catalog"), "thư mục chứa bản dịch app_<locale>.arb")
+	sourcePath := fs.String("source-file", filepath.Join("..", "..", "flutter_clean", "lib", "l10n", "app_en.arb"), "tệp ARB bản gốc của app")
+	sourceOnly := fs.Bool("source-only", false, "chỉ gửi bản gốc, không đụng đến bản dịch trên TMS")
 	config := fs.String("config", filepath.Join("..", "tms.json"), "tệp tms.json (tên ngôn ngữ); bỏ qua nếu không có")
 	slug := fs.String("project", "daypick", "mã dự án")
 	name := fs.String("name", "Daypick", "tên dự án")
-	source := fs.String("source", "en", "ngôn ngữ nguồn (tệp mẫu app_<source>.arb)")
+	source := fs.String("source", "en", "ngôn ngữ nguồn")
 	approve := fs.Bool("approve", true, "đánh dấu bản dịch nhập vào là đã duyệt")
 	pending := fs.String("pending", "vi", "các ngôn ngữ luôn nhập ở trạng thái chờ duyệt, cách nhau bởi dấu phẩy")
 	archive := fs.Bool("archive-missing", false, "ngừng dùng các khoá không còn trong tệp nguồn")
@@ -234,9 +351,13 @@ func importCatalog(ctx context.Context, args []string) error {
 		return code
 	}
 
-	files, err := filepath.Glob(filepath.Join(*dir, "app_*.arb"))
-	if err != nil {
-		return err
+	files := []string{*sourcePath}
+	if !*sourceOnly {
+		more, err := filepath.Glob(filepath.Join(*dir, "app_*.arb"))
+		if err != nil {
+			return err
+		}
+		files = append(files, more...)
 	}
 	type arbFile struct {
 		locale  string
@@ -256,14 +377,14 @@ func importCatalog(ctx context.Context, args []string) error {
 		if locale == "" {
 			locale = strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "app_"), ".arb")
 		}
-		if locale == *source {
+		if path == *sourcePath {
+			if locale != *source {
+				return fmt.Errorf("%s là tệp %s, không phải bản gốc %s", path, locale, *source)
+			}
 			sourceFile = &arbFile{locale, entries}
-		} else {
+		} else if locale != *source {
 			others = append(others, arbFile{locale, entries})
 		}
-	}
-	if sourceFile == nil {
-		return fmt.Errorf("không thấy %s", filepath.Join(*dir, "app_"+*source+".arb"))
 	}
 	sort.Slice(others, func(i, j int) bool { return others[i].locale < others[j].locale })
 
@@ -322,12 +443,9 @@ func report(r service.ImportResult) {
 func export(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("export", flag.ExitOnError)
 	slug := fs.String("project", "daypick", "mã dự án")
-	release := fs.String("release", "", "phiên bản app đã phân phối")
+	release := fs.Int("release", 0, "số bản phát hành (mặc định: bản mới nhất)")
 	out := fs.String("out", "l10n", "thư mục ghi tệp ARB")
 	fs.Parse(args)
-	if *release == "" {
-		return errors.New("hãy chọn -release")
-	}
 	pool, svc, err := open(ctx)
 	if err != nil {
 		return err
@@ -337,9 +455,14 @@ func export(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("dự án %s: %w", *slug, err)
 	}
-	rel, err := svc.Release(ctx, p, *release)
+	var rel tms.Release
+	if *release == 0 {
+		rel, err = svc.LatestRelease(ctx, p)
+	} else {
+		rel, err = svc.Release(ctx, p, *release)
+	}
 	if err != nil {
-		return fmt.Errorf("bản phát hành %s: %w", *release, err)
+		return fmt.Errorf("bản phát hành: %w", err)
 	}
 	files, err := svc.ExportFiles(ctx, p, rel)
 	if err != nil {

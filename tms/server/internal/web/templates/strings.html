@@ -16,6 +16,13 @@
   <span class="muted">{{len $d.Rows}} / {{$d.Total}} chuỗi</span>
   {{if not $d.CanEdit}}<span class="tag">Chỉ xem: bạn không được giao ngôn ngữ này</span>{{end}}
 </form>
+{{if and .User.Role.CanOperate (eq $d.Filter "pending") $d.Rows}}
+<form method="post" action="/p/{{$p.Slug}}/approve-pending" class="toolbar" data-confirm="Duyệt mọi bản dịch {{$d.Locale}} đang chờ? Bản vi phạm ràng buộc sẽ được giữ lại.">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="locale" value="{{$d.Locale}}">
+  <button class="primary">Duyệt tất cả bản đang chờ ({{$d.Locale}})</button>
+</form>
+{{end}}
 <table class="strings">
 <thead><tr><th>Khoá</th><th>Bản gốc ({{$p.SourceLocale}})</th><th>Bản dịch ({{$d.Locale}})</th><th>Ràng buộc</th><th>Trạng thái</th></tr></thead>
 <tbody>

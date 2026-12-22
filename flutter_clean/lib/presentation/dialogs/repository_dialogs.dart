@@ -15,23 +15,23 @@ Future<void> reposPanel(BuildContext context, WorkspaceController c) {
   return showPanel(
     context,
     c,
-    title: 'Link Repository',
+    title: c.t.linkRepository,
     body: (ctx, panel, rebuild) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       for (final r in c.repos)
-        ActionRow(r.name, desc: r.write ? 'Connected' : 'Connected · Read-only', onTap: () {
+        ActionRow(r.name, desc: r.write ? c.t.connected2 : c.t.connectedReadOnly, onTap: () {
           panel.close();
           managePanel(context, c, r.name);
         }),
-      ActionRow('Connect another repository',
-          desc: 'Enter the repository address and workspace passphrase', icon: Icons.link, onTap: () {
+      ActionRow(c.t.connectAnotherRepository,
+          desc: c.t.enterTheRepositoryAddressAndWorkspace, icon: Icons.link, onTap: () {
         panel.close();
         connectPanel(context, c);
       }),
-      ActionRow('Create private repository', desc: 'Created under your GitHub account', icon: Icons.add, onTap: () {
+      ActionRow(c.t.createPrivateRepository, desc: c.t.createdUnderYourGithubAccount, icon: Icons.add, onTap: () {
         panel.close();
         _createPanel(context, c);
       }),
-      ActionRow('Received Invitations', onTap: () {
+      ActionRow(c.t.receivedInvitations, onTap: () {
         panel.close();
         invitationsPanel(context, c);
       }),
@@ -43,10 +43,10 @@ Future<void> _createPanel(BuildContext context, WorkspaceController c) {
   return formPanel(
     context,
     c,
-    title: 'Create private repository',
-    fields: const [FieldSpec('name', 'Repository name', initial: 'daypick-data')],
-    note: 'This creates a private repository with a README. No stories will be uploaded.',
-    submit: 'Create',
+    title: c.t.createPrivateRepository,
+    fields: [FieldSpec('name', c.t.repositoryName, initial: 'daypick-data')],
+    note: c.t.thisCreatesAPrivateRepositoryWith,
+    submit: c.t.create,
     onSubmit: (v, panel) async {
       final name = await c.createRepository(v['name']!);
       panel.close();
@@ -59,15 +59,15 @@ Future<void> connectPanel(BuildContext context, WorkspaceController c, [String r
   return formPanel(
     context,
     c,
-    title: 'Connect GitHub Repository',
+    title: c.t.connectGithubRepository,
     fields: [
-      FieldSpec('repo', 'Owner / repository', initial: repo, hint: 'owner/repository'),
-      const FieldSpec('pass', 'Workspace passphrase', password: true, minLength: 12),
-      const FieldSpec('repeat', 'Enter again when setting up for the first time', password: true, required: false),
+      FieldSpec('repo', c.t.ownerRepository, initial: repo, hint: 'owner/repository'),
+      FieldSpec('pass', c.t.workspacePassphraseLabel, password: true, minLength: 12),
+      FieldSpec('repeat', c.t.enterAgainWhenSettingUpFor, password: true, required: false),
     ],
     note:
-        'For a repository that is already synced, use the same passphrase as on your Mac. For a new repository, set a separate passphrase of at least 12 characters and keep it safe.',
-    submit: 'Connect',
+        c.t.forARepositoryThatIsAlready,
+    submit: c.t.connect,
     onSubmit: (v, panel) async {
       final name = await c.connectRepository(v['repo']!, v['pass']!, v['repeat']!);
       panel.close();
@@ -82,24 +82,24 @@ Future<void> managePanel(BuildContext context, WorkspaceController c, String nam
     c,
     title: name,
     body: (ctx, panel, rebuild) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      ActionRow('Choose Story', desc: 'Join an existing story or publish the current one', onTap: () {
+      ActionRow(c.t.chooseStory, desc: c.t.joinAnExistingStoryOrPublish, onTap: () {
         panel.close();
         chooseStoryPanel(context, c, name);
       }),
-      ActionRow('Collaborators and My Signature', onTap: () {
+      ActionRow(c.t.collaboratorsAndMySignature, onTap: () {
         panel.close();
         teamPanel(context, c, name);
       }),
       const SizedBox(height: 4),
-      Soft('Disconnect', () {
+      Soft(c.t.disconnect, () {
         panel.close();
         confirmPanel(
           context,
           c,
-          title: 'Disconnect',
+          title: c.t.disconnect,
           message:
-              'Stories from $name will be kept as local copies. Later changes will no longer sync, and nothing is deleted from the remote.',
-          action: 'Disconnect',
+              c.t.storiesFromWillBeKeptAs(name),
+          action: c.t.disconnect,
           onConfirm: () => c.disconnectRepository(name),
         );
       }, danger: true),
@@ -112,7 +112,7 @@ Future<void> chooseStoryPanel(BuildContext context, WorkspaceController c, Strin
   try {
     catalog = await c.loadCatalog(repo);
   } on AppError catch (e) {
-    c.toast(e.message);
+    c.toastError(e);
     return;
   }
   if (!context.mounted) return;
@@ -120,47 +120,47 @@ Future<void> chooseStoryPanel(BuildContext context, WorkspaceController c, Strin
   final available = catalog.stories.where((i) => c.state.link(i.id) == null).toList();
   final current = c.current;
   final share = c.link == null && connection.write && !catalog.isLegacy && !catalog.contains(current.storyId);
-  final visibility = connection.isPrivate ? 'private repository' : 'public repository';
+  final visibility = connection.isPrivate ? c.t.privateRepository : c.t.publicRepository;
   return showPanel(
     context,
     c,
-    title: 'Choose Story',
+    title: c.t.chooseStory,
     body: (ctx, panel, rebuild) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('$repo · $visibility', style: TextStyle(color: ctx.pal.sub))),
-      if (available.isEmpty) const Text('No stories available to join'),
+      if (available.isEmpty) Text(c.t.noStoriesAvailableToJoin),
       for (final i in available)
-        ActionRow(i.name, desc: 'Join story · ${i.id.substring(0, 8)}', onTap: () {
+        ActionRow(i.name, desc: c.t.joinStory(i.id.substring(0, 8)), onTap: () {
           panel.close();
           confirmPanel(
             context,
             c,
-            title: 'Join Story',
-            message: 'Join “${i.name}” from $repo? No other stories will be uploaded.',
-            action: 'Join',
+            title: c.t.joinStory2,
+            message: c.t.joinFromNoOtherStoriesWill(i.name, repo),
+            action: c.t.join,
             onConfirm: () async {
               await c.joinStory(repo, i.id, catalog.head);
-              c.toast('Story joined');
+              c.toast(c.t.storyJoined);
             },
           );
         }),
       if (share)
-        ActionRow('Publish “${current.name}”',
-            desc: 'Share all main lines, branches, tasks and history of this story, encrypted', icon: Icons.link, onTap: () {
+        ActionRow(c.t.publish(current.name),
+            desc: c.t.shareAllMainLinesBranchesTasks, icon: Icons.link, onTap: () {
           panel.close();
           confirmPanel(
             context,
             c,
-            title: 'Confirm Sharing',
+            title: c.t.confirmSharing,
             message:
-                'Publish all main lines, branches, tasks and history of “${current.name}”, encrypted, to the $visibility $repo. Members with the passphrase and repository access can read it.',
-            action: 'Publish',
+                c.t.publishAllMainLinesBranchesTasks(current.name, visibility, repo),
+            action: c.t.publish2,
             onConfirm: () async {
               await c.publishCurrentStory(repo, catalog.head);
-              c.toast('Current story published');
+              c.toast(c.t.currentStoryPublished);
             },
           );
         }),
-      if (catalog.isLegacy) const Text('The legacy format is read-only. Upgrade the snapshot on your Mac first.'),
+      if (catalog.isLegacy) Text(c.t.theLegacyFormatIsReadOnly),
     ]),
   );
 }
@@ -170,7 +170,7 @@ Future<void> teamPanel(BuildContext context, WorkspaceController c, String repo)
   try {
     people = await c.collaborators(repo);
   } on AppError catch (e) {
-    c.toast(e.message);
+    c.toastError(e);
     return;
   }
   if (!context.mounted) return;
@@ -180,14 +180,14 @@ Future<void> teamPanel(BuildContext context, WorkspaceController c, String repo)
   return showPanel(
     context,
     c,
-    title: 'Collaborators',
-    submit: canWrite ? 'Save signature' : null,
+    title: c.t.collaborators,
+    submit: canWrite ? c.t.saveSignature : null,
     onSubmit: canWrite
         ? (panel) async {
-            if (signature.text.trim().isEmpty) throw AppError('Enter a signature.');
+            if (signature.text.trim().isEmpty) throw InputError(c.t.enterASignature);
             await c.saveSignature(repo, signature.text);
             panel.close();
-            c.toast('Signature saved');
+            c.toast(c.t.signatureSaved);
           }
         : null,
     body: (ctx, panel, rebuild) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -198,10 +198,10 @@ Future<void> teamPanel(BuildContext context, WorkspaceController c, String repo)
           child: TextField(
             controller: signature,
             maxLength: 40,
-            decoration: fieldDecoration(labelText: 'My signature · shared in the repository once saved', counterText: ''),
+            decoration: fieldDecoration(labelText: c.t.mySignatureSharedInTheRepository, counterText: ''),
           ),
         ),
-      Text('Members · ${people.length}', style: const TextStyle(fontWeight: FontWeight.w700)),
+      Text(c.t.members('${people.length}'), style: const TextStyle(fontWeight: FontWeight.w700)),
       const SizedBox(height: 6),
       for (final u in people)
         Padding(
@@ -215,7 +215,7 @@ Future<void> teamPanel(BuildContext context, WorkspaceController c, String repo)
         const SizedBox(height: 10),
         Align(
           alignment: Alignment.centerLeft,
-          child: Soft('Invite collaborator', () {
+          child: Soft(c.t.inviteCollaborator, () {
             panel.close();
             _invitePanel(context, c, repo);
           }, icon: Icons.add),
@@ -229,22 +229,22 @@ Future<void> _invitePanel(BuildContext context, WorkspaceController c, String re
   return formPanel(
     context,
     c,
-    title: 'Invite collaborator',
-    fields: const [FieldSpec('login', 'GitHub username')],
-    note: 'Invite a collaborator with write access to $repo.',
-    submit: 'Review invitation',
+    title: c.t.inviteCollaborator,
+    fields: [FieldSpec('login', c.t.githubUsername)],
+    note: c.t.inviteACollaboratorWithWriteAccess(repo),
+    submit: c.t.reviewInvitation,
     onSubmit: (v, panel) async {
       final login = v['login']!.trim();
       panel.close();
       await confirmPanel(
         context,
         c,
-        title: 'Send Invitation',
-        message: 'Grant @$login write access to $repo?',
-        action: 'Send',
+        title: c.t.sendInvitation,
+        message: c.t.grantWriteAccessTo(login, repo),
+        action: c.t.send,
         onConfirm: () async {
           await c.invite(repo, login);
-          c.toast('Invitation sent');
+          c.toast(c.t.invitationSent);
         },
       );
     },

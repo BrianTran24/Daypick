@@ -18,7 +18,7 @@ import '../../domain/repositories/workspace_store.dart';
 import '../../domain/rules/validation.dart';
 
 const _unlockFailed =
-    'Unable to unlock the local workspace. Sign in as the original user and check disk permissions. The original file was kept.';
+    Problem.unableToUnlockTheLocalWorkspace;
 
 /// Keeps the workspace key in the system's secure store.
 abstract interface class KeyVault {
@@ -64,7 +64,7 @@ class EncryptedWorkspaceStore implements WorkspaceStore {
     if (!await _file.exists()) return null;
     final bytes = await _file.readAsBytes();
     if (bytes.length < 4 + 12 + 16 || !_startsWithMagic(bytes)) {
-      throw AppError('The local workspace file is damaged. The original file was kept.');
+      throw AppError(Problem.theLocalWorkspaceFileIsDamaged);
     }
     final box = SecretBox(
       bytes.sublist(16, bytes.length - 16),
@@ -101,7 +101,7 @@ class EncryptedWorkspaceStore implements WorkspaceStore {
       await tmp.writeAsBytes(bytes, flush: true);
       await tmp.rename(_file.path);
     } catch (_) {
-      throw AppError('Save failed. Check disk space and write permissions.');
+      throw AppError(Problem.saveFailedCheckDiskSpaceAnd);
     }
   }
 }

@@ -19,11 +19,11 @@ class ConnectRepository {
   final RepositoryAccess _access;
 
   Future<String> call(String repo, String passphrase, String repeat) => _session.run((d) async {
-        check(d.connection(repo) == null, 'This repository is already connected.');
+        check(d.connection(repo) == null, Problem.thisRepositoryIsAlreadyConnected);
         final remote = _access.account(d).repository(repoName(repo));
         final info = await remote.info();
         final catalog = await remote.stories(passphrase).catalog();
-        if (catalog.isEmpty) check(passphrase == repeat, 'For an empty repository, enter the same passphrase again.');
+        if (catalog.isEmpty) check(passphrase == repeat, Problem.forAnEmptyRepositoryEnterThe);
         d.workspace.repos = [
           ...d.workspace.repos,
           RepoConnection({...info.json, 'owner': d.user?.id, 'pass': passphrase, 'signatures': catalog.signatures}),
@@ -75,18 +75,18 @@ class JoinStory {
         final remote = await _access.verify(d, connection);
         final store = remote.stories(connection!.pass);
         final catalog = await store.catalog();
-        check(catalog.head == head, 'The repository has been updated. Choose the story again.');
+        check(catalog.head == head, Problem.theRepositoryHasBeenUpdatedChoose);
         final w = d.workspace;
-        check(w.link(storyId) == null, 'This story is already linked.');
+        check(w.link(storyId) == null, Problem.thisStoryIsAlreadyLinked);
         final storyLines = await store.readStory(catalog, storyId);
         final lines = w.rawLines;
         final match = [for (final a in lines) if (storyIdOf(a) == storyId) a];
         if (match.isNotEmpty) {
-          check(same(match, storyLines), 'A local story with the same ID differs from the repository version. Both were kept.');
+          check(same(match, storyLines), Problem.aLocalStoryWithTheSame);
         } else {
           check(
             !lines.any((a) => storyLines.any((b) => b['id'] == a['id'] || storyIdOf(b) == a['id'] || b['id'] == storyIdOf(a))),
-            'Story ID conflict.',
+            Problem.storyIdConflict,
           );
           lines.addAll(storyLines);
         }
@@ -108,11 +108,11 @@ class PublishStory {
         final remote = await _access.verify(d, connection);
         final store = remote.stories(connection!.pass);
         final catalog = await store.catalog();
-        check(catalog.head == head, 'The repository has been updated. Choose the story again.');
+        check(catalog.head == head, Problem.theRepositoryHasBeenUpdatedChoose);
         final l = d.line(lineId);
         final w = d.workspace;
-        check(w.link(l.storyId) == null, 'This story is already linked.');
-        check(connection.write && !catalog.contains(l.storyId), 'The repository isn’t writable, or the story ID is duplicated.');
+        check(w.link(l.storyId) == null, Problem.thisStoryIsAlreadyLinked);
+        check(connection.write && !catalog.contains(l.storyId), Problem.theRepositoryIsnTWritableOr);
         final storyLines = [for (final a in d.storyOf(l)) a.json];
         await store.write(catalog, lines: storyLines);
         _link(w, l.storyId, connection.name, storyLines);
@@ -138,14 +138,14 @@ class SyncStory {
   Future<void> call({required String storyId, required String repo}) => _session.run((d) async {
         final w = d.workspace;
         final link = w.link(storyId);
-        check(link != null && link.repo == repoName(repo), 'The link has changed. Choose again.');
+        check(link != null && link.repo == repoName(repo), Problem.theLinkHasChangedChooseAgain);
         final connection = d.connection(repo);
         final remote = await _access.verify(d, connection);
         final store = remote.stories(connection!.pass);
 
         final lines = w.rawLines;
         final local = [for (final a in lines) if (storyIdOf(a) == storyId) a];
-        check(local.isNotEmpty, 'The main line doesn’t exist. Choose again.');
+        check(local.isNotEmpty, Problem.theMainLineDoesnTExist);
         final others = [for (final a in lines) if (storyIdOf(a) != storyId) a];
 
         final catalog = await store.catalog();
@@ -154,11 +154,11 @@ class SyncStory {
         check(merged.every((line) => storyIdOf(line) == storyId));
         check(
           merged.every((line) => line['name'] == theirs[0]['name'] && line['nameChangedAt'] == theirs[0]['nameChangedAt']),
-          'The shared story name has changed. Check it on your Mac, then sync again.',
+          Problem.theSharedStoryNameHasChanged,
         );
         validate([...others, ...merged]);
         if (!same(theirs, merged)) {
-          check(connection.write, 'This account doesn’t have write access. Your local changes were kept.');
+          check(connection.write, Problem.thisAccountDoesnTHaveWrite);
           await store.write(catalog, lines: merged);
         }
 
@@ -212,10 +212,10 @@ class SaveSignature {
   Future<void> call({required String repo, required String name}) => _session.run((d) async {
         final connection = d.connection(repo);
         final remote = await _access.verify(d, connection);
-        check(connection!.write, 'You don’t have write access to the repository.');
+        check(connection!.write, Problem.youDonTHaveWriteAccess);
         final store = remote.stories(connection.pass);
         final catalog = await store.catalog();
-        check(!catalog.isEmpty, 'Publish a story first.');
+        check(!catalog.isEmpty, Problem.publishAStoryFirst);
         final updated = await store.write(catalog, signature: Signature(d.user!.id, name.trim()));
         connection.signatures = updated.signatures;
         d.commit();

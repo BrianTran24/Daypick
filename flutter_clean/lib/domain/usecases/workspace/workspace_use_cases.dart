@@ -48,7 +48,7 @@ class CreateMainLine {
         final l = d.line();
         final trimmed = name.trim();
         check(!d.storyOf(l).any((a) => (a.lineName ?? StoryLine.defaultLineName) == trimmed),
-            'The main line name already exists.');
+            Problem.theMainLineNameAlreadyExists);
         final a = newLine(l.name, l.storyId, trimmed);
         if (l.nameChangedAt != null) a.json['nameChangedAt'] = l.nameChangedAt;
         d.workspace.rawLines.add(a.json);

@@ -8,29 +8,32 @@ import '../../core/config.dart';
 import '../../core/errors.dart';
 import '../../domain/repositories/device_services.dart';
 
-const _backupType = XTypeGroup(label: 'Daypick Encrypted Backup', extensions: ['enc']);
-
 /// Backup files chosen with the system open and save dialogs.
 class FileSelectorBackupFiles implements BackupFiles {
-  const FileSelectorBackupFiles();
+  const FileSelectorBackupFiles(this.typeName);
+
+  /// The name of the file type in the dialogs, in the app's language.
+  final String Function() typeName;
+
+  XTypeGroup get _backupType => XTypeGroup(label: typeName(), extensions: const ['enc']);
 
   @override
   Future<bool> save(String suggestedName, Uint8List bytes) async {
-    final target = await getSaveLocation(suggestedName: suggestedName, acceptedTypeGroups: const [_backupType]);
+    final target = await getSaveLocation(suggestedName: suggestedName, acceptedTypeGroups: [_backupType]);
     if (target == null) return false;
     try {
       await File(target.path).writeAsBytes(bytes, flush: true);
     } catch (_) {
-      throw AppError('Save failed. Check disk space and write permissions.');
+      throw AppError(Problem.saveFailedCheckDiskSpaceAnd);
     }
     return true;
   }
 
   @override
   Future<Uint8List?> open() async {
-    final file = await openFile(acceptedTypeGroups: const [_backupType]);
+    final file = await openFile(acceptedTypeGroups: [_backupType]);
     if (file == null) return null;
-    check(await file.length() <= encryptedSizeLimit, 'The backup exceeds 32 MB.');
+    check(await file.length() <= encryptedSizeLimit, Problem.theBackupExceeds32Mb);
     return file.readAsBytes();
   }
 }

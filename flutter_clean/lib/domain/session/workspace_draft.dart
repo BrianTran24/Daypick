@@ -36,7 +36,7 @@ class WorkspaceDraft {
   /// The line with [id], or the selected line when [id] is null.
   StoryLine line([String? id]) {
     final l = workspace.line(id ?? workspace.selected);
-    check(l != null, 'The main line doesn’t exist. Choose again.');
+    check(l != null, Problem.theMainLineDoesnTExist);
     return l!;
   }
 

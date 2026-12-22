@@ -47,7 +47,7 @@ class GitHubRepository implements RemoteRepository, SyncBranch {
   @override
   Future<RepositoryInfo> info() async {
     final r = await _call('');
-    check(r is Map && repoName(r['full_name']) == name && isInt(r['id']), 'The repository address has changed. Check it again.');
+    check(r is Map && repoName(r['full_name']) == name && isInt(r['id']), Problem.theRepositoryAddressHasChangedCheck);
     return RepositoryInfo({
       'name': name,
       'id': r['id'],
@@ -68,16 +68,16 @@ class GitHubRepository implements RemoteRepository, SyncBranch {
       }
       if (list.length < 100) return rows;
     }
-    throw AppError('Too many collaborators.');
+    throw AppError(Problem.tooManyCollaborators);
   }
 
   @override
   Future<void> invite(String login, int repoId) async {
     final info = await this.info();
-    check(info.id == repoId && info.admin && info.write, 'Only repository admins can invite members.');
+    check(info.id == repoId && info.admin && info.write, Problem.onlyRepositoryAdminsCanInviteMembers);
     checkGitHubLogin(login);
     final existing = await _call('/collaborators/$login/permission', missing: true);
-    check(existing == null || existing['permission'] == 'none', 'This user already has repository access. Their role was not changed.');
+    check(existing == null || existing['permission'] == 'none', Problem.thisUserAlreadyHasRepositoryAccess);
     await _call('/collaborators/$login', method: 'PUT', body: {'permission': 'push'});
   }
 
@@ -105,7 +105,7 @@ class GitHubRepository implements RemoteRepository, SyncBranch {
           isSha(entries[0]['sha']) &&
           entries[0]['size'] is int &&
           entries[0]['size'] <= 33554432,
-      'The sync branch contains other files or doesn’t match the expected format. The operation was stopped.',
+      Problem.theSyncBranchContainsOtherFiles,
     );
     final f = entries[0];
     final blob = await _call('/git/blobs/${f['sha']}');
@@ -140,7 +140,7 @@ class GitHubRepository implements RemoteRepository, SyncBranch {
 
   @override
   Future<void> publish(String next, String base) async {
-    check(isSha(next) && (await head()) == base, 'The repository has changed. Sync again.');
+    check(isSha(next) && (await head()) == base, Problem.theRepositoryHasChangedSyncAgain);
     // Only advance the encrypted branch. A racing sibling commit cannot be fast-forwarded.
     if (base.isEmpty) {
       await _call('/git/refs', method: 'POST', body: {'ref': 'refs/heads/daypick-sync', 'sha': next});

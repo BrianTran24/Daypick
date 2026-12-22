@@ -72,8 +72,8 @@
   "@creatingRepository": {
     "x-source": "Creating repository…"
   },
-  "verifyingRepositoryAndPassphrase": "Đang xác minh kho và cụm mật khẩu…",
-  "@verifyingRepositoryAndPassphrase": {
+  "verifyingRepositoryAccess": "Đang xác minh kho và cụm mật khẩu…",
+  "@verifyingRepositoryAccess": {
     "x-source": "Verifying repository and passphrase…"
   },
   "readingTheEncryptedStoryCatalog": "Đang đọc danh mục dự án đã mã hoá…",
@@ -228,12 +228,12 @@
   "@importFromBackup": {
     "x-source": "Import from Backup"
   },
-  "passphrase": "Cụm mật khẩu",
-  "@passphrase": {
+  "passphraseLabel": "Cụm mật khẩu",
+  "@passphraseLabel": {
     "x-source": "Passphrase"
   },
-  "confirmPassphrase": "Xác nhận cụm mật khẩu",
-  "@confirmPassphrase": {
+  "confirmPassphraseLabel": "Xác nhận cụm mật khẩu",
+  "@confirmPassphraseLabel": {
     "x-source": "Confirm passphrase"
   },
   "allStoriesWillBeExportedWithout": "Tất cả dự án sẽ được xuất, không kèm thông tin đăng nhập tài khoản.",
@@ -316,8 +316,8 @@
   "@ownerRepository": {
     "x-source": "Owner / repository"
   },
-  "workspacePassphrase": "Cụm mật khẩu workspace",
-  "@workspacePassphrase": {
+  "workspacePassphraseLabel": "Cụm mật khẩu workspace",
+  "@workspacePassphraseLabel": {
     "x-source": "Workspace passphrase"
   },
   "enterAgainWhenSettingUpFor": "Nhập lại khi thiết lập lần đầu",
@@ -614,11 +614,11 @@
   },
   "otherCollaboratorsWillBeAffectedAfter": "Các cộng tác viên khác sẽ bị ảnh hưởng sau khi đồng bộ.",
   "@otherCollaboratorsWillBeAffectedAfter": {
-    "x-source": " Other collaborators will be affected after syncing."
+    "x-source": "Other collaborators will be affected after syncing."
   },
-  "delete": "Xoá “{title}”?{link}",
+  "delete": "Xoá “{title}”?",
   "@delete": {
-    "x-source": "Delete “{title}”?{link}"
+    "x-source": "Delete “{title}”?"
   },
   "delete2": "Xoá",
   "@delete2": {
@@ -672,9 +672,9 @@
   "@allPriorities": {
     "x-source": "All priorities"
   },
-  "priority2": "Ưu tiên {priorityNames}",
+  "priority2": "Ưu tiên {priority}",
   "@priority2": {
-    "x-source": "{priorityNames} priority"
+    "x-source": "{priority} priority"
   },
   "searchTasks": "Tìm công việc",
   "@searchTasks": {
@@ -683,82 +683,6 @@
   "addTask": "Thêm công việc",
   "@addTask": {
     "x-source": "Add task"
-  },
-  "january": "Tháng 1",
-  "@january": {
-    "x-source": "January"
-  },
-  "february": "Tháng 2",
-  "@february": {
-    "x-source": "February"
-  },
-  "march": "Tháng 3",
-  "@march": {
-    "x-source": "March"
-  },
-  "april": "Tháng 4",
-  "@april": {
-    "x-source": "April"
-  },
-  "may": "Tháng 5",
-  "@may": {
-    "x-source": "May"
-  },
-  "june": "Tháng 6",
-  "@june": {
-    "x-source": "June"
-  },
-  "july": "Tháng 7",
-  "@july": {
-    "x-source": "July"
-  },
-  "august": "Tháng 8",
-  "@august": {
-    "x-source": "August"
-  },
-  "september": "Tháng 9",
-  "@september": {
-    "x-source": "September"
-  },
-  "october": "Tháng 10",
-  "@october": {
-    "x-source": "October"
-  },
-  "november": "Tháng 11",
-  "@november": {
-    "x-source": "November"
-  },
-  "december": "Tháng 12",
-  "@december": {
-    "x-source": "December"
-  },
-  "mon": "T2",
-  "@mon": {
-    "x-source": "Mon"
-  },
-  "tue": "T3",
-  "@tue": {
-    "x-source": "Tue"
-  },
-  "wed": "T4",
-  "@wed": {
-    "x-source": "Wed"
-  },
-  "thu": "T5",
-  "@thu": {
-    "x-source": "Thu"
-  },
-  "fri": "T6",
-  "@fri": {
-    "x-source": "Fri"
-  },
-  "sat": "T7",
-  "@sat": {
-    "x-source": "Sat"
-  },
-  "sun": "CN",
-  "@sun": {
-    "x-source": "Sun"
   },
   "previousMonth": "Tháng trước",
   "@previousMonth": {
@@ -776,13 +700,13 @@
   "@branchTimeline": {
     "x-source": "Branch timeline"
   },
-  "due": "Hạn ·",
+  "due": "Hạn",
   "@due": {
-    "x-source": "Due · "
+    "x-source": "Due"
   },
-  "created": "Tạo ·",
+  "created": "Tạo",
   "@created": {
-    "x-source": "Created · "
+    "x-source": "Created"
   },
   "last52WeeksTaskDeadlines": "52 tuần gần nhất · hạn công việc",
   "@last52WeeksTaskDeadlines": {
@@ -1047,5 +971,73 @@
   "aValueIsOutsideTheCompatible": "Có giá trị nằm ngoài phạm vi tương thích. Không có gì bị thay đổi.",
   "@aValueIsOutsideTheCompatible": {
     "x-source": "A value is outside the compatible range. Nothing was changed."
+  },
+  "dayTaskCount": "{day} · {count} việc đến hạn",
+  "@dayTaskCount": {
+    "x-source": "{day} · {count} due"
+  },
+  "useADifferentBranchName": "Hãy dùng tên nhánh khác.",
+  "@useADifferentBranchName": {
+    "x-source": "Use a different branch name."
+  },
+  "editInheritedTasksOnTheMain": "Hãy sửa công việc kế thừa ở tuyến chính của nó.",
+  "@editInheritedTasksOnTheMain": {
+    "x-source": "Edit inherited tasks on the main line they belong to."
+  },
+  "enterATaskTitle": "Hãy nhập tên công việc.",
+  "@enterATaskTitle": {
+    "x-source": "Enter a task title."
+  },
+  "chooseADeadline": "Hãy chọn hạn chót.",
+  "@chooseADeadline": {
+    "x-source": "Choose a deadline."
+  },
+  "language": "Ngôn ngữ",
+  "@language": {
+    "x-source": "Language"
+  },
+  "languageInUse": "Đang dùng",
+  "@languageInUse": {
+    "x-source": "In use"
+  },
+  "languageOnThisComputer": "Có sẵn trên máy này",
+  "@languageOnThisComputer": {
+    "x-source": "On this computer"
+  },
+  "languageWillBeDownloaded": "Sẽ tải về khi chọn",
+  "@languageWillBeDownloaded": {
+    "x-source": "Will be downloaded"
+  },
+  "checkingLanguages": "Đang kiểm tra ngôn ngữ…",
+  "@checkingLanguages": {
+    "x-source": "Checking for languages…"
+  },
+  "languagesOffline": "Không kết nối được máy chủ bản dịch. Bạn vẫn dùng được các ngôn ngữ có sẵn trên máy này.",
+  "@languagesOffline": {
+    "x-source": "Unable to reach the translation server. You can still use the languages on this computer."
+  },
+  "downloadingLanguage": "Đang tải {name}…",
+  "@downloadingLanguage": {
+    "x-source": "Downloading {name}…"
+  },
+  "languageDownloadFailed": "Chưa tải được ngôn ngữ. Hãy kiểm tra mạng rồi thử lại.",
+  "@languageDownloadFailed": {
+    "x-source": "The language wasn’t downloaded. Check your network, then try again."
+  },
+  "translationsVersion": "Bản dịch #{number}",
+  "@translationsVersion": {
+    "x-source": "Translations #{number}"
+  },
+  "languageAvailable": "Daypick có {name}.",
+  "@languageAvailable": {
+    "x-source": "Daypick is available in {name}."
+  },
+  "useLanguage": "Dùng {name}",
+  "@useLanguage": {
+    "x-source": "Use {name}"
+  },
+  "notNow": "Để sau",
+  "@notNow": {
+    "x-source": "Not now"
   }
 }

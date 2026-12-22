@@ -10,24 +10,18 @@ import '../../core/dates.dart';
 import '../../core/errors.dart';
 import '../../domain/entities/catalog.dart';
 import '../../domain/entities/github.dart';
+import '../../domain/entities/language.dart';
 import '../../domain/entities/snapshot.dart';
 import '../../domain/entities/story_line.dart';
 import '../../domain/entities/task.dart';
 import '../../domain/entities/workspace.dart';
 import '../../domain/rules/story_rules.dart';
 import '../../domain/usecases/tasks/task_use_cases.dart';
+import '../../l10n/app_localizations.dart';
+import '../l10n/problem_text.dart';
+import 'language_controller.dart';
 
 enum ViewMode { board, graph, heat, calendar }
-
-const viewTitles = {
-  ViewMode.board: 'Board',
-  ViewMode.graph: 'Branches',
-  ViewMode.heat: 'Heatmap',
-  ViewMode.calendar: 'Calendar',
-};
-
-const priorityNames = ['High', 'Medium', 'Low'];
-const defaultColumnNames = ['To Do', 'In Progress', 'Done'];
 
 /// A task together with the branch that owns it.
 class TaskItem {
@@ -44,7 +38,7 @@ class ColumnView {
 }
 
 class WorkspaceController extends ChangeNotifier {
-  WorkspaceController(this._u) : state = _u.watch.current {
+  WorkspaceController(this._u, this.lang) : state = _u.watch.current {
     _subscriptions = [
       _u.watch.changes.listen((s) {
         state = s;
@@ -58,6 +52,22 @@ class WorkspaceController extends ChangeNotifier {
   }
 
   final UseCases _u;
+  final LanguageController lang;
+
+  /// The app's text in the chosen language.
+  AppLocalizations get t => lang.text;
+  String get languageCode => lang.code;
+
+  Map<ViewMode, String> get viewTitles => {
+        ViewMode.board: t.board,
+        ViewMode.graph: t.branches,
+        ViewMode.heat: t.heatmap,
+        ViewMode.calendar: t.calendar,
+      };
+
+  /// By stored priority: 0, 1, 2.
+  List<String> get priorityNames => [t.high, t.medium, t.low];
+  List<String> get defaultColumnNames => [t.toDo, t.inProgress, t.done];
   late final List<StreamSubscription> _subscriptions;
 
   WorkspaceSnapshot state;
@@ -96,7 +106,7 @@ class WorkspaceController extends ChangeNotifier {
   String get branch => branches.any((b) => b.id == branchId) ? branchId : Branch.mainId;
   Branch get currentBranch => branches.firstWhere((b) => b.id == branch);
 
-  /// Mac workspaces store the default list names in Chinese. Show them in English unless renamed.
+  /// Mac workspaces store the default list names in Chinese. Show them in the app's language unless renamed.
   String columnName(BoardColumn c) =>
       (c.nameChangedAt == null && c.id >= 0 && c.id < 3 && storedColumnNames[c.id] == c.name) ? defaultColumnNames[c.id] : c.name;
 
@@ -151,7 +161,7 @@ class WorkspaceController extends ChangeNotifier {
     }).toList();
   }
 
-  String lineTitle(StoryLine l) => l.lineName ?? 'Default main line';
+  String lineTitle(StoryLine l) => l.lineName ?? t.defaultMainLine;
 
   // ---- UI state ------------------------------------------------------------------------------
 
@@ -199,7 +209,10 @@ class WorkspaceController extends ChangeNotifier {
     _toastTimer = Timer(const Duration(milliseconds: 3800), hideToast);
   }
 
+  void toastError(Object e) => toast(e is AppError ? problemText(t, e) : t.theActionWasnTCompletedCheck);
+
   void hideToast() {
+    _toastTimer?.cancel();
     toastText = null;
     notifyListeners();
   }
@@ -221,7 +234,7 @@ class WorkspaceController extends ChangeNotifier {
     } on AppError {
       rethrow;
     } catch (_) {
-      throw AppError('The action wasn’t completed. Check the data format and your network, then try again.');
+      throw AppError(Problem.theActionWasnTCompletedCheck);
     } finally {
       if (message.isNotEmpty) {
         busy--;
@@ -244,10 +257,18 @@ class WorkspaceController extends ChangeNotifier {
       try {
         await syncStory(target);
       } catch (e) {
-        toast(e.toString());
+        toastError(e);
       }
     });
   }
+
+  // ---- language ------------------------------------------------------------------------------
+
+  /// Shows the app in [offer], downloading it first if it isn't on this computer.
+  Future<void> chooseLanguage(LanguageOffer offer) => perform(
+        () => lang.choose(offer.code),
+        message: lang.isOnDevice(offer.code) ? '' : t.downloadingLanguage(offer.name),
+      );
 
   // ---- workspace -----------------------------------------------------------------------------
 
@@ -268,7 +289,7 @@ class WorkspaceController extends ChangeNotifier {
 
   Future<void> saveTask({required String branchId, String? taskId, required TaskPatch patch}) => perform(
         () => _u.saveTask(lineId: current.id, branchId: branchId, taskId: taskId, patch: patch),
-        message: patch.assignees != null ? 'Verifying assignees…' : '',
+        message: patch.assignees != null ? t.verifyingAssignees : '',
       );
 
   Future<void> move(TaskItem x, int status) =>
@@ -279,52 +300,52 @@ class WorkspaceController extends ChangeNotifier {
 
   // ---- GitHub account ------------------------------------------------------------------------
 
-  Future<DeviceCode> startSignIn() => perform(_u.signIn.start, message: 'Getting a sign-in code…');
+  Future<DeviceCode> startSignIn() => perform(_u.signIn.start, message: t.gettingASignInCode);
   Future<Duration?> pollSignIn() => perform(_u.signIn.poll);
   Future<void> cancelSignIn() => perform(_u.signIn.cancel);
   Future<void> openDevicePage() => _u.links.open(Uri.parse('https://github.com/login/device'));
   Future<void> signOut() => perform(_u.signOut.call);
 
-  Future<List<Invitation>> invitations() => perform(_u.listInvitations.call, message: 'Loading invitations…');
+  Future<List<Invitation>> invitations() => perform(_u.listInvitations.call, message: t.loadingInvitations);
   Future<void> answerInvitation(Invitation i, {required bool accept}) => perform(
         () => _u.answerInvitation(i, accept: accept),
-        message: accept ? 'Accepting invitation…' : 'Working…',
+        message: accept ? t.acceptingInvitation : t.working,
       );
 
-  Future<String> createRepository(String name) => perform(() => _u.createRepository(name), message: 'Creating repository…');
+  Future<String> createRepository(String name) => perform(() => _u.createRepository(name), message: t.creatingRepository);
 
   // ---- repositories and sharing --------------------------------------------------------------
 
   Future<String> connectRepository(String repo, String pass, String repeat) =>
-      perform(() => _u.connectRepository(repo, pass, repeat), message: 'Verifying repository and passphrase…');
+      perform(() => _u.connectRepository(repo, pass, repeat), message: t.verifyingRepositoryAccess);
 
   Future<void> disconnectRepository(String repo) => perform(() => _u.disconnectRepository(repo));
 
   Future<StoryCatalog> loadCatalog(String repo) =>
-      perform(() => _u.loadCatalog(repo), message: 'Reading the encrypted story catalog…');
+      perform(() => _u.loadCatalog(repo), message: t.readingTheEncryptedStoryCatalog);
 
   Future<void> joinStory(String repo, String storyId, String head) {
     showBranch(Branch.mainId);
-    return perform(() => _u.joinStory(repo: repo, storyId: storyId, head: head), message: 'Decrypting and joining…');
+    return perform(() => _u.joinStory(repo: repo, storyId: storyId, head: head), message: t.decryptingAndJoining);
   }
 
   Future<void> publishCurrentStory(String repo, String head) =>
-      perform(() => _u.publishStory(repo: repo, lineId: current.id, head: head), message: 'Publishing…');
+      perform(() => _u.publishStory(repo: repo, lineId: current.id, head: head), message: t.publishing);
 
   Future<void> syncStory(StoryLink target) async {
     final l = allLines.firstWhere((a) => a.storyId == target.id);
-    await perform(() => _u.syncStory(storyId: target.id, repo: target.repo), message: 'Syncing “${l.name}”…', sync: true);
-    toast('“${l.name}” synced');
+    await perform(() => _u.syncStory(storyId: target.id, repo: target.repo), message: t.syncing(l.name), sync: true);
+    toast(t.synced(l.name));
   }
 
-  Future<List<Collaborator>> collaborators(String repo, {String message = 'Loading collaborators…'}) =>
-      perform(() => _u.listCollaborators(repo), message: message);
+  Future<List<Collaborator>> collaborators(String repo) =>
+      perform(() => _u.listCollaborators(repo), message: t.loadingCollaborators);
 
   Future<void> invite(String repo, String login) =>
-      perform(() => _u.inviteCollaborator(repo: repo, login: login), message: 'Sending invitation…');
+      perform(() => _u.inviteCollaborator(repo: repo, login: login), message: t.sendingInvitation);
 
   Future<void> saveSignature(String repo, String name) =>
-      perform(() => _u.saveSignature(repo: repo, name: name), message: 'Saving signature, encrypted…');
+      perform(() => _u.saveSignature(repo: repo, name: name), message: t.savingSignatureEncrypted);
 
   // ---- backups -------------------------------------------------------------------------------
 
@@ -335,7 +356,7 @@ class WorkspaceController extends ChangeNotifier {
   Future<bool> importBackup(String pass) async {
     final Uint8List? bytes = await perform(_u.importBackup.chooseFile);
     if (bytes == null) return false;
-    await perform(() => _u.importBackup(bytes, pass), message: 'Processing the encrypted backup…');
+    await perform(() => _u.importBackup(bytes, pass), message: t.processingTheEncryptedBackup);
     return true;
   }
 

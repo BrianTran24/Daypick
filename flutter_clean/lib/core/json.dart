@@ -8,7 +8,7 @@ typedef Json = Map<String, dynamic>;
 
 /// The largest integer every app (Swift, JavaScript, Dart) reads exactly.
 const maxSafeInt = 9007199254740991;
-const _outOfRange = 'A value is outside the compatible range. Nothing was changed.';
+const _outOfRange = Problem.aValueIsOutsideTheCompatible;
 
 bool isInt(dynamic v) => v is int ? v.abs() <= maxSafeInt : false;
 bool isNum(dynamic v) => v is num && v.isFinite;

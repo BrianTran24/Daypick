@@ -16,8 +16,8 @@ Future<void> namesForm(BuildContext context, WorkspaceController c,
     context,
     c,
     title: title,
-    fields: const [FieldSpec('name', 'Name', maxLength: 100)],
-    submit: 'Create',
+    fields: [FieldSpec('name', c.t.name, maxLength: 100)],
+    submit: c.t.create,
     onSubmit: (v, panel) async {
       final name = v['name']!;
       String? branch;
@@ -40,22 +40,22 @@ Future<void> storiesPanel(BuildContext context, WorkspaceController c) {
   return showPanel(
     context,
     c,
-    title: 'Switch Story',
+    title: c.t.switchStory,
     body: (ctx, panel, rebuild) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       for (final l in all)
         ActionRow(
           l.name,
-          desc: c.state.link(l.storyId) != null ? 'Shared · ${c.state.link(l.storyId)!.repo}' : 'Local story',
+          desc: c.state.link(l.storyId) != null ? c.t.shared(c.state.link(l.storyId)!.repo) : c.t.localStory,
           onTap: () async {
             panel.close();
             await c.changeLine(l.id);
           },
         ),
-      ActionRow('New local story', icon: Icons.add, onTap: () {
+      ActionRow(c.t.newLocalStory, icon: Icons.add, onTap: () {
         panel.close();
-        namesForm(context, c, kind: NameKind.story, title: 'New Story');
+        namesForm(context, c, kind: NameKind.story, title: c.t.newStory);
       }),
-      ActionRow('Link Repository', icon: Icons.link, onTap: () {
+      ActionRow(c.t.linkRepository, icon: Icons.link, onTap: () {
         panel.close();
         reposPanel(context, c);
       }),

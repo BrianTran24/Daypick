@@ -6,7 +6,7 @@ import '../../domain/entities/github.dart';
 import '../../domain/repositories/github_gateway.dart';
 import 'http_client.dart';
 
-const _refused = 'Sign-in was canceled, expired, or didn’t grant the required permissions.';
+const _refused = Problem.signInWasCanceledExpiredOr;
 
 class GitHubDeviceSignIn implements DeviceSignIn {
   GitHubDeviceSignIn(this.clientId, this.client);
@@ -40,7 +40,7 @@ class GitHubDeviceSignIn implements DeviceSignIn {
           r['interval'] >= 1 &&
           r['expires_in'] is int &&
           r['expires_in'] > r['interval'],
-      'GitHub can’t start sign-in right now.',
+      Problem.githubCanTStartSignIn,
     );
     _device = r['device_code'];
     _until = _now() + 1000 * (r['expires_in'] as int);
@@ -51,7 +51,7 @@ class GitHubDeviceSignIn implements DeviceSignIn {
 
   @override
   Future<SignInPoll> poll() async {
-    check(_device != null && _now() < _until, 'The sign-in expired. Try again.');
+    check(_device != null && _now() < _until, Problem.theSignInExpiredTryAgain);
     if (_now() < _next) return SignInPoll.wait(Duration(milliseconds: _next - _now()));
     final r = await _post('oauth/access_token', {
       'device_code': _device!,

@@ -5,6 +5,8 @@ import 'package:http/http.dart' as http;
 import '../core/config.dart';
 import '../data/crypto/dpk1_cipher.dart';
 import '../data/local/encrypted_workspace_store.dart';
+import '../data/languages/file_language_store.dart';
+import '../data/languages/tms_language_source.dart';
 import '../data/platform/device_services_impl.dart';
 import '../data/remote/github_account.dart';
 import '../domain/repositories/device_services.dart';
@@ -14,18 +16,24 @@ import '../domain/session/repository_access.dart';
 import '../domain/session/workspace_session.dart';
 import '../domain/usecases/account/account_use_cases.dart';
 import '../domain/usecases/backup/backup_use_cases.dart';
+import '../domain/usecases/languages/languages.dart';
 import '../domain/usecases/sharing/sharing_use_cases.dart';
 import '../domain/usecases/tasks/task_use_cases.dart';
 import '../domain/usecases/workspace/watch_workspace.dart';
 import '../domain/usecases/workspace/workspace_use_cases.dart';
+import '../l10n/bundled_release.dart';
 import 'use_cases.dart';
+
+/// Opens the languages on this computer. Damaged or missing files mean English.
+Future<Languages> buildLanguages() async =>
+    Languages.open(await FileLanguageStore.open(), TmsLanguageSource(tmsUrl, tmsProject, tmsSigners), bundledRelease: bundledRelease);
 
 /// Opens the local workspace and builds every use case. Throws an AppError when the workspace
 /// can't be unlocked; the original file is never overwritten.
 Future<UseCases> buildDependencies({
   WorkspaceStore? store,
   GitHubGateway? github,
-  BackupFiles backupFiles = const FileSelectorBackupFiles(),
+  required BackupFiles backupFiles,
   LinkLauncher links = const UrlLinkLauncher(),
   http.Client? client,
 }) async {

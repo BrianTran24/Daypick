@@ -14,7 +14,7 @@ import '../../core/errors.dart';
 import '../../core/json.dart';
 import '../../domain/repositories/envelope_cipher.dart';
 
-const _passMessage = 'Enter a workspace passphrase of at least 12 characters.';
+const _passMessage = Problem.enterAWorkspacePassphraseOfAt;
 
 /// Checks the passphrase rule shared by sync and backups.
 void checkPassphrase(dynamic pass) => check(pass is String && pass.trim().length >= 12, _passMessage);
@@ -47,7 +47,7 @@ class Dpk1Cipher implements EnvelopeCipher {
   @override
   Future<Uint8List> seal(dynamic payload, String passphrase) async {
     final clear = utf8.encode(jsonEncode({'version': 1, 'repos': payload}));
-    check(clear.length + 48 <= encryptedSizeLimit, 'The workspace exceeds 32 MB.');
+    check(clear.length + 48 <= encryptedSizeLimit, Problem.theWorkspaceExceeds32Mb);
     final head = Uint8List.fromList([...utf8.encode('DPK1'), ..._randomBytes(28)]);
     final k = await _key(passphrase, head.sublist(4, 20));
     final box = await AesGcm.with256bits().encrypt(clear, secretKey: SecretKey(k), nonce: head.sublist(20), aad: head);
@@ -56,7 +56,7 @@ class Dpk1Cipher implements EnvelopeCipher {
 
   @override
   Future<dynamic> open(Uint8List bytes, String passphrase) async {
-    check(bytes.length > 48 && bytes.length <= encryptedSizeLimit && _hasMagic(bytes), 'Unsupported encryption format.');
+    check(bytes.length > 48 && bytes.length <= encryptedSizeLimit && _hasMagic(bytes), Problem.unsupportedEncryptionFormat);
     final k = await _key(passphrase, bytes.sublist(4, 20));
     final box = SecretBox(
       bytes.sublist(32, bytes.length - 16),
@@ -67,7 +67,7 @@ class Dpk1Cipher implements EnvelopeCipher {
     try {
       clear = await AesGcm.with256bits().decrypt(box, secretKey: SecretKey(k), aad: bytes.sublist(0, 32));
     } catch (_) {
-      throw AppError('The passphrase is incorrect or the encrypted file is damaged. Nothing was changed.');
+      throw AppError(Problem.thePassphraseIsIncorrectOrThe);
     }
     final record = decodeJson(utf8.decode(clear));
     check(record is Map && record['version'] == 1 && record['repos'] != null);

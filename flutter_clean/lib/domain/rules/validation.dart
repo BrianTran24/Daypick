@@ -43,10 +43,10 @@ List validate(dynamic lines) {
     final id = storyIdOf(l);
     check(isText(id) && isText(l['name']) && (!stories.containsKey(id) || stories[id] == l['name']));
     stories[id] = l['name'];
-    check(!ids.contains(l['id']) || id == l['id'], 'A main line ID conflicts with another story.');
+    check(!ids.contains(l['id']) || id == l['id'], Problem.aMainLineIdConflictsWith);
     final title = jsonEncode([id, l['lineName'] ?? StoryLine.defaultLineName]);
     check((!l.containsKey('lineName') || isText(l['lineName'])) && !titles.contains(title),
-        'The main line name is invalid or duplicated.');
+        Problem.theMainLineNameIsInvalid);
     titles.add(title);
     if (l.containsKey('columns')) {
       final c = l['columns'];

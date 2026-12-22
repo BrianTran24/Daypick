@@ -58,9 +58,10 @@ type Project struct {
 }
 
 type Locale struct {
-	Code    string
-	Name    string
-	Enabled bool
+	Code         string
+	Name         string
+	Enabled      bool
+	Downloadable bool // the app may download it
 }
 
 // Key is one translatable string, with its current source text.
@@ -89,7 +90,7 @@ type TranslationVersion struct {
 	ReviewedBy    string
 	ReviewedAt    *time.Time
 	ReviewNote    string
-	Releases      []string // app versions this text was distributed in
+	Releases      []string // releases that carry this text, e.g. "#3 · app 1.1.0"
 }
 
 // Outdated reports whether the source changed since this text was written.
@@ -104,15 +105,15 @@ type SourceVersion struct {
 	Releases  []string
 }
 
+// Release is one published set of texts. Its number only grows; the app updates itself when it
+// sees a higher one.
 type Release struct {
-	ID            int64
-	AppVersion    string
-	Notes         string
-	Distributed   bool
-	CreatedBy     string
-	CreatedAt     time.Time
-	DistributedBy string
-	DistributedAt *time.Time
+	ID          int64
+	Number      int
+	Notes       string
+	PublishedBy string
+	PublishedAt time.Time
+	AppVersions []string // app versions packaged with this release
 }
 
 type AuditEntry struct {

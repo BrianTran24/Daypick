@@ -26,7 +26,7 @@ class GraphView extends StatelessWidget {
     const label = 150.0, cell = 168.0;
     return Surface(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Branch timeline', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        Text(c.t.branchTimeline, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
         Expanded(
           child: SingleChildScrollView(
@@ -35,7 +35,7 @@ class GraphView extends StatelessWidget {
               width: label + cell * (sorted.isEmpty ? 1 : sorted.length),
               child: ListView(children: [
                 Row(children: [
-                  const SizedBox(width: label, child: Text('Branch', style: TextStyle(fontWeight: FontWeight.w700))),
+                  SizedBox(width: label, child: Text(c.t.branch, style: TextStyle(fontWeight: FontWeight.w700))),
                   for (final d in sorted) SizedBox(width: cell, child: Text(d, style: TextStyle(color: p.sub, fontWeight: FontWeight.w600))),
                 ]),
                 const SizedBox(height: 8),
@@ -64,7 +64,7 @@ class GraphView extends StatelessWidget {
                                 (x.task.day == d ||
                                     (x.task.createdAt != null &&
                                         dateKey(DateTime.fromMillisecondsSinceEpoch(x.task.createdAt!)) == d))))
-                              MiniTask(x, c, prefix: x.task.day == d ? 'Due · ' : 'Created · '),
+                              MiniTask(x, c, prefix: '${x.task.day == d ? c.t.due : c.t.created} · '),
                           ]),
                         ),
                     ]),

@@ -59,7 +59,7 @@ Json addEvent(StoryLine l, Branch b, String kind, Task? t, Member? user) {
 /// Creates a branch of [l] named [name], optionally started from a main-line task.
 Branch fork(StoryLine l, String name, Member? user, [String? parentTaskId]) {
   final branches = l.json['branches'] as List;
-  check(isText(name) && !branches.any((b) => b['name'] == name), 'Use a different branch name.');
+  check(isText(name) && !branches.any((b) => b['name'] == name), Problem.useADifferentBranchName);
   final b = <String, dynamic>{
     'id': newId(),
     'name': name,
@@ -97,7 +97,7 @@ Task editTask(StoryLine l, Branch b, Task? old, Map<String, dynamic> patch, Memb
         };
   if (old != null) {
     check(tasks.any((x) => identical(x, old.json)) && !b.inherits(old.id),
-        'Edit inherited tasks on the main line they belong to.');
+        Problem.editInheritedTasksOnTheMain);
   }
   for (final k in taskFieldGroups.values.expand((e) => e)) {
     if (patch.containsKey(k)) {
@@ -108,8 +108,8 @@ Task editTask(StoryLine l, Branch b, Task? old, Map<String, dynamic> patch, Memb
       }
     }
   }
-  check(isText(t['title']), 'Enter a task title.');
-  check(old != null || (t['day'] is String && (t['day'] as String).isNotEmpty), 'Choose a deadline.');
+  check(isText(t['title']), Problem.enterATaskTitle);
+  check(old != null || (t['day'] is String && (t['day'] as String).isNotEmpty), Problem.chooseADeadline);
   if (old == null || old.json['status'] != t['status']) {
     // A task that arrives in a list goes to its top.
     var lowest = 0.0;

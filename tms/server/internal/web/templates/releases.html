@@ -1,17 +1,16 @@
 {{define "content"}}
-{{$p := .Project}}{{$d := .Data}}
+{{$p := .Project}}{{$d := .Data}}{{$plan := $d.Plan}}
 <h1>Phát hành</h1>
 <div class="cols">
 <section>
   <table>
-    <thead><tr><th>Phiên bản app</th><th>Trạng thái</th><th>Tạo bởi</th><th>Ghi chú</th></tr></thead>
+    <thead><tr><th>Bản</th><th>Phát hành</th><th>App đóng gói kèm</th><th>Ghi chú</th></tr></thead>
     <tbody>
-    {{range $d.Releases}}
+    {{range $i, $r := $d.Releases}}
     <tr>
-      <td><a href="/p/{{$p.Slug}}/releases/{{.AppVersion}}"><b>{{.AppVersion}}</b></a></td>
-      <td>{{if .Distributed}}<span class="tag approved">Đã phân phối</span> <span class="small muted">{{timep .DistributedAt}} · {{.DistributedBy}}</span>
-          {{else}}<span class="tag pending">Nháp</span>{{end}}</td>
-      <td class="small">{{.CreatedBy}} · {{time .CreatedAt}}</td>
+      <td><a href="/p/{{$p.Slug}}/releases/{{.Number}}"><b>#{{.Number}}</b></a>{{if eq $i 0}} <span class="tag approved">Mới nhất</span>{{end}}</td>
+      <td class="small">{{time .PublishedAt}} · {{.PublishedBy}}</td>
+      <td>{{range .AppVersions}}<span class="tag">{{.}}</span> {{end}}</td>
       <td class="small">{{.Notes}}</td>
     </tr>
     {{else}}
@@ -19,38 +18,47 @@
     {{end}}
     </tbody>
   </table>
+  {{if $plan.Problems}}
+  <div class="card">
+    <h2 class="bad">Bản dịch đã duyệt vi phạm ràng buộc ({{len $plan.Problems}})</h2>
+    <table>
+      <thead><tr><th>Khoá</th><th>Ngôn ngữ</th><th>Bản dịch</th><th>Lỗi</th></tr></thead>
+      {{range $plan.Problems}}
+      <tr><td><a class="key" href="/p/{{$p.Slug}}/keys/{{.KeyID}}?locale={{.Locale}}">{{.Key}}</a></td><td>{{.Locale}}</td>
+        <td>{{.Text}} <span class="muted small">v{{.Version}}</span></td><td>{{range .Messages}}<div class="violation">{{.}}</div>{{end}}</td></tr>
+      {{end}}
+    </table>
+  </div>
+  {{end}}
 </section>
 <aside>
+  <div class="card">
+    <h2>Nếu phát hành bây giờ</h2>
+    <p class="small muted">{{$plan.Keys}} chuỗi đang dùng.</p>
+    <table>
+      <thead><tr><th>Ngôn ngữ</th><th>Đã duyệt</th><th>Nguồn đã đổi</th><th>Dùng bản gốc</th><th>Tải trong app</th></tr></thead>
+      {{range $plan.Locales}}
+      <tr><td>{{.Locale.Name}} <span class="muted small">{{.Locale.Code}}</span></td>
+        <td><b>{{.Approved}}</b> <span class="small muted">({{.Percent}}%)</span></td><td>{{.Outdated}}</td><td>{{.Fallback}}</td>
+        <td>{{if .Locale.Downloadable}}có{{else}}<span class="muted">chưa</span>{{end}}</td></tr>
+      {{end}}
+    </table>
+    {{if $plan.Blocked}}
+    <p class="bad"><b>Bị chặn:</b> {{len $plan.Problems}} bản dịch đã duyệt vi phạm ràng buộc hiện tại. Sửa hoặc dịch lại trước khi phát hành.</p>
+    {{else}}
+    <p class="ok small">Không có bản dịch đã duyệt nào vi phạm ràng buộc.</p>
+    {{end}}
+  </div>
   {{if .User.Role.CanOperate}}
-  <form method="post" action="/p/{{$p.Slug}}/releases" class="card stack">
+  <form method="post" action="/p/{{$p.Slug}}/releases" class="card stack"
+    data-confirm="Phát hành? App của người dùng sẽ tự tải bản này.">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <h2>Tạo bản phát hành</h2>
-    <label>Phiên bản app <input name="appVersion" required placeholder="1.2.0" pattern="[0-9A-Za-z][0-9A-Za-z.+_\-]{0,39}"></label>
+    <h2>Phát hành bản mới</h2>
     <label>Ghi chú <textarea name="notes" rows="2"></textarea></label>
-    <p class="small muted">Bản mới là bản nháp. Khi bấm Phân phối, bản gốc hiện tại và bản dịch đã duyệt mới nhất của mỗi ngôn ngữ được cố định vào phiên bản app này.</p>
-    <button class="primary">Tạo</button>
+    <p class="small muted">Cố định bản gốc hiện tại và bản dịch đã duyệt mới nhất của mỗi ngôn ngữ thành bản có số kế tiếp. App chỉ cập nhật khi có bản phát hành mới. Bật ngôn ngữ nào được tải ở trang <a href="/p/{{$p.Slug}}/settings">Cài đặt</a>.</p>
+    <button class="primary" {{if $plan.Blocked}}disabled{{end}}>Phát hành</button>
   </form>
   {{end}}
-  {{template "plan" $d.Plan}}
 </aside>
-</div>
-{{end}}
-
-{{define "plan"}}
-<div class="card">
-  <h2>Nếu phân phối bây giờ</h2>
-  <p class="small muted">{{.Keys}} chuỗi đang dùng.</p>
-  <table>
-    <thead><tr><th>Ngôn ngữ</th><th>Đã duyệt</th><th>Nguồn đã đổi</th><th>Dùng bản gốc</th></tr></thead>
-    {{range .Locales}}
-    <tr><td>{{.Locale.Name}} <span class="muted small">{{.Locale.Code}}</span></td>
-      <td><b>{{.Approved}}</b> <span class="small muted">({{.Percent}}%)</span></td><td>{{.Outdated}}</td><td>{{.Fallback}}</td></tr>
-    {{end}}
-  </table>
-  {{if .Blocked}}
-  <p class="bad"><b>Bị chặn:</b> {{len .Problems}} bản dịch đã duyệt vi phạm ràng buộc hiện tại. Sửa hoặc dịch lại trước khi phân phối.</p>
-  {{else}}
-  <p class="ok small">Không có bản dịch đã duyệt nào vi phạm ràng buộc.</p>
-  {{end}}
 </div>
 {{end}}

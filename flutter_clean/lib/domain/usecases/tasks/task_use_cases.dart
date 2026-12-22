@@ -22,14 +22,14 @@ class CreateBranch {
 
 Branch _branch(StoryLine l, String branchId) {
   final b = l.branch(branchId);
-  check(b != null, 'The branch doesn’t exist.');
+  check(b != null, Problem.theBranchDoesnTExist);
   return b!;
 }
 
 Task? _editableTask(Branch b, String? taskId) {
   if (taskId == null) return null;
   final t = b.task(taskId);
-  check(t != null && !b.inherits(t.id), 'This task can’t be edited.');
+  check(t != null && !b.inherits(t.id), Problem.thisTaskCanTBeEdited);
   return t;
 }
 
@@ -101,7 +101,7 @@ class SaveTask {
     final repo = await _access.verify(d, d.workspace.repo(link!.repo));
     final people = await repo.people();
     check(chosen.every((c) => people.any((u) => u.id == c.id && u.login == c.login)),
-        'The collaborators have changed. Choose again.');
+        Problem.theCollaboratorsHaveChangedChooseAgain);
     fields['assignee'] = chosen.isNotEmpty ? person(chosen.first.json).json : null;
     fields['additionalAssignees'] = chosen.length > 1 ? [for (final c in chosen.skip(1)) person(c.json).json] : null;
   }

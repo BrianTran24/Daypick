@@ -11,7 +11,8 @@ import '../support/fakes.dart';
 const pass = 'a long enough passphrase';
 const repo = 'alex/daypick-data';
 
-Future<UseCases> device(MemoryStore store, FakeGitHub github) => buildDependencies(store: store, github: github);
+Future<UseCases> device(MemoryStore store, FakeGitHub github) => 
+    buildDependencies(store: store, github: github, backupFiles: NoBackupFiles());
 
 StoryLine selected(UseCases u) {
   final s = u.watch.current;

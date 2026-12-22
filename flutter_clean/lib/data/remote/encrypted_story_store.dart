@@ -88,7 +88,7 @@ class EncryptedStoryStore implements SharedStoryStore {
   @override
   Future<List<Json>> readStory(StoryCatalog cat, String storyId) async {
     final entries = (cat.index['stories'] as List).where((s) => s['id'] == storyId);
-    check(entries.isNotEmpty, 'The story was removed from the repository. Your local copy was kept.');
+    check(entries.isNotEmpty, Problem.theStoryWasRemovedFromThe);
     final entry = entries.first;
     final List lines = cat.legacy != null
         ? cat.legacy!.where((l) => storyIdOf(l) == storyId).toList()
@@ -96,14 +96,14 @@ class EncryptedStoryStore implements SharedStoryStore {
     check(
       same(entry['lines'], lines.map((l) => l['id']).toList()) &&
           lines.every((l) => storyIdOf(l) == storyId && l['name'] == entry['name']),
-      'The story doesn’t match the repository catalog.',
+      Problem.theStoryDoesnTMatchThe,
     );
     return lines.cast<Json>();
   }
 
   @override
   Future<StoryCatalog> write(StoryCatalog cat, {List<Json>? lines, Signature? signature}) async {
-    check(cat.legacy == null, 'The legacy full-repository snapshot is read-only. Upgrade on your Mac first, then sync.');
+    check(cat.legacy == null, Problem.theLegacyFullRepositorySnapshotIs);
     final pass = _passphrase;
     final index = deepCopy(cat.index) as Json;
     var parent = cat.head;
@@ -126,7 +126,7 @@ class EncryptedStoryStore implements SharedStoryStore {
     }
     if (signature != null) {
       check(signatureOK(signature.name) && signature.userId > 0 && isInt(signature.userId),
-          'A signature must be 1 to 40 characters.');
+          Problem.aSignatureMustBe1To);
       index['signatures'] = {
         ...?(index['signatures'] as Map?)?.cast<String, dynamic>(),
         '${signature.userId}': signature.name,

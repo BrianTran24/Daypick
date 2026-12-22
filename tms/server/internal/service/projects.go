@@ -66,14 +66,14 @@ func (s *Service) EnsureProject(ctx context.Context, slug, name, sourceLocale, s
 
 // Locales lists every language of the project, the source first.
 func (s *Service) Locales(ctx context.Context, p tms.Project) ([]tms.Locale, error) {
-	rows, err := s.db.Query(ctx, `SELECT code, name, enabled FROM locales WHERE project_id = $1
+	rows, err := s.db.Query(ctx, `SELECT code, name, enabled, downloadable FROM locales WHERE project_id = $1
 		ORDER BY code <> $2, position, code`, p.ID, p.SourceLocale)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (tms.Locale, error) {
 		var l tms.Locale
-		return l, r.Scan(&l.Code, &l.Name, &l.Enabled)
+		return l, r.Scan(&l.Code, &l.Name, &l.Enabled, &l.Downloadable)
 	})
 }
 
@@ -139,6 +139,38 @@ func (s *Service) setLocale(ctx context.Context, u *tms.User, p tms.Project, cod
 			state = "tắt"
 		}
 		return audit(ctx, tx, p.ID, u, "locale.set", fmt.Sprintf("Ngôn ngữ %s (%s): %s", code, name, state))
+	})
+}
+
+// SetDownloadable decides whether the app may download a language. It can only be turned on when
+// every string has an approved translation; it stays on when new strings arrive later, and the app
+// shows those in English until they are translated. u is nil for the command line.
+func (s *Service) SetDownloadable(ctx context.Context, u *tms.User, p tms.Project, code string, on bool) error {
+	if u != nil {
+		if err := requireOperator(*u); err != nil {
+			return err
+		}
+	}
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "UPDATE locales SET downloadable = $3 WHERE project_id = $1 AND code = $2 AND downloadable <> $3", p.ID, code, on)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		if on {
+			var missing int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM string_keys k WHERE k.project_id = $1 AND k.archived_at IS NULL AND NOT EXISTS (
+				SELECT 1 FROM translation_versions t WHERE t.key_id = k.id AND t.locale_code = $2 AND t.status = 'approved')`, p.ID, code).Scan(&missing); err != nil {
+				return err
+			}
+			if missing > 0 {
+				return fail("Chưa thể cho tải %s trong app: còn %d chuỗi chưa có bản dịch được duyệt.", code, missing)
+			}
+		}
+		state := "cho phép"
+		if !on {
+			state = "ngừng cho"
+		}
+		return audit(ctx, tx, p.ID, u, "locale.download", fmt.Sprintf("Ngôn ngữ %s: %s tải trong app", code, state))
 	})
 }
 

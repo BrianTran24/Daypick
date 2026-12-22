@@ -23,8 +23,8 @@
   <h2>Bản phát hành gần đây <a class="small" href="/p/{{$p.Slug}}/releases">tất cả</a></h2>
   {{if not .Data.Releases}}<p class="muted">Chưa có.</p>{{end}}
   <table>
-  {{range .Data.Releases}}<tr><td><a href="/p/{{$p.Slug}}/releases/{{.AppVersion}}">{{.AppVersion}}</a></td>
-    <td>{{if .Distributed}}<span class="tag approved">Đã phân phối</span> {{timep .DistributedAt}}{{else}}<span class="tag pending">Nháp</span>{{end}}</td></tr>{{end}}
+  {{range .Data.Releases}}<tr><td><a href="/p/{{$p.Slug}}/releases/{{.Number}}"><b>#{{.Number}}</b></a></td>
+    <td>{{time .PublishedAt}}</td><td class="small">{{range .AppVersions}}<span class="tag">app {{.}}</span> {{end}}{{.Notes}}</td></tr>{{end}}
   </table>
 </section>
 <section>

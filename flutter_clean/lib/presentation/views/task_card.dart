@@ -13,7 +13,7 @@ Future<void> runTaskAction(WorkspaceController c, Future<void> Function() fn) as
   try {
     await fn();
   } on AppError catch (e) {
-    c.toast(e.message);
+    c.toastError(e);
   }
 }
 
@@ -65,7 +65,7 @@ class TaskCard extends StatelessWidget {
                   child: Text(t.title, style: TextStyle(fontWeight: FontWeight.w700, decoration: done ? TextDecoration.lineThrough : null)),
                 ),
                 Tooltip(
-                  message: '${priorityNames[t.priority]} priority',
+                  message: c.t.priority2(c.priorityNames[t.priority]),
                   child: Icon(Icons.flag, size: 16, color: p.priority(t.priority)),
                 ),
               ]),
@@ -93,8 +93,8 @@ class TaskCard extends StatelessWidget {
                 const SizedBox(width: 4),
                 Text(
                   dayText.isEmpty
-                      ? 'No deadline'
-                      : '${dayText == today ? 'Today' : dayText.substring(5).replaceFirst('-', '/')} ${timeText(t.due)}',
+                      ? c.t.noDeadline
+                      : '${dayText == today ? c.t.today : dayText.substring(5).replaceFirst('-', '/')} ${timeText(t.due)}',
                   style: TextStyle(fontSize: 12, color: late ? p.red : p.sub),
                 ),
                 const Spacer(),

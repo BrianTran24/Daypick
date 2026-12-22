@@ -1,13 +1,13 @@
 // Daypick TMS: the translation catalog of flutter_clean.
 //
-//   dart run tool/tms.dart extract        Find the UI text in the app and update catalog/app_en.arb
 //   dart run tool/tms.dart import-mac     Fill missing translations from the Mac app's Localizable.strings
 //   dart run tool/tms.dart status         Show how much of each language is translated
 //   dart run tool/tms.dart todo <locale>  Write todo/<locale>.json with the strings still to translate
 //   dart run tool/tms.dart apply <file>   Merge a filled todo file into the catalog
-//   dart run tool/tms.dart check          Fail on broken placeholders, stale or orphaned translations
-//   dart run tool/tms.dart export         Write the ARB files and l10n.yaml into the app for gen-l10n
+//   dart run tool/tms.dart check          Fail on broken placeholders, orphaned translations and
+//                                         text still written directly in the app's code
 //
+// English is the app's own lib/l10n/app_en.arb; catalog/ holds the translations.
 // Run from the tms folder. Uses only the Dart SDK.
 import 'dart:convert';
 import 'dart:io';
@@ -20,8 +20,6 @@ void main(List<String> args) {
   config = jsonDecode(File(_path('tms.json')).readAsStringSync()) as Map<String, dynamic>;
   final command = args.isEmpty ? 'help' : args.first;
   switch (command) {
-    case 'extract':
-      extract();
     case 'import-mac':
       importMac();
     case 'status':
@@ -34,8 +32,6 @@ void main(List<String> args) {
       apply(args[1]);
     case 'check':
       exit(check(strict: args.contains('--strict')) ? 0 : 1);
-    case 'export':
-      export();
     default:
       stdout.writeln(File.fromUri(Platform.script).readAsLinesSync().takeWhile((l) => l.startsWith('//')).join('\n'));
   }
@@ -54,7 +50,8 @@ Never _fail(String message) {
   exit(2);
 }
 
-File _catalogFile(String locale) => File(_path('catalog/app_$locale.arb'));
+File _catalogFile(String locale) =>
+    File(locale == sourceLocale ? '$_appDir${config['source']}' : _path('catalog/app_$locale.arb'));
 
 /// A catalog: messages in order, plus their "@key" metadata.
 class Catalog {
@@ -95,7 +92,7 @@ class Catalog {
 final _placeholder = RegExp(r'\{(\w+)\}');
 List<String> placeholdersOf(String message) => [for (final m in _placeholder.allMatches(message)) m.group(1)!];
 
-// ---- extract ---------------------------------------------------------------------------------
+// ---- text written directly in the code ---------------------------------------------------------------------------------
 
 /// A piece of UI text found in the source.
 class Found {
@@ -234,68 +231,6 @@ bool _isUiText(String text, String plain) {
   return plain.contains(' ') || RegExp(r'^[A-Z]').hasMatch(plain.trim());
 }
 
-/// Reserved words (and localeName) can't be getter names in the generated AppLocalizations.
-const _reserved = {
-  'assert',
-  'break',
-  'case',
-  'catch',
-  'class',
-  'const',
-  'continue',
-  'default',
-  'do',
-  'else',
-  'enum',
-  'extends',
-  'false',
-  'final',
-  'finally',
-  'for',
-  'if',
-  'in',
-  'is',
-  'new',
-  'null',
-  'rethrow',
-  'return',
-  'super',
-  'switch',
-  'this',
-  'throw',
-  'true',
-  'try',
-  'var',
-  'void',
-  'while',
-  'with',
-  'localeName',
-};
-
-String keyFor(String message, Set<String> taken) {
-  final words = message
-      .replaceAll(_placeholder, ' ')
-      .replaceAll(RegExp(r'[^A-Za-z0-9 ]'), ' ')
-      .split(' ')
-      .where((w) => w.isNotEmpty)
-      .take(6)
-      .toList();
-  var key = words.isEmpty
-      ? 'text'
-      : [
-          words.first.toLowerCase(),
-          for (final w in words.skip(1)) w[0].toUpperCase() + w.substring(1).toLowerCase(),
-        ].join();
-  if (RegExp(r'^[0-9]').hasMatch(key)) key = 'n$key';
-  if (_reserved.contains(key)) key = '${key}Label';
-  var candidate = key;
-  var n = 2;
-  while (taken.contains(candidate)) {
-    candidate = '$key${n++}';
-  }
-  return candidate;
-}
-
 List<Found> scan() {
   final found = <Found>[];
   final ignoreFiles = (config['ignoreFiles'] as List? ?? const []).cast<String>();
@@ -312,54 +247,6 @@ List<Found> scan() {
     }
   }
   return found;
-}
-
-void extract() {
-  final en = Catalog.load(sourceLocale);
-  final byText = {for (final e in en.messages.entries) e.value: e.key};
-  final next = <String, String>{};
-  final meta = <String, Map<String, dynamic>>{};
-  for (final f in scan()) {
-    final key =
-        byText[f.message] ??
-        next.entries.where((e) => e.value == f.message).map((e) => e.key).firstOrNull ??
-        keyFor(f.message, {...en.messages.keys, ...next.keys});
-    if (next.containsKey(key)) {
-      (meta[key]!['x-used'] as List).add(f.where);
-      continue;
-    }
-    next[key] = f.message;
-    meta[key] = {
-      if (f.placeholders.isNotEmpty)
-        'placeholders': {
-          for (final p in f.placeholders) p: {'type': 'String'},
-        },
-      'x-used': [f.where],
-    };
-  }
-  final added = next.keys.where((k) => !en.messages.containsKey(k)).toList();
-  final removed = en.messages.keys.where((k) => !next.containsKey(k)).toList();
-  final out = Catalog(sourceLocale, next, meta)..save();
-  // Translations follow the source: drop keys that no longer exist.
-  for (final l in targets) {
-    final c = Catalog.load(l);
-    for (final k in removed) {
-      c.messages.remove(k);
-      c.meta.remove(k);
-    }
-    Catalog(l, {
-      for (final k in out.messages.keys)
-        if (c.messages.containsKey(k)) k: c.messages[k]!,
-    }, c.meta).save();
-  }
-  stdout.writeln('${next.length} strings · ${added.length} new · ${removed.length} removed');
-  for (final k in added.take(20)) {
-    stdout.writeln('  + $k: ${next[k]}');
-  }
-  if (added.length > 20) stdout.writeln('  … and ${added.length - 20} more');
-  for (final k in removed) {
-    stdout.writeln('  - $k');
-  }
 }
 
 // ---- the Mac app's Localizable.strings ---------------------------------------------------------
@@ -557,16 +444,9 @@ bool check({bool strict = false}) {
     stdout.writeln('✗ $s');
   }
 
-  for (final k in en.messages.keys.where(_reserved.contains)) {
-    problem('$k is a Dart keyword. Rename it in every catalog file.');
+  for (final f in scan()) {
+    problem('${f.where}: “${f.message}” is written in the code. Add it to ${config['source']} and use its key.');
   }
-  final inCode = {for (final f in scan()) f.message};
-  for (final e in en.messages.entries) {
-    if (!inCode.contains(e.value)) problem('$sourceLocale/${e.key} is no longer in the app. Run extract.');
-  }
-  final known = en.messages.values.toSet();
-  final newText = inCode.where((t) => !known.contains(t)).length;
-  if (newText > 0) problem('$newText strings in the app are not in the catalog. Run extract.');
   for (final l in targets) {
     final c = Catalog.load(l);
     var missing = 0;
@@ -593,52 +473,4 @@ bool check({bool strict = false}) {
   }
   stdout.writeln(ok ? '✓ Catalog is consistent.' : 'Catalog has problems.');
   return ok;
-}
-
-// ---- export ------------------------------------------------------------------------------------
-
-void export() {
-  if (!check()) _fail('Fix the problems above before exporting.');
-  final en = Catalog.load(sourceLocale);
-  final out = Directory('$_appDir${config['exportDir']}')..createSync(recursive: true);
-  const encoder = JsonEncoder.withIndent('  ');
-  void write(String locale, Map<String, dynamic> arb) =>
-      File('${out.path}/app_$locale.arb').writeAsStringSync('${encoder.convert({...arb, '@@locale': locale})}\n');
-
-  // The template keeps placeholders and descriptions; translations carry text only.
-  write(sourceLocale, {
-    '@@locale': sourceLocale,
-    for (final k in en.messages.keys) ...{
-      k: en.messages[k],
-      '@$k': {
-        'description': 'Used in ${(en.meta[k]?['x-used'] as List?)?.join(', ') ?? 'the app'}',
-        if (en.meta[k]?['placeholders'] != null) 'placeholders': en.meta[k]!['placeholders'],
-      },
-    },
-  });
-  final written = <String>{sourceLocale};
-  for (final l in targets) {
-    final c = Catalog.load(l);
-    write(l, c.toArb(withMeta: false, order: en.messages.keys));
-    written.add(l);
-  }
-  // gen-l10n needs a language-only file for every script or region variant (zh for zh_Hans).
-  for (final l in written.toList()) {
-    final lang = l.split('_').first;
-    if (lang != l && !written.contains(lang)) {
-      write(lang, Catalog.load(l).toArb(withMeta: false, order: en.messages.keys));
-      written.add(lang);
-    }
-  }
-  final yaml = File('${_appDir}l10n.yaml');
-  if (!yaml.existsSync()) {
-    yaml.writeAsStringSync(
-      'arb-dir: ${config['exportDir']}\n'
-      'template-arb-file: app_$sourceLocale.arb\n'
-      'output-localization-file: app_localizations.dart\n'
-      'output-class: AppLocalizations\n'
-      'nullable-getter: false\n',
-    );
-  }
-  stdout.writeln('Wrote ${written.map((l) => 'app_$l.arb').join(', ')} to ${out.path}');
 }

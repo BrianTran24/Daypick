@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/errors.dart';
+import '../../domain/entities/language.dart';
 import '../../domain/entities/story_line.dart';
 import '../controllers/workspace_controller.dart';
 import '../dialogs/account_dialogs.dart';
 import '../dialogs/backup_dialogs.dart';
+import '../dialogs/language_dialog.dart';
 import '../dialogs/repository_dialogs.dart';
 import '../dialogs/story_dialogs.dart';
 import '../dialogs/task_editor.dart';
@@ -48,6 +50,7 @@ class HomePage extends StatelessWidget {
               ]),
             ),
             if (c.busy > 0) const Positioned(top: 0, left: 0, right: 0, child: LinearProgressIndicator(minHeight: 3)),
+            if (c.toastText == null && c.lang.suggestion != null) _LanguageSuggestion(c, c.lang.suggestion!),
             if (c.toastText != null)
               Positioned(
                 bottom: 24,
@@ -90,7 +93,7 @@ class _Sidebar extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 4, 4, 14),
-          child: Text(viewTitles[c.mode]!, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.orange)),
+          child: Text(c.viewTitles[c.mode]!, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.orange)),
         ),
         Material(
           color: p.soft,
@@ -111,8 +114,8 @@ class _Sidebar extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         Row(children: [
-          Expanded(child: Text('Main lines and branches', style: TextStyle(color: p.sub, fontSize: 12, fontWeight: FontWeight.w600))),
-          IconBtn(Icons.add, 'New main line', () => namesForm(context, c, kind: NameKind.mainLine, title: 'New Main Line')),
+          Expanded(child: Text(c.t.mainLinesAndBranches, style: TextStyle(color: p.sub, fontSize: 12, fontWeight: FontWeight.w600))),
+          IconBtn(Icons.add, c.t.newMainLine, () => namesForm(context, c, kind: NameKind.mainLine, title: c.t.newMainLine2)),
         ]),
         Expanded(
           child: ListView(children: [
@@ -136,16 +139,17 @@ class _Sidebar extends StatelessWidget {
             ],
             const SizedBox(height: 6),
             TextButton.icon(
-              onPressed: () => namesForm(context, c, kind: NameKind.branch, title: 'New Branch'),
+              onPressed: () => namesForm(context, c, kind: NameKind.branch, title: c.t.newBranch),
               icon: const Icon(Icons.add, size: 16),
-              label: const Text('New branch'),
+              label: Text(c.t.newBranch2),
               style: TextButton.styleFrom(alignment: Alignment.centerLeft, foregroundColor: p.sub),
             ),
           ]),
         ),
-        _SideButton(Icons.link, conn?.name ?? 'Link Repository', () => reposPanel(context, c)),
-        _SideButton(Icons.archive_outlined, 'Encrypted Backup', () => backupMenuPanel(context, c)),
-        _SideButton(Icons.person_outline, c.user != null ? '@${c.user!.login}' : 'Sign in to GitHub', () => accountPanel(context, c)),
+        _SideButton(Icons.link, conn?.name ?? c.t.linkRepository, () => reposPanel(context, c)),
+        _SideButton(Icons.archive_outlined, c.t.encryptedBackup, () => backupMenuPanel(context, c)),
+        _SideButton(Icons.language, c.lang.name, () => languagePanel(context, c)),
+        _SideButton(Icons.person_outline, c.user != null ? '@${c.user!.login}' : c.t.signInToGithub, () => accountPanel(context, c)),
       ]),
     );
   }
@@ -154,7 +158,7 @@ class _Sidebar extends StatelessWidget {
     try {
       await c.changeLine(id, branch);
     } on AppError catch (e) {
-      c.toast(e.message);
+      c.toastError(e);
     }
   }
 }
@@ -235,7 +239,7 @@ class _Workspace extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: Tooltip(
-                message: viewTitles[m]!,
+                message: c.viewTitles[m]!,
                 child: Material(
                   color: c.mode == m ? p.on : p.soft,
                   borderRadius: BorderRadius.circular(9),
@@ -246,7 +250,7 @@ class _Workspace extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       child: Row(children: [
                         Icon(_viewIcons[m], size: 18, color: c.mode == m ? p.orange : p.sub),
-                        if (c.mode == m) ...[const SizedBox(width: 6), Text(viewTitles[m]!, style: TextStyle(color: p.orange, fontWeight: FontWeight.w700))],
+                        if (c.mode == m) ...[const SizedBox(width: 6), Text(c.viewTitles[m]!, style: TextStyle(color: p.orange, fontWeight: FontWeight.w700))],
                       ]),
                     ),
                   ),
@@ -254,8 +258,8 @@ class _Workspace extends StatelessWidget {
               ),
             ),
           const Spacer(),
-          IconBtn(Icons.dark_mode_outlined, 'Toggle appearance', () => _guard(c, c.toggleTheme)),
-          Soft(link?.dirty == true ? 'Sync pending' : 'Sync', () async {
+          IconBtn(Icons.dark_mode_outlined, c.t.toggleAppearance, () => _guard(c, c.toggleTheme)),
+          Soft(link?.dirty == true ? c.t.syncPending : c.t.sync, () async {
             try {
               if (link != null) {
                 await c.syncStory(link);
@@ -263,7 +267,7 @@ class _Workspace extends StatelessWidget {
                 await reposPanel(context, c);
               }
             } on AppError catch (e) {
-              c.toast(e.message);
+              c.toastError(e);
             }
           }, icon: Icons.sync),
           const SizedBox(width: 8),
@@ -285,11 +289,11 @@ class _Workspace extends StatelessWidget {
         child: Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${c.current.name}  /  ${link != null ? 'Shared' : 'Local'}', style: TextStyle(color: p.sub, fontSize: 12)),
+              Text('${c.current.name}  /  ${link != null ? c.t.shared2 : c.t.local}', style: TextStyle(color: p.sub, fontSize: 12)),
               Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
                 Flexible(child: Text(branchTitle, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800))),
                 const SizedBox(width: 10),
-                Text('$done / ${items.length} done', style: TextStyle(color: p.sub, fontSize: 13)),
+                Text(c.t.done2('$done', '${items.length}'), style: TextStyle(color: p.sub, fontSize: 13)),
               ]),
             ]),
           ),
@@ -298,14 +302,14 @@ class _Workspace extends StatelessWidget {
           SizedBox(
             width: 170,
             child: Choice<String>(
-              label: 'Priority',
+              label: c.t.priority,
               value: c.filter,
-              items: {'all': 'All priorities', for (final i in [2, 1, 0]) '$i': '${priorityNames[i]} priority'},
+              items: {'all': c.t.allPriorities, for (final i in [2, 1, 0]) '$i': c.t.priority2(c.priorityNames[i])},
               onChanged: c.setFilter,
             ),
           ),
           const SizedBox(width: 8),
-          Soft('New task', () => openEditor(context, c), icon: Icons.add, primary: true),
+          Soft(c.t.newTask, () => openEditor(context, c), icon: Icons.add, primary: true),
         ]),
       ),
       Expanded(
@@ -317,6 +321,36 @@ class _Workspace extends StatelessWidget {
         },
       ),
     ]);
+  }
+}
+
+/// Offers the computer's language once, before the user has chosen one.
+class _LanguageSuggestion extends StatelessWidget {
+  const _LanguageSuggestion(this.c, this.offer);
+  final WorkspaceController c;
+  final LanguageOffer offer;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      right: 24,
+      bottom: 24,
+      child: Material(
+        color: context.pal.card,
+        borderRadius: BorderRadius.circular(12),
+        elevation: 6,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(c.t.languageAvailable(offer.name)),
+            const SizedBox(width: 14),
+            Soft(c.t.useLanguage(offer.name), () => chooseLanguage(c, offer), primary: true),
+            const SizedBox(width: 6),
+            Soft(c.t.notNow, () => _guard(c, c.lang.closeSuggestion)),
+          ]),
+        ),
+      ),
+    );
   }
 }
 
@@ -343,7 +377,7 @@ class _SearchBoxState extends State<_SearchBox> {
     return TextField(
       controller: ctrl,
       onChanged: widget.c.setQuery,
-      decoration: fieldDecoration(hintText: 'Search tasks', prefixIcon: Icon(Icons.search, size: 18)),
+      decoration: fieldDecoration(hintText: widget.c.t.searchTasks, prefixIcon: Icon(Icons.search, size: 18)),
     );
   }
 }
@@ -352,6 +386,6 @@ Future<void> _guard(WorkspaceController c, Future<void> Function() action) async
   try {
     await action();
   } on AppError catch (e) {
-    c.toast(e.message);
+    c.toastError(e);
   }
 }

@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"reflect"
 	"strings"
@@ -194,7 +196,7 @@ func TestReview(t *testing.T) {
 	}
 }
 
-func TestDistributeMarksReleases(t *testing.T) {
+func TestPublishMarksReleases(t *testing.T) {
 	f := setup(t)
 	save, hello := f.keyID(t, "save"), f.keyID(t, "hello")
 	v1, _, err := f.svc.SaveTranslation(f.ctx, f.admin, f.p, save, "vi", "Lưu")
@@ -211,31 +213,27 @@ func TestDistributeMarksReleases(t *testing.T) {
 	if err != nil || plan.Blocked() || plan.Keys != 2 {
 		t.Fatalf("plan: %+v %v", plan, err)
 	}
-	rel, err := f.svc.CreateRelease(f.ctx, f.admin, f.p, "1.0.0", "first")
-	if err != nil {
+	if _, err := f.svc.Publish(f.ctx, &f.translator, f.p, ""); !errors.Is(err, service.ErrForbidden) {
+		t.Fatalf("translator publish: %v", err)
+	}
+	rel, err := f.svc.Publish(f.ctx, &f.admin, f.p, "first")
+	if err != nil || rel.Number != 1 {
+		t.Fatalf("publish: %+v %v", rel, err)
+	}
+	if _, err := f.svc.Publish(f.ctx, &f.admin, f.p, ""); err == nil {
+		t.Fatal("published nothing new")
+	}
+	if err := f.svc.RecordAppBuild(f.ctx, f.p, "1.0.0", 1); err != nil {
 		t.Fatal(err)
-	}
-	if _, err := f.svc.CreateRelease(f.ctx, f.admin, f.p, "1.0.0", ""); err == nil {
-		t.Fatal("duplicate release")
-	}
-	if err := f.svc.Distribute(f.ctx, f.translator, f.p, rel.ID); !errors.Is(err, service.ErrForbidden) {
-		t.Fatalf("translator distribute: %v", err)
-	}
-	if err := f.svc.Distribute(f.ctx, f.admin, f.p, rel.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.svc.Distribute(f.ctx, f.admin, f.p, rel.ID); err == nil {
-		t.Fatal("distributed twice")
 	}
 
-	// a later version is not part of 1.0.0
+	// a later version is not part of #1
 	v2, _, err := f.svc.SaveTranslation(f.ctx, f.admin, f.p, save, "vi", "Lưu lại")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rel2, _ := f.svc.CreateRelease(f.ctx, f.admin, f.p, "1.1.0", "")
-	if err := f.svc.Distribute(f.ctx, f.admin, f.p, rel2.ID); err != nil {
-		t.Fatal(err)
+	if rel2, err := f.svc.Publish(f.ctx, &f.admin, f.p, ""); err != nil || rel2.Number != 2 {
+		t.Fatalf("second publish: %+v %v", rel2, err)
 	}
 	d, err := f.svc.Detail(f.ctx, f.p, save, "vi")
 	if err != nil {
@@ -245,14 +243,14 @@ func TestDistributeMarksReleases(t *testing.T) {
 	for _, v := range d.History {
 		byVersion[v.Version] = v.Releases
 	}
-	if !reflect.DeepEqual(byVersion[v1.Version], []string{"1.0.0"}) || !reflect.DeepEqual(byVersion[v2.Version], []string{"1.1.0"}) {
+	if !reflect.DeepEqual(byVersion[v1.Version], []string{"#1 · app 1.0.0"}) || !reflect.DeepEqual(byVersion[v2.Version], []string{"#2"}) {
 		t.Fatalf("translation releases: %v", byVersion)
 	}
-	if !reflect.DeepEqual(d.Sources[0].Releases, []string{"1.0.0", "1.1.0"}) {
+	if !reflect.DeepEqual(d.Sources[0].Releases, []string{"#1 · app 1.0.0", "#2"}) {
 		t.Fatalf("source releases: %v", d.Sources[0].Releases)
 	}
 
-	rel, _ = f.svc.Release(f.ctx, f.p, "1.0.0")
+	rel, _ = f.svc.Release(f.ctx, f.p, 1)
 	files, err := f.svc.ExportFiles(f.ctx, f.p, rel)
 	if err != nil {
 		t.Fatal(err)
@@ -285,7 +283,7 @@ func TestDistributeMarksReleases(t *testing.T) {
 	}
 }
 
-func TestDistributionBlockedByViolation(t *testing.T) {
+func TestPublishBlockedByViolation(t *testing.T) {
 	f := setup(t)
 	id := f.keyID(t, "save")
 	if _, _, err := f.svc.SaveTranslation(f.ctx, f.admin, f.p, id, "vi", "Lưu lại"); err != nil {
@@ -298,20 +296,94 @@ func TestDistributionBlockedByViolation(t *testing.T) {
 	if err != nil || !plan.Blocked() || plan.Problems[0].Key != "save" || plan.Problems[0].Locale != "vi" {
 		t.Fatalf("plan: %+v %v", plan, err)
 	}
-	rel, err := f.svc.CreateRelease(f.ctx, f.admin, f.p, "2.0.0", "")
+	var ve *service.ValidationError
+	if _, err := f.svc.Publish(f.ctx, &f.admin, f.p, ""); !errors.As(err, &ve) {
+		t.Fatalf("publish: %v", err)
+	}
+	if _, err := f.svc.LatestRelease(f.ctx, f.p); !errors.Is(err, service.ErrNotFound) {
+		t.Fatalf("a blocked release exists: %v", err)
+	}
+}
+
+func TestApprovePendingKeepsViolations(t *testing.T) {
+	f := setup(t)
+	save, hello := f.keyID(t, "save"), f.keyID(t, "hello")
+	for id, text := range map[int64]string{save: "Lưu lại", hello: "Xin chào {name}"} {
+		if _, _, err := f.svc.SaveTranslation(f.ctx, f.translator, f.p, id, "vi", text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.svc.SetConstraints(f.ctx, f.admin, f.p, save, "vi", tms.Constraints{MaxLength: ptr(4)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.svc.ApprovePending(f.ctx, &f.translator, f.p, "vi"); !errors.Is(err, service.ErrForbidden) {
+		t.Fatalf("translator approved: %v", err)
+	}
+	approved, left, err := f.svc.ApprovePending(f.ctx, &f.admin, f.p, "vi")
+	if err != nil || approved != 1 || left != 1 {
+		t.Fatalf("approved %d, left %d, %v", approved, left, err)
+	}
+	if d, _ := f.svc.Detail(f.ctx, f.p, save, "vi"); d.History[0].Status != tms.StatusPending {
+		t.Fatalf("violating text: %s", d.History[0].Status)
+	}
+}
+
+func TestDelivery(t *testing.T) {
+	f := setup(t)
+	save := f.keyID(t, "save")
+	if _, err := f.svc.Manifest(f.ctx, f.p); !errors.Is(err, service.ErrNotFound) {
+		t.Fatalf("manifest before a release: %v", err)
+	}
+	f.svc.SaveTranslation(f.ctx, f.admin, f.p, save, "vi", "Lưu")
+	f.svc.SaveTranslation(f.ctx, f.admin, f.p, save, "zh_Hans", "保存")
+	if err := f.svc.SetDownloadable(f.ctx, &f.admin, f.p, "vi", true); err == nil {
+		t.Fatal("offered an incomplete language")
+	}
+	f.svc.SaveTranslation(f.ctx, f.admin, f.p, f.keyID(t, "hello"), "vi", "Chào {name}")
+	if err := f.svc.SetDownloadable(f.ctx, &f.admin, f.p, "vi", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Publish(f.ctx, &f.admin, f.p, ""); err != nil {
+		t.Fatal(err)
+	}
+	m, err := f.svc.Manifest(f.ctx, f.p)
+	if err != nil || m.Release != 1 || len(m.Languages) != 2 || m.Languages[0].Code != "en" || m.Languages[1].Code != "vi" || m.Languages[1].Percent != 100 {
+		t.Fatalf("manifest: %+v %v", m, err)
+	}
+	vi, err := f.svc.BundleFile(f.ctx, f.p, 1, "vi")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var ve *service.ValidationError
-	if err := f.svc.Distribute(f.ctx, f.admin, f.p, rel.ID); !errors.As(err, &ve) {
-		t.Fatalf("distribute: %v", err)
+	sum := sha256.Sum256(vi)
+	if hex.EncodeToString(sum[:]) != m.Languages[1].SHA256 || len(vi) != m.Languages[1].Size {
+		t.Fatal("the manifest doesn't match the bundle")
 	}
-	rel, _ = f.svc.Release(f.ctx, f.p, "2.0.0")
-	if rel.Distributed {
-		t.Fatal("release marked distributed")
+	if want := "{\"locale\":\"vi\",\"release\":1,\"strings\":{\"hello\":\"Chào {name}\",\"save\":\"Lưu\"}}\n"; string(vi) != want {
+		t.Fatalf("bundle: %s", vi)
 	}
-	if _, err := f.svc.ExportFiles(f.ctx, f.p, rel); err == nil {
-		t.Fatal("exported an undistributed release")
+	if _, err := f.svc.BundleFile(f.ctx, f.p, 1, "zh_Hans"); !errors.Is(err, service.ErrNotFound) {
+		t.Fatalf("served a language that isn't offered: %v", err)
+	}
+
+	// Text saved or approved after the release stays out until the next one.
+	f.svc.SaveTranslation(f.ctx, f.admin, f.p, save, "vi", "Lưu lại")
+	if again, _ := f.svc.BundleFile(f.ctx, f.p, 1, "vi"); !bytes.Equal(again, vi) {
+		t.Fatalf("release 1 changed: %s", again)
+	}
+	if rel, err := f.svc.Publish(f.ctx, &f.admin, f.p, ""); err != nil || rel.Number != 2 {
+		t.Fatalf("publish: %+v %v", rel, err)
+	}
+
+	// Going back publishes the old content under the next number.
+	if _, err := f.svc.Republish(f.ctx, &f.admin, f.p, 2); err == nil {
+		t.Fatal("republished the latest release")
+	}
+	rel, err := f.svc.Republish(f.ctx, &f.admin, f.p, 1)
+	if err != nil || rel.Number != 3 {
+		t.Fatalf("republish: %+v %v", rel, err)
+	}
+	if back, _ := f.svc.BundleFile(f.ctx, f.p, 3, "vi"); !strings.Contains(string(back), "\"Lưu\"") {
+		t.Fatalf("release 3: %s", back)
 	}
 }
 

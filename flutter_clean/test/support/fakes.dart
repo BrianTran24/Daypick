@@ -2,16 +2,22 @@
 // slow key derivation.
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui';
 
 import 'package:daypick/core/errors.dart';
 import 'package:daypick/core/json.dart';
 import 'package:daypick/data/remote/encrypted_story_store.dart';
 import 'package:daypick/data/remote/git_repository.dart';
 import 'package:daypick/domain/entities/github.dart';
+import 'package:daypick/domain/entities/language.dart';
 import 'package:daypick/domain/entities/task.dart';
+import 'package:daypick/domain/repositories/device_services.dart';
 import 'package:daypick/domain/repositories/envelope_cipher.dart';
 import 'package:daypick/domain/repositories/github_gateway.dart';
+import 'package:daypick/domain/repositories/languages.dart';
 import 'package:daypick/domain/repositories/workspace_store.dart';
+import 'package:daypick/domain/usecases/languages/languages.dart';
+import 'package:daypick/presentation/controllers/language_controller.dart';
 
 class MemoryStore implements WorkspaceStore {
   MemoryStore([this.saved]);
@@ -24,7 +30,7 @@ class MemoryStore implements WorkspaceStore {
 
   @override
   Future<void> save(Json workspace) async {
-    if (fail) throw AppError('Save failed. Check disk space and write permissions.');
+    if (fail) throw AppError(Problem.saveFailedCheckDiskSpaceAnd);
     saves++;
     saved = deepCopy(jsonDecode(jsonEncode(workspace))) as Json;
   }
@@ -39,7 +45,7 @@ class FastCipher implements EnvelopeCipher {
   @override
   Future<dynamic> open(Uint8List bytes, String passphrase) async {
     final record = decodeJson(utf8.decode(bytes.sublist(4)));
-    check(record['pass'] == passphrase, 'The passphrase is incorrect or the encrypted file is damaged. Nothing was changed.');
+    check(record['pass'] == passphrase, Problem.thePassphraseIsIncorrectOrThe);
     return record['repos'];
   }
 }
@@ -90,7 +96,7 @@ class FakeRepository implements RemoteRepository, SyncBranch {
 
   @override
   Future<void> publish(String next, String base) async {
-    check(branchHead == base, 'The repository has changed. Sync again.');
+    check(branchHead == base, Problem.theRepositoryHasChangedSyncAgain);
     branchHead = next;
   }
 }
@@ -135,7 +141,57 @@ class FakeGitHub implements GitHubGateway {
 
   @override
   GitHubAccount account(String? token) {
-    check(token != null && token.isNotEmpty, 'Sign in to GitHub first.');
+    check(token != null && token.isNotEmpty, Problem.signInToGithubFirst);
     return FakeAccount(this);
   }
 }
+
+class NoBackupFiles implements BackupFiles {
+  @override
+  Future<bool> save(String suggestedName, Uint8List bytes) async => false;
+
+  @override
+  Future<Uint8List?> open() async => null;
+}
+
+class MemoryLanguageStore implements LanguageStore {
+  LanguageSettings settings = const LanguageSettings();
+  final packs = <String, LanguagePack>{};
+
+  @override
+  Future<LanguageSettings> loadSettings() async => settings;
+
+  @override
+  Future<void> saveSettings(LanguageSettings s) async => settings = s;
+
+  @override
+  Future<List<LanguagePack>> loadPacks() async => packs.values.toList();
+
+  @override
+  Future<void> savePack(LanguagePack pack) async => packs[pack.code] = pack;
+}
+
+/// A TMS with one published release. [release] 0 means nothing is published.
+class FakeTms implements LanguageSource {
+  int release = 0;
+  bool offline = false;
+  final names = {'en': 'English', 'vi': 'Tiếng Việt'};
+  Map<String, Map<String, String>> texts = {};
+  final downloads = <String>[];
+
+  @override
+  Future<LanguageRelease?> latest() async {
+    check(!offline, Problem.languageDownloadFailed);
+    return release == 0 ? null : LanguageRelease(release, [for (final code in texts.keys) LanguageOffer(code, names[code]!)]);
+  }
+
+  @override
+  Future<LanguagePack> download(LanguageRelease release, LanguageOffer offer) async {
+    check(!offline, Problem.languageDownloadFailed);
+    downloads.add('${offer.code}#${release.number}');
+    return LanguagePack(offer.code, release.number, Map.of(texts[offer.code]!));
+  }
+}
+
+Future<LanguageController> languages({MemoryLanguageStore? store, FakeTms? tms, Locale system = const Locale('en'), int bundledRelease = 0}) async =>
+    LanguageController(await Languages.open(store ?? MemoryLanguageStore(), tms ?? FakeTms(), bundledRelease: bundledRelease), systemLocale: system);

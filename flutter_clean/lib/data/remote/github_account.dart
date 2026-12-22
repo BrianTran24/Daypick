@@ -47,7 +47,7 @@ class GitHubAccountImpl implements GitHubAccount {
 
   @override
   Future<void> answerInvitation(int id, String? repo, {required bool accept}) async {
-    check((await invitations()).any((i) => i.id == id && i.repo == repo), 'The invitation has changed.');
+    check((await invitations()).any((i) => i.id == id && i.repo == repo), Problem.theInvitationHasChanged);
     await _api.call('/user/repository_invitations/$id', method: accept ? 'PATCH' : 'DELETE');
   }
 

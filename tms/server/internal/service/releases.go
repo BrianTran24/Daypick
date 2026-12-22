@@ -4,7 +4,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"sort"
 	"strings"
@@ -14,11 +16,11 @@ import (
 	"github.com/daypick/tms/internal/tms"
 )
 
-// Plan is what distributing a release now would ship.
+// Plan is what publishing now would ship.
 type Plan struct {
 	Keys     int
 	Locales  []LocalePlan
-	Problems []Problem // approved texts that break today's constraints; they block distribution
+	Problems []Problem // approved texts that break today's constraints; they block publishing
 }
 
 func (p Plan) Blocked() bool { return len(p.Problems) > 0 }
@@ -32,7 +34,7 @@ type LocalePlan struct {
 	Percent  int
 }
 
-// Problem is an approved text that may not be distributed.
+// Problem is an approved text that may not be published.
 type Problem struct {
 	KeyID    int64
 	Key      string
@@ -42,7 +44,7 @@ type Problem struct {
 	Messages []string
 }
 
-// Shipped is one key of a distributed release.
+// Shipped is one key of a release.
 type Shipped struct {
 	Key          string
 	Description  string
@@ -59,51 +61,33 @@ type File struct {
 
 var appVersionRE = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}$`)
 
-const releaseColumns = "id, app_version, notes, created_by, created_at, distributed_at IS NOT NULL, distributed_by, distributed_at"
+const releaseQuery = `SELECT r.id, r.number, r.notes, r.published_by, r.published_at,
+	ARRAY(SELECT b.app_version FROM app_builds b WHERE b.release_id = r.id ORDER BY b.created_at) FROM releases r `
 
 func scanRelease(r pgx.Row) (tms.Release, error) {
 	var rel tms.Release
-	err := r.Scan(&rel.ID, &rel.AppVersion, &rel.Notes, &rel.CreatedBy, &rel.CreatedAt, &rel.Distributed, &rel.DistributedBy, &rel.DistributedAt)
+	err := r.Scan(&rel.ID, &rel.Number, &rel.Notes, &rel.PublishedBy, &rel.PublishedAt, &rel.AppVersions)
 	return rel, err
 }
 
 // Releases lists the project's releases, newest first.
 func (s *Service) Releases(ctx context.Context, p tms.Project) ([]tms.Release, error) {
-	rows, err := s.db.Query(ctx, "SELECT "+releaseColumns+" FROM releases WHERE project_id = $1 ORDER BY created_at DESC, id DESC", p.ID)
+	rows, err := s.db.Query(ctx, releaseQuery+"WHERE r.project_id = $1 ORDER BY r.number DESC", p.ID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (tms.Release, error) { return scanRelease(r) })
 }
 
-func (s *Service) Release(ctx context.Context, p tms.Project, appVersion string) (tms.Release, error) {
-	rel, err := scanRelease(s.db.QueryRow(ctx, "SELECT "+releaseColumns+" FROM releases WHERE project_id = $1 AND app_version = $2", p.ID, appVersion))
+func (s *Service) Release(ctx context.Context, p tms.Project, number int) (tms.Release, error) {
+	rel, err := scanRelease(s.db.QueryRow(ctx, releaseQuery+"WHERE r.project_id = $1 AND r.number = $2", p.ID, number))
 	return rel, notFound(err)
 }
 
-// CreateRelease adds a draft release for an app version. Nothing is frozen until it is distributed.
-func (s *Service) CreateRelease(ctx context.Context, u tms.User, p tms.Project, appVersion, notes string) (tms.Release, error) {
-	if err := requireOperator(u); err != nil {
-		return tms.Release{}, err
-	}
-	appVersion = strings.TrimSpace(appVersion)
-	if !appVersionRE.MatchString(appVersion) {
-		return tms.Release{}, fail("Phiên bản app %q không hợp lệ (ví dụ 1.2.0 hoặc 1.2.0+15).", appVersion)
-	}
-	var rel tms.Release
-	err := s.tx(ctx, func(tx pgx.Tx) error {
-		var err error
-		rel, err = scanRelease(tx.QueryRow(ctx, "INSERT INTO releases (project_id, app_version, notes, created_by) VALUES ($1, $2, $3, $4) RETURNING "+releaseColumns,
-			p.ID, appVersion, strings.TrimSpace(notes), actorName(&u)))
-		if isUnique(err) {
-			return fail("Đã có bản phát hành %s.", appVersion)
-		}
-		if err != nil {
-			return err
-		}
-		return audit(ctx, tx, p.ID, &u, "release.create", "Tạo bản phát hành "+appVersion)
-	})
-	return rel, err
+// LatestRelease returns ErrNotFound when nothing has been published.
+func (s *Service) LatestRelease(ctx context.Context, p tms.Project) (tms.Release, error) {
+	rel, err := scanRelease(s.db.QueryRow(ctx, releaseQuery+"WHERE r.project_id = $1 ORDER BY r.number DESC LIMIT 1", p.ID))
+	return rel, notFound(err)
 }
 
 // planned is one key and locale of a plan.
@@ -113,7 +97,7 @@ type planned struct {
 	translationID          *int64
 }
 
-// Preview computes what distributing now would ship.
+// Preview computes what publishing now would ship.
 func (s *Service) Preview(ctx context.Context, p tms.Project) (Plan, error) {
 	plan, _, err := s.plan(ctx, s.db, p)
 	return plan, err
@@ -197,28 +181,20 @@ func (s *Service) plan(ctx context.Context, q querier, p tms.Project) (Plan, []p
 	return plan, items, nil
 }
 
-// Distribute freezes the current source and the latest approved translation of every key and
-// locale into the release, so each of those versions is marked as shipped in this app version.
-// An approved text that breaks today's constraints blocks it.
-func (s *Service) Distribute(ctx context.Context, u tms.User, p tms.Project, releaseID int64) error {
-	if err := requireOperator(u); err != nil {
-		return err
-	}
-	return pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
-		rel, err := scanRelease(tx.QueryRow(ctx, "SELECT "+releaseColumns+" FROM releases WHERE id = $1 AND project_id = $2 FOR UPDATE", releaseID, p.ID))
-		if err != nil {
-			return notFound(err)
-		}
-		if rel.Distributed {
-			return fail("Bản %s đã được phân phối; nội dung đã cố định.", rel.AppVersion)
-		}
+// Publish freezes the current source and the latest approved translation of every key and locale
+// into the next release. The app downloads published releases only. An approved text that breaks
+// today's constraints blocks it, and so does having nothing new. u is nil for the command line.
+func (s *Service) Publish(ctx context.Context, u *tms.User, p tms.Project, notes string) (tms.Release, error) {
+	return s.publish(ctx, u, p, notes, func(ctx context.Context, tx pgx.Tx) ([]planned, error) {
 		plan, items, err := s.plan(ctx, tx, p)
 		if err != nil {
-			return err
+			return nil, err
+		}
+		if plan.Keys == 0 {
+			return nil, fail("Dự án chưa có chuỗi nào để phát hành.")
 		}
 		if plan.Blocked() {
-			var vs []tms.Violation
-			vs = append(vs, tms.Violation{Rule: "release", Message: fmt.Sprintf("Không thể phân phối %s: %d bản dịch đã duyệt vi phạm ràng buộc hiện tại.", rel.AppVersion, len(plan.Problems))})
+			vs := []tms.Violation{{Rule: "release", Message: fmt.Sprintf("Không thể phát hành: %d bản dịch đã duyệt vi phạm ràng buộc hiện tại.", len(plan.Problems))}}
 			for i, pr := range plan.Problems {
 				if i == 5 {
 					vs = append(vs, tms.Violation{Rule: "release", Message: "…"})
@@ -226,31 +202,129 @@ func (s *Service) Distribute(ctx context.Context, u tms.User, p tms.Project, rel
 				}
 				vs = append(vs, tms.Violation{Rule: "release", Message: fmt.Sprintf("%s [%s] v%d: %s", pr.Key, pr.Locale, pr.Version, strings.Join(pr.Messages, " "))})
 			}
-			return &ValidationError{Violations: vs}
+			return nil, &ValidationError{Violations: vs}
 		}
-		if plan.Keys == 0 {
-			return fail("Dự án chưa có chuỗi nào để phân phối.")
+		return items, nil
+	})
+}
+
+// Republish publishes the contents of an earlier release again under the next number, which is how
+// a bad release is taken back: the app only moves to higher numbers.
+func (s *Service) Republish(ctx context.Context, u *tms.User, p tms.Project, number int) (tms.Release, error) {
+	old, err := s.Release(ctx, p, number)
+	if err != nil {
+		return tms.Release{}, err
+	}
+	return s.publish(ctx, u, p, fmt.Sprintf("Phát hành lại nội dung bản #%d", number), func(ctx context.Context, tx pgx.Tx) ([]planned, error) {
+		return releaseItems(ctx, tx, old.ID)
+	})
+}
+
+func releaseItems(ctx context.Context, q querier, releaseID int64) ([]planned, error) {
+	rows, err := q.Query(ctx, "SELECT key_id, source_version_id, locale_code, translation_version_id FROM release_items WHERE release_id = $1", releaseID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (planned, error) {
+		var it planned
+		return it, r.Scan(&it.keyID, &it.sourceVersionID, &it.locale, &it.translationID)
+	})
+}
+
+// sameItems reports whether two sets of release items would show the same texts.
+func sameItems(a, b []planned) bool {
+	type cell struct {
+		key    int64
+		locale string
+	}
+	type value struct{ source, translation int64 }
+	index := func(items []planned) map[cell]value {
+		m := make(map[cell]value, len(items))
+		for _, it := range items {
+			v := value{source: it.sourceVersionID}
+			if it.translationID != nil {
+				v.translation = *it.translationID
+			}
+			m[cell{it.keyID, it.locale}] = v
+		}
+		return m
+	}
+	return maps.Equal(index(a), index(b))
+}
+
+func (s *Service) publish(ctx context.Context, u *tms.User, p tms.Project, notes string, collect func(context.Context, pgx.Tx) ([]planned, error)) (tms.Release, error) {
+	if u != nil {
+		if err := requireOperator(*u); err != nil {
+			return tms.Release{}, err
+		}
+	}
+	number := 0
+	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
+		items, err := collect(ctx, tx)
+		if err != nil {
+			return err
+		}
+		var lastID int64
+		err = tx.QueryRow(ctx, "SELECT id, number FROM releases WHERE project_id = $1 ORDER BY number DESC LIMIT 1", p.ID).Scan(&lastID, &number)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if err == nil {
+			last, err := releaseItems(ctx, tx, lastID)
+			if err != nil {
+				return err
+			}
+			if sameItems(items, last) {
+				return fail("Chưa có gì mới so với bản #%d.", number)
+			}
+		}
+		number++
+		var id int64
+		err = tx.QueryRow(ctx, "INSERT INTO releases (project_id, number, notes, published_by) VALUES ($1, $2, $3, $4) RETURNING id",
+			p.ID, number, strings.TrimSpace(notes), actorName(u)).Scan(&id)
+		if isUnique(err) {
+			return fail("Vừa có người khác phát hành. Hãy tải lại trang rồi thử lại.")
+		}
+		if err != nil {
+			return err
 		}
 		rows := make([][]any, len(items))
 		for i, it := range items {
-			rows[i] = []any{rel.ID, it.keyID, it.locale, it.sourceVersionID, it.translationID}
+			rows[i] = []any{id, it.keyID, it.locale, it.sourceVersionID, it.translationID}
 		}
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"release_items"},
 			[]string{"release_id", "key_id", "locale_code", "source_version_id", "translation_version_id"}, pgx.CopyFromRows(rows)); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE releases SET distributed_at = now(), distributed_by = $2 WHERE id = $1", rel.ID, actorName(&u)); err != nil {
+		return audit(ctx, tx, p.ID, u, "release.publish", strings.TrimSpace(fmt.Sprintf("Phát hành bản #%d. %s", number, strings.TrimSpace(notes))))
+	})
+	if err != nil {
+		return tms.Release{}, err
+	}
+	return s.Release(ctx, p, number)
+}
+
+// RecordAppBuild notes that an app version was packaged with a release. Packaging the same version
+// again replaces the note.
+func (s *Service) RecordAppBuild(ctx context.Context, p tms.Project, appVersion string, number int) error {
+	appVersion = strings.TrimSpace(appVersion)
+	if !appVersionRE.MatchString(appVersion) {
+		return fail("Phiên bản app %q không hợp lệ (ví dụ 1.2.0 hoặc 1.2.0+15).", appVersion)
+	}
+	rel, err := s.Release(ctx, p, number)
+	if err != nil {
+		return err
+	}
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO app_builds (project_id, app_version, release_id) VALUES ($1, $2, $3)
+			ON CONFLICT (project_id, app_version) DO UPDATE SET release_id = EXCLUDED.release_id, created_at = now()`, p.ID, appVersion, rel.ID); err != nil {
 			return err
 		}
-		var parts []string
-		for _, l := range plan.Locales {
-			parts = append(parts, fmt.Sprintf("%s %d/%d", l.Locale.Code, l.Approved+l.Outdated, plan.Keys))
-		}
-		return audit(ctx, tx, p.ID, &u, "release.distribute", fmt.Sprintf("Phân phối %s: %d chuỗi; %s", rel.AppVersion, plan.Keys, strings.Join(parts, ", ")))
+		return audit(ctx, tx, p.ID, nil, "app.build", fmt.Sprintf("App %s đóng gói với bản #%d", appVersion, number))
 	})
 }
 
-// ReleaseContents lists what a distributed release shipped, in key order.
+// ReleaseContents lists what a release shipped, in key order.
 func (s *Service) ReleaseContents(ctx context.Context, rel tms.Release) ([]Shipped, error) {
 	rows, err := s.db.Query(ctx, `SELECT k.id, k.key, k.description, ri.locale_code, sv.text, tv.text
 		FROM release_items ri
@@ -284,13 +358,10 @@ func (s *Service) ReleaseContents(ctx context.Context, rel tms.Release) ([]Shipp
 	return out, rows.Err()
 }
 
-// ExportFiles builds the ARB files of a distributed release: the source template with every
+// ExportFiles builds the ARB files of a release: the source template with every
 // message and one file per locale with its shipped translations. A locale with a script or region
 // (zh_Hans) also gets a language-only file (app_zh.arb), which Flutter's gen-l10n needs as fallback.
 func (s *Service) ExportFiles(ctx context.Context, p tms.Project, rel tms.Release) ([]File, error) {
-	if !rel.Distributed {
-		return nil, fail("Bản %s chưa được phân phối.", rel.AppVersion)
-	}
 	contents, err := s.ReleaseContents(ctx, rel)
 	if err != nil {
 		return nil, err
@@ -333,7 +404,7 @@ func (s *Service) ExportFiles(ctx context.Context, p tms.Project, rel tms.Releas
 	return files, nil
 }
 
-// ExportARB returns one file of a distributed release.
+// ExportARB returns one file of a release.
 func (s *Service) ExportARB(ctx context.Context, p tms.Project, rel tms.Release, name string) ([]byte, error) {
 	files, err := s.ExportFiles(ctx, p, rel)
 	if err != nil {

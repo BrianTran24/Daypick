@@ -27,7 +27,7 @@ class GitHubSignIn {
         _flow = null;
         final who = await _github.account(result.token).me();
         final user = d.user;
-        check(user == null || user.id == who.id, 'The account doesn’t match. Sign out of the original account first.');
+        check(user == null || user.id == who.id, Problem.theAccountDoesnTMatchSign);
         d.workspace.account = {'token': result.token, 'user': who.json};
         d.commit();
         return null;
@@ -47,7 +47,7 @@ class SignOut {
   Future<void> call() => _session.run((d) async {
         final w = d.workspace;
         final links = w.links;
-        check(!links.any((k) => k.dirty), 'There are unsynced changes. Sync first, or disconnect to keep a local copy.');
+        check(!links.any((k) => k.dirty), Problem.thereAreUnsyncedChangesSyncFirst);
         var kept = [for (final l in w.lines) if (!links.any((k) => k.id == l.storyId)) l.json];
         if (kept.isEmpty) kept = [newLine('My Story').json];
         w.rawLines = kept;

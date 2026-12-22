@@ -1,5 +1,5 @@
 # docker compose up -d --build
-# Lần đầu, nhập catalog: docker compose run --rm app import -dir /catalog -config /tms.json
+# Lần đầu, nhập catalog: docker compose run --rm app import -dir /catalog -source-file /app_en.arb -config /tms.json
 services:
   db:
     image: postgres:16
@@ -24,12 +24,16 @@ services:
     environment:
       DATABASE_URL: postgres://tms:tms@db:5432/tms?sslmode=disable
       TMS_ADDR: ":8080"
+      TMS_SIGNING_KEY_FILE: /keys/signing.key
+      TMS_BUILD_TOKEN: ${TMS_BUILD_TOKEN:-}
       TMS_ADMIN_EMAIL: ${TMS_ADMIN_EMAIL:-admin@daypick.local}
       TMS_ADMIN_PASSWORD: ${TMS_ADMIN_PASSWORD:-doi-mat-khau-ngay}
     ports:
       - "8080:8080"
     volumes:
       - ../catalog:/catalog:ro
+      - ../../flutter_clean/lib/l10n/app_en.arb:/app_en.arb:ro
+      - ${TMS_KEY_DIR:-~/.daypick-tms}:/keys:ro
       - ../tms.json:/tms.json:ro
     restart: unless-stopped
 

@@ -1,5 +1,6 @@
 {
   "app": "../flutter_clean",
+  "source": "lib/l10n/app_en.arb",
   "sources": [
     "lib/presentation",
     "lib/domain",
@@ -25,7 +26,6 @@
     }
   },
   "macStrings": "../macos/Resources",
-  "exportDir": "lib/l10n",
   "ignore": [
     "Bearer {token}",
     "Encrypted snapshot",
@@ -37,11 +37,15 @@
     "User-Agent",
     "Content-Type",
     "Accept",
-    "repo read:org"
+    "repo read:org",
+    "English",
+    "Hans",
+    "Hant",
+    "unexpected data",
+    "not a language file"
   ],
   "ignoreFiles": [
     "lib/domain/rules/seed.dart",
-    "lib/domain/rules/story_rules.dart",
     "lib/core/config.dart"
   ]
 }

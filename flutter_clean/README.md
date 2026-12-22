@@ -48,13 +48,27 @@ for the code, no copy and no data loss.
 4. The session publishes a `WorkspaceSnapshot` (no token, no passphrases) and the id of any shared
    story that became dirty; the controller redraws and schedules its sync.
 
+## Languages
+
+English is built in. The other languages are downloaded from the TMS (`../tms/server`).
+
+- `lib/l10n/app_en.arb` has every text. After changing it run `dart run tool/l10n.dart`. Widgets use
+  `c.t.key`; lower layers throw `AppError(Problem.key)`, which `problemText` turns into text.
+- The user picks a language in the sidebar or the avatar menu. The app checks for a new release at
+  startup, every six hours and when that panel opens, and shows new texts without a restart.
+- Every download is checked against a signature (`tmsSigners` in `lib/core/config.dart`) and a hash.
+  Older releases are refused. Offline, the app uses what it has; missing texts show in English.
+- Languages are kept in the `languages` folder next to the workspace file, never in the workspace.
+- `dart run tool/package.dart windows` takes the English of the latest release, builds, and records
+  the app version on the TMS. The address is `http://localhost:8080` unless `--tms` is given.
+
 ## Set up
 
-This folder holds the Dart sources only. Generate the Windows and macOS runner projects once:
+The Windows runner is included. For macOS, generate the runner once:
 
 ```sh
 cd flutter_clean
-flutter create --platforms=windows,macos --project-name daypick .
+flutter create --platforms=macos --project-name daypick .
 flutter pub get
 python3 tool/patch_macos.py      # macOS only: network, Keychain and file-dialog entitlements
 ```
@@ -78,14 +92,16 @@ workspace the original Flutter app saved on the same computer.
 | `test/domain/use_cases_test.dart` | Use cases end to end with in-memory fakes: tasks, failed saves, sign-in, two computers sharing and syncing a story, merge conflicts, assignees, signatures |
 | `test/data/dpk1_cipher_test.dart` | Opens the Mac legacy backup fixture in `../tests/Fixtures`, rejects tampering, round trip |
 | `test/data/workspace_store_test.dart` | The encrypted local file, and that a file without its key is never overwritten |
-| `test/presentation/app_smoke_test.dart` | Every view renders; a task is created from the editor |
+| `test/domain/languages_test.dart`, `test/data/languages_test.dart` | Choosing and updating languages, offline use, signatures, damaged files |
+| `test/presentation/app_smoke_test.dart` | Every view renders; a task is created from the editor; the app switches language |
 
 `test/support/fakes.dart` has the in-memory store, a fast cipher and a fake GitHub used by the tests.
 
 ## Notes
 
 - Stored values shared with the Mac app (activity kinds such as `新增`, the main-line name `任务`,
-  the default list names) stay in Chinese on purpose, exactly as before.
+  the default list names) stay in Chinese on purpose, exactly as before. The Quick Start tasks are the
+  user's data and stay in the language they were created in.
 - Fixed while rewriting: in the original, `line()` built its `branches` and `events` lists with
   literals that Dart typed as `List<Map<String, Object>>` / `List<Map<String, String>>`, so adding a
   branch or an event threw a type error. That broke the starting workspace on first launch and 3 of

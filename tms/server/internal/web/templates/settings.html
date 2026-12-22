@@ -14,7 +14,8 @@
           <input type="hidden" name="code" value="{{.Code}}">
           <input name="name" value="{{.Name}}" required>
           {{if eq .Code $p.SourceLocale}}<input type="hidden" name="enabled" value="on"><span class="muted small">luôn bật</span>
-          {{else}}<label class="check"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}> bật</label>{{end}}
+          {{else}}<label class="check"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}> bật</label>
+          <label class="check"><input type="checkbox" name="downloadable" {{if .Downloadable}}checked{{end}}> cho tải trong app</label>{{end}}
           <button>Lưu</button>
         </form>
       </td>
@@ -28,6 +29,7 @@
     <label>Tên <input name="name" placeholder="日本語"></label>
     <button class="primary">Thêm ngôn ngữ</button>
   </form>
-  <p class="small muted">Tắt một ngôn ngữ thì nó không còn trong danh sách dịch và không được phân phối nữa; lịch sử bản dịch vẫn được giữ.</p>
+  <p class="small muted">Tắt một ngôn ngữ thì nó không còn trong danh sách dịch và không được phát hành nữa; lịch sử bản dịch vẫn được giữ.
+    <b>Cho tải trong app</b>: ngôn ngữ xuất hiện trong danh sách ngôn ngữ của app, với nội dung của bản phát hành mới nhất.</p>
 </section>
 {{end}}

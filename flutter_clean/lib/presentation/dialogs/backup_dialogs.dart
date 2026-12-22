@@ -1,7 +1,6 @@
 // Encrypted backups: export every story, or import stories from a backup.
 import 'package:flutter/material.dart';
 
-import '../../core/errors.dart';
 import '../controllers/workspace_controller.dart';
 import '../widgets/common.dart';
 import 'panel.dart';
@@ -10,13 +9,13 @@ Future<void> backupMenuPanel(BuildContext context, WorkspaceController c) {
   return showPanel(
     context,
     c,
-    title: 'Encrypted Backup',
+    title: c.t.encryptedBackup,
     body: (ctx, panel, rebuild) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      ActionRow('Export all stories', desc: 'Save as a Daypick .enc file', onTap: () {
+      ActionRow(c.t.exportAllStories, desc: c.t.saveAsADaypickEncFile, onTap: () {
         panel.close();
         _backupPanel(context, c, export: true);
       }),
-      ActionRow('Import encrypted backup', desc: 'Compatible with local encrypted backups from the Mac app', onTap: () {
+      ActionRow(c.t.importEncryptedBackup, desc: c.t.compatibleWithLocalEncryptedBackupsFrom, onTap: () {
         panel.close();
         _backupPanel(context, c, export: false);
       }),
@@ -28,21 +27,21 @@ Future<void> _backupPanel(BuildContext context, WorkspaceController c, {required
   return formPanel(
     context,
     c,
-    title: export ? 'Export Encrypted Backup' : 'Import from Backup',
+    title: export ? c.t.exportEncryptedBackup : c.t.importFromBackup,
     fields: [
-      const FieldSpec('pass', 'Passphrase', password: true, minLength: 12),
-      if (export) const FieldSpec('repeat', 'Confirm passphrase', password: true),
+      FieldSpec('pass', c.t.passphraseLabel, password: true, minLength: 12),
+      if (export) FieldSpec('repeat', c.t.confirmPassphraseLabel, password: true),
     ],
     note: export
-        ? 'All stories will be exported, without account credentials.'
-        : 'Only stories that don’t exist on this computer will be added. If any ID is duplicated, the whole import is canceled.',
-    submit: 'Choose File',
+        ? c.t.allStoriesWillBeExportedWithout
+        : c.t.onlyStoriesThatDonTExist,
+    submit: c.t.chooseFile,
     onSubmit: (v, panel) async {
-      if (export && v['pass'] != v['repeat']) throw AppError('The passphrases don’t match');
+      if (export && v['pass'] != v['repeat']) throw InputError(c.t.thePassphrasesDonTMatch);
       final done = export ? await c.exportBackup(v['pass']!) : await c.importBackup(v['pass']!);
       if (done) {
         panel.close();
-        c.toast('Done');
+        c.toast(c.t.done);
       }
     },
   );

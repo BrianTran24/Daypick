@@ -295,9 +295,9 @@
     "x-source": "All priorities",
     "x-origin": "mac"
   },
-  "priority2": "{priorityNames}优先级",
+  "priority2": "{priority}优先级",
   "@priority2": {
-    "x-source": "{priorityNames} priority",
+    "x-source": "{priority} priority",
     "x-origin": "mac"
   },
   "addTask": "确定并添加",

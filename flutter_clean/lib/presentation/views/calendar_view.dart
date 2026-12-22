@@ -3,12 +3,11 @@ import 'package:flutter/material.dart';
 import '../../core/dates.dart';
 import '../controllers/workspace_controller.dart';
 import '../dialogs/task_editor.dart';
+import '../l10n/dates.dart';
 import '../theme/palette.dart';
 import '../widgets/common.dart';
 import 'view_parts.dart';
 
-const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 /// A month of deadlines. Weeks start on Monday.
 class CalendarView extends StatelessWidget {
   const CalendarView(this.c, {super.key});
@@ -26,15 +25,15 @@ class CalendarView extends StatelessWidget {
     return Surface(
       child: Column(children: [
         Row(children: [
-          Text('${_months[m.month - 1]} ${m.year}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          Text(monthTitle(m, c.languageCode), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
           const Spacer(),
-          IconBtn(Icons.chevron_left, 'Previous month', () => c.setMonth(DateTime(m.year, m.month - 1, 1))),
-          Soft('Today', () => c.setMonth(DateTime.now())),
-          IconBtn(Icons.chevron_right, 'Next month', () => c.setMonth(DateTime(m.year, m.month + 1, 1))),
+          IconBtn(Icons.chevron_left, c.t.previousMonth, () => c.setMonth(DateTime(m.year, m.month - 1, 1))),
+          Soft(c.t.today, () => c.setMonth(DateTime.now())),
+          IconBtn(Icons.chevron_right, c.t.nextMonth, () => c.setMonth(DateTime(m.year, m.month + 1, 1))),
         ]),
         const SizedBox(height: 10),
         Row(children: [
-          for (final w in _weekdays)
+          for (final w in weekdayNames(c.languageCode))
             Expanded(child: Center(child: Text(w, style: TextStyle(color: p.sub, fontWeight: FontWeight.w600)))),
         ]),
         const SizedBox(height: 4),

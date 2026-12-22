@@ -13,7 +13,7 @@ const _undefined = _Undefined();
 /// changes with an unambiguous common base. Throws an [AppError] on a conflict.
 List mergeStory(dynamic base, dynamic local, dynamic remote) {
   Never conflict() => throw AppError(
-      'Both sides made incompatible changes. Both copies were kept. Export a backup and review the conflicts.');
+      Problem.bothSidesMadeIncompatibleChangesBoth);
 
   bool isObject(dynamic v) => v is Map;
 

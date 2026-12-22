@@ -13,11 +13,11 @@ class RepositoryAccess {
   /// Checks that [connection] is still the same repository, connected by the signed-in account,
   /// refreshes its permissions in the draft and returns it.
   Future<RemoteRepository> verify(WorkspaceDraft draft, RepoConnection? connection) async {
-    check(connection != null, 'Connect a repository first.');
+    check(connection != null, Problem.connectARepositoryFirst);
     final repo = account(draft).repository(connection!.name);
     final info = await repo.info();
     check(info.id == connection.id && connection.owner == draft.user?.id,
-        'The repository or account has changed. The operation was stopped.');
+        Problem.theRepositoryOrAccountHasChanged);
     connection.json.addAll(info.json);
     return repo;
   }

@@ -9,13 +9,13 @@ import '../../core/json.dart';
 
 const githubApi = 'https://api.github.com';
 
-const _statusText = {
-  401: 'Your GitHub sign-in has expired. Sign in again.',
-  403: 'GitHub denied access. Check permissions, organization authorization or rate limits.',
-  404: 'Repository not found, or you don’t have read access.',
-  409: 'The repository isn’t initialized or has changed. For an empty repository, add a README first.',
-  422: 'The repository has been updated or the action isn’t available. Refresh and try again.',
-  429: 'Too many GitHub requests. Try again later.',
+const _statusProblems = {
+  401: Problem.yourGithubSignInHasExpired,
+  403: Problem.githubDeniedAccessCheckPermissionsOrganization,
+  404: Problem.repositoryNotFoundOrYouDon,
+  409: Problem.theRepositoryIsnTInitializedOr,
+  422: Problem.theRepositoryHasBeenUpdatedOr,
+  429: Problem.tooManyGithubRequestsTryAgain,
 };
 
 /// Sends one request and returns the decoded JSON body (null for 204, or for 404 when [missing]).
@@ -38,11 +38,12 @@ Future<dynamic> sendRequest(
     }
     res = await http.Response.fromStream(await client.send(req).timeout(const Duration(seconds: 45)));
   } catch (_) {
-    throw AppError('Unable to reach GitHub. Check your network and the repository address, then try again later.');
+    throw AppError(Problem.unableToReachGithubCheckYour);
   }
   if (res.statusCode == 404 && missing) return null;
   if (res.statusCode < 200 || res.statusCode > 299) {
-    throw AppError(_statusText[res.statusCode] ?? 'GitHub request failed (HTTP ${res.statusCode}).');
+    final known = _statusProblems[res.statusCode];
+    throw known != null ? AppError(known) : AppError(Problem.githubRequestFailedHttp, '${res.statusCode}');
   }
   if (res.statusCode == 204 || res.body.isEmpty) return null;
   return decodeJson(utf8.decode(res.bodyBytes));
@@ -51,7 +52,7 @@ Future<dynamic> sendRequest(
 /// The REST API with the signed-in user's token.
 class GitHubApi {
   GitHubApi(String? token, this.client) : token = token ?? '' {
-    check(this.token.isNotEmpty, 'Sign in to GitHub first.');
+    check(this.token.isNotEmpty, Problem.signInToGithubFirst);
   }
 
   final String token;
@@ -80,6 +81,6 @@ class GitHubApi {
       all.addAll(batch);
       if (batch.length < 100) return all;
     }
-    throw AppError('The list is too long. Manage it on GitHub.');
+    throw AppError(Problem.theListIsTooLongManage);
   }
 }

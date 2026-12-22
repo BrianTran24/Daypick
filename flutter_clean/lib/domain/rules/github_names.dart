@@ -10,13 +10,13 @@ String repoName(dynamic input) {
   name = name.replaceFirst(RegExp(r'\.git$', caseSensitive: false), '');
   final ok = RegExp(r'^[a-z0-9][a-z0-9-]{0,38}/[a-z0-9_.-]{1,100}$', caseSensitive: false).hasMatch(name) &&
       !['.', '..'].contains(name.split('/')[1]);
-  check(ok, 'Enter the GitHub owner/repository name.');
+  check(ok, Problem.enterTheGithubOwnerRepositoryName);
   return name.toLowerCase();
 }
 
 /// Keeps only {id, login} of a GitHub account, after checking it.
 Member person(dynamic u) {
-  check(isMember(u), 'Invalid GitHub account.');
+  check(isMember(u), Problem.invalidGithubAccount);
   return Member(<String, dynamic>{'id': u['id'], 'login': u['login']});
 }
 
@@ -24,7 +24,7 @@ final _repoShortName = RegExp(r'^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}$');
 final _githubLogin = RegExp(r'^[A-Za-z0-9][A-Za-z0-9-]{0,38}$');
 
 void checkNewRepositoryName(String name) => check(_repoShortName.hasMatch(name),
-    'Repository names can only use letters, digits, dots, underscores and hyphens.');
+    Problem.repositoryNamesCanOnlyUseLetters);
 
-void checkGitHubLogin(String login) => check(_githubLogin.hasMatch(login), 'Enter a valid GitHub username.');
+void checkGitHubLogin(String login) => check(_githubLogin.hasMatch(login), Problem.enterAValidGithubUsername);
 

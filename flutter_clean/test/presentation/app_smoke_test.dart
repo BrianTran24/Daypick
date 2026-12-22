@@ -22,8 +22,8 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final u = await buildDependencies(store: MemoryStore(), github: FakeGitHub({}));
-    final c = WorkspaceController(u);
+    final u = await buildDependencies(store: MemoryStore(), github: FakeGitHub({}), backupFiles: NoBackupFiles());
+    final c = WorkspaceController(u, await languages());
     addTearDown(c.dispose);
     await tester.pumpWidget(DaypickApp(c));
     await tester.pumpAndSettle();
@@ -51,8 +51,8 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final u = await buildDependencies(store: MemoryStore(), github: FakeGitHub({}));
-    final c = WorkspaceController(u);
+    final u = await buildDependencies(store: MemoryStore(), github: FakeGitHub({}), backupFiles: NoBackupFiles());
+    final c = WorkspaceController(u, await languages());
     addTearDown(c.dispose);
     await tester.pumpWidget(DaypickApp(c));
     await tester.pumpAndSettle();
@@ -65,5 +65,52 @@ void main() {
 
     expect(find.text('Write the report'), findsOneWidget);
     expect(c.current.main.tasks.first.title, 'Write the report');
+  });
+
+  testWidgets('choosing a language downloads it and redraws the app', (tester) async {
+    ignoreOverflow();
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final tms = FakeTms()
+      ..release = 1
+      ..texts = {
+        'en': {'newTask': 'New task'},
+        'vi': {'newTask': 'Việc mới', 'calendar': 'Lịch', 'language': 'Ngôn ngữ'},
+      };
+    final u = await buildDependencies(store: MemoryStore(), github: FakeGitHub({}), backupFiles: NoBackupFiles());
+    final c = WorkspaceController(u, await languages(tms: tms, system: const Locale('vi', 'VN')));
+    addTearDown(c.dispose);
+    await tester.pumpWidget(DaypickApp(c));
+    await tester.pumpAndSettle();
+    expect(find.text('Daypick is available in Tiếng Việt.'), findsNothing);
+
+    await c.lang.check();
+    await tester.pumpAndSettle();
+    expect(find.text('New task'), findsOneWidget);
+    expect(find.text('Daypick is available in Tiếng Việt.'), findsOneWidget);
+
+    await tester.tap(find.text('English'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tiếng Việt'));
+    await tester.pumpAndSettle();
+    expect(find.text('Việc mới'), findsOneWidget);
+    expect(find.text('Search tasks'), findsOneWidget); // not translated yet
+    expect(find.text('Daypick is available in Tiếng Việt.'), findsNothing);
+
+    c.setMode(ViewMode.calendar);
+    c.setMonth(DateTime(2026, 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Lịch'), findsWidgets);
+    expect(find.text('Tháng 3 năm 2026'), findsOneWidget);
+
+    // A new release shows without a restart.
+    tms
+      ..release = 2
+      ..texts['vi']!['newTask'] = 'Thêm việc';
+    await c.lang.check();
+    await tester.pumpAndSettle();
+    expect(find.text('Thêm việc'), findsOneWidget);
   });
 }

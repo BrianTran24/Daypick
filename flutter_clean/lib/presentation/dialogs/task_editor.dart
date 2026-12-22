@@ -6,21 +6,22 @@ import '../../core/errors.dart';
 import '../../domain/entities/github.dart';
 import '../../domain/entities/task.dart';
 import '../../domain/usecases/tasks/task_use_cases.dart';
+import '../../l10n/app_localizations.dart';
 import '../controllers/workspace_controller.dart';
 import '../theme/palette.dart';
 import '../widgets/common.dart';
 import 'panel.dart';
 import 'story_dialogs.dart';
 
-const _colorNames = {
-  'red': 'Red',
-  'orange': 'Orange',
-  'yellow': 'Yellow',
-  'green': 'Green',
-  'teal': 'Teal',
-  'blue': 'Blue',
-  'purple': 'Purple',
-  'pink': 'Pink',
+Map<String, String> _colorNames(AppLocalizations t) => {
+  'red': t.red,
+  'orange': t.orange,
+  'yellow': t.yellow,
+  'green': t.green,
+  'teal': t.teal,
+  'blue': t.blue,
+  'purple': t.purple,
+  'pink': t.pink,
 };
 
 /// Opens the editor for [item], or a new task when [item] is null.
@@ -59,8 +60,8 @@ Future<void> openEditor(BuildContext context, WorkspaceController c, {TaskItem? 
   return showPanel(
     context,
     c,
-    title: t != null ? 'Task details' : 'New task',
-    submit: t != null ? 'Save changes' : 'Create task',
+    title: t != null ? c.t.taskDetails : c.t.newTask,
+    submit: t != null ? c.t.saveChanges : c.t.createTask,
     width: 560,
     onSubmit: (panel) async {
       addTag();
@@ -101,20 +102,20 @@ Future<void> openEditor(BuildContext context, WorkspaceController c, {TaskItem? 
 
       final branchChoices = {
         for (final br in c.branches)
-          if (t == null || br.id == b.id) br.id: br.isMain ? 'Main line' : br.name
+          if (t == null || br.id == b.id) br.id: br.isMain ? c.t.mainLine : br.name
       };
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         TextField(
           controller: title,
           autofocus: true,
           maxLength: 500,
-          decoration: fieldDecoration(labelText: 'Task name', hintText: 'What needs to be done?', counterText: ''),
+          decoration: fieldDecoration(labelText: c.t.taskName, hintText: c.t.whatNeedsToBeDone, counterText: ''),
         ),
         const SizedBox(height: 10),
         Row(children: [
           Expanded(
             child: Choice<String>(
-              label: 'Branch',
+              label: c.t.branch,
               value: branchId,
               items: branchChoices,
               onChanged: (v) {
@@ -126,7 +127,7 @@ Future<void> openEditor(BuildContext context, WorkspaceController c, {TaskItem? 
           const SizedBox(width: 10),
           Expanded(
             child: Choice<int>(
-              label: 'Status',
+              label: c.t.status,
               value: statusId,
               items: {for (final col in c.columns) col.id: col.name},
               onChanged: (v) {
@@ -138,15 +139,15 @@ Future<void> openEditor(BuildContext context, WorkspaceController c, {TaskItem? 
         ]),
         const SizedBox(height: 10),
         Row(children: [
-          Expanded(child: Soft(dayText.isEmpty ? 'No deadline' : dayText, pickDate, icon: Icons.event)),
+          Expanded(child: Soft(dayText.isEmpty ? c.t.noDeadline : dayText, pickDate, icon: Icons.event)),
           const SizedBox(width: 10),
           Expanded(child: Soft(timeText(due), pickTime, icon: Icons.schedule)),
           const SizedBox(width: 10),
           Expanded(
             child: Choice<int>(
-              label: 'Priority',
+              label: c.t.priority,
               value: priority,
-              items: {for (final v in [2, 1, 0]) v: priorityNames[v]},
+              items: {for (final v in [2, 1, 0]) v: c.priorityNames[v]},
               onChanged: (v) {
                 priority = v;
                 rebuild();
@@ -159,27 +160,27 @@ Future<void> openEditor(BuildContext context, WorkspaceController c, {TaskItem? 
           controller: notes,
           minLines: 3,
           maxLines: 6,
-          decoration: fieldDecoration(labelText: 'Notes', hintText: 'Add more details'),
+          decoration: fieldDecoration(labelText: c.t.notes, hintText: c.t.addMoreDetails),
         ),
         const SizedBox(height: 12),
         Row(children: [
-          const Expanded(child: Text('Assignees', style: TextStyle(fontWeight: FontWeight.w700))),
-          Soft(link != null ? 'Choose collaborators' : 'Link Repository', () async {
+          Expanded(child: Text(c.t.assignees, style: TextStyle(fontWeight: FontWeight.w700))),
+          Soft(link != null ? c.t.chooseCollaborators : c.t.linkRepository, () async {
             if (link == null) {
-              c.toast('Save the task first, then link a repository from the lower left.');
+              c.toast(c.t.saveTheTaskFirstThenLink);
               return;
             }
             try {
               peopleList = await c.collaborators(link.repo);
               rebuild();
             } on AppError catch (e) {
-              c.toast(e.message);
+              c.toastError(e);
             }
           }),
         ]),
         const SizedBox(height: 6),
         if (peopleList.isEmpty)
-          Text(assigned.isEmpty ? 'No assignees' : assigned.map((u) => c.who(u)).join(', '), style: TextStyle(color: p.sub))
+          Text(assigned.isEmpty ? c.t.noAssignees : assigned.map((u) => c.who(u)).join(', '), style: TextStyle(color: p.sub))
         else
           for (final u in peopleList)
             CheckboxListTile(
@@ -210,7 +211,7 @@ Future<void> openEditor(BuildContext context, WorkspaceController c, {TaskItem? 
             child: TextField(
               controller: tagName,
               maxLength: 36,
-              decoration: fieldDecoration(hintText: 'Tag name', counterText: ''),
+              decoration: fieldDecoration(hintText: c.t.tagName, counterText: ''),
               onSubmitted: (_) {
                 addTag();
                 rebuild();
@@ -221,16 +222,16 @@ Future<void> openEditor(BuildContext context, WorkspaceController c, {TaskItem? 
           Expanded(
             flex: 2,
             child: Choice<String>(
-              label: 'Color',
+              label: c.t.color,
               value: tagColor,
-              items: _colorNames,
+              items: _colorNames(c.t),
               onChanged: (v) {
                 tagColor = v;
                 rebuild();
               },
             ),
           ),
-          IconBtn(Icons.add, 'Add tag', () {
+          IconBtn(Icons.add, c.t.addTag, () {
             addTag();
             rebuild();
           }),
@@ -254,19 +255,19 @@ Future<void> openEditor(BuildContext context, WorkspaceController c, {TaskItem? 
           const SizedBox(height: 14),
           Row(children: [
             if (b.isMain)
-              Soft('New branch from task', () {
+              Soft(c.t.newBranchFromTask, () {
                 panel.close();
-                namesForm(context, c, kind: NameKind.branch, title: 'New branch from task', parentTaskId: item.task.id);
+                namesForm(context, c, kind: NameKind.branch, title: c.t.newBranchFromTask, parentTaskId: item.task.id);
               }),
             const Spacer(),
-            Soft('Delete task', () {
+            Soft(c.t.deleteTask, () {
               panel.close();
               confirmPanel(
                 context,
                 c,
-                title: 'Delete task',
-                message: 'Delete “${item.task.title}”?${link != null ? ' Other collaborators will be affected after syncing.' : ''}',
-                action: 'Delete',
+                title: c.t.deleteTask,
+                message: '${c.t.delete(item.task.title)}${link != null ? ' ${c.t.otherCollaboratorsWillBeAffectedAfter}' : ''}',
+                action: c.t.delete2,
                 onConfirm: () => c.deleteTask(item),
               );
             }, danger: true),

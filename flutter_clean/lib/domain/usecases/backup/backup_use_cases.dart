@@ -38,7 +38,7 @@ class ImportBackup {
         final lines = d.workspace.rawLines;
         final taken = <dynamic>{for (final a in lines) ...[a['id'], storyIdOf(a)]};
         check(!imported.any((a) => taken.contains(a['id']) || taken.contains(storyIdOf(a))),
-            'The backup contains story IDs that already exist on this computer. The import was stopped and nothing was overwritten.');
+            Problem.theBackupContainsStoryIdsThat);
         lines.addAll(imported);
         d.workspace.selected = imported.first['id'] as String;
         d.commit();

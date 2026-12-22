@@ -8,6 +8,7 @@ import '../../domain/entities/github.dart';
 import '../controllers/workspace_controller.dart';
 import '../theme/palette.dart';
 import '../widgets/common.dart';
+import 'language_dialog.dart';
 import 'panel.dart';
 import 'repository_dialogs.dart';
 
@@ -15,15 +16,15 @@ Future<void> loginPanel(BuildContext context, WorkspaceController c) {
   return showPanel(
     context,
     c,
-    title: 'Sign in to GitHub',
-    submit: 'Continue',
+    title: c.t.signInToGithub,
+    submit: c.t.continueLabel,
     body: (ctx, panel, rebuild) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(
-        'Sign in through your system browser. Daypick will request permission to read and write repositories and to read organization information, for encrypted sync, invitations and task assignment.',
+        c.t.signInThroughYourSystemBrowser,
         style: TextStyle(color: ctx.pal.sub),
       ),
       const SizedBox(height: 8),
-      Text('Signing in does not upload your local stories.', style: TextStyle(color: ctx.pal.sub)),
+      Text(c.t.signingInDoesNotUploadYour, style: TextStyle(color: ctx.pal.sub)),
     ]),
     onSubmit: (panel) async {
       final code = await c.startSignIn();
@@ -47,12 +48,12 @@ Future<void> _deviceCodePanel(BuildContext context, WorkspaceController c, Devic
       } else {
         open = false;
         if (context.mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
-        c.toast('Signed in to GitHub');
+        c.toast(c.t.signedInToGithub);
       }
     } on AppError catch (e) {
       open = false;
       if (context.mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
-      c.toast(e.message);
+      c.toastError(e);
     }
   }
 
@@ -61,17 +62,17 @@ Future<void> _deviceCodePanel(BuildContext context, WorkspaceController c, Devic
   await showPanel(
     context,
     c,
-    title: 'Confirm sign-in on GitHub',
+    title: c.t.confirmSignInOnGithub,
     body: (ctx, panel, rebuild) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Enter the code below in your browser. Don’t share it with anyone.', style: TextStyle(color: ctx.pal.sub)),
+      Text(c.t.enterTheCodeBelowInYour, style: TextStyle(color: ctx.pal.sub)),
       const SizedBox(height: 12),
       Center(
         child: SelectableText(code.code,
             style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: 4, fontFeatures: [FontFeature.tabularFigures()])),
       ),
       const SizedBox(height: 12),
-      ActionRow('Open the GitHub authorization page', desc: 'github.com/login/device', onTap: c.openDevicePage),
-      const Text('Waiting for authorization…'),
+      ActionRow(c.t.openTheGithubAuthorizationPage, desc: 'github.com/login/device', onTap: c.openDevicePage),
+      Text(c.t.waitingForAuthorization),
     ]),
   );
   // The panel was closed (by the user or after sign-in): stop polling and drop the pending flow.
@@ -93,28 +94,32 @@ Future<void> accountPanel(BuildContext context, WorkspaceController c) {
     c,
     title: '@${user.login}',
     body: (ctx, panel, rebuild) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      ActionRow('Received Invitations', onTap: () {
+      ActionRow(c.t.receivedInvitations, onTap: () {
         panel.close();
         invitationsPanel(context, c);
       }),
-      ActionRow('All repositories', desc: '${c.repos.length} connected', onTap: () {
+      ActionRow(c.t.allRepositories, desc: c.t.connected('${c.repos.length}'), onTap: () {
         panel.close();
         reposPanel(context, c);
       }),
-      ActionRow('Re-verify GitHub', onTap: () {
+      ActionRow(c.t.reVerifyGithub, onTap: () {
         panel.close();
         loginPanel(context, c);
       }),
+      ActionRow(c.t.language, desc: c.lang.name, onTap: () {
+        panel.close();
+        languagePanel(context, c);
+      }),
       const SizedBox(height: 4),
-      Soft('Sign out', () {
+      Soft(c.t.signOut, () {
         panel.close();
         confirmPanel(
           context,
           c,
-          title: 'Sign out of GitHub',
+          title: c.t.signOutOfGithub,
           message:
-              'Remove the current sign-in, repository passphrases and shared stories on this computer? Your private local stories and GitHub repositories will be kept.',
-          action: 'Sign out',
+              c.t.removeTheCurrentSignInRepository,
+          action: c.t.signOut,
           onConfirm: c.signOut,
         );
       }, danger: true),
@@ -127,19 +132,19 @@ Future<void> invitationsPanel(BuildContext context, WorkspaceController c) async
   try {
     items = await c.invitations();
   } on AppError catch (e) {
-    c.toast(e.message);
+    c.toastError(e);
     return;
   }
   if (!context.mounted) return;
   return showPanel(
     context,
     c,
-    title: 'Received Invitations',
+    title: c.t.receivedInvitations,
     body: (ctx, panel, rebuild) => items.isEmpty
-        ? const Text('No repository invitations')
+        ? Text(c.t.noRepositoryInvitations)
         : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             for (final offer in items)
-              ActionRow(offer.repo, desc: 'From @${offer.from}', onTap: () {
+              ActionRow(offer.repo, desc: c.t.from('${offer.from}'), onTap: () {
                 panel.close();
                 _offerPanel(context, c, offer);
               }),
@@ -152,23 +157,23 @@ Future<void> _offerPanel(BuildContext context, WorkspaceController c, Invitation
     context,
     c,
     title: offer.repo,
-    submit: 'Accept invitation',
+    submit: c.t.acceptInvitation,
     body: (ctx, panel, rebuild) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(
-        'Invitation from @${offer.from}. After accepting, you still need to enter the repository passphrase and choose a story to join.',
+        c.t.invitationFromAfterAcceptingYouStill('${offer.from}'),
         style: TextStyle(color: ctx.pal.sub),
       ),
       const SizedBox(height: 10),
       Align(
         alignment: Alignment.centerLeft,
-        child: Soft('Decline invitation', () {
+        child: Soft(c.t.declineInvitation, () {
           panel.close();
           confirmPanel(
             context,
             c,
-            title: 'Decline invitation',
+            title: c.t.declineInvitation,
             message: offer.repo,
-            action: 'Decline',
+            action: c.t.decline,
             onConfirm: () => c.answerInvitation(offer, accept: false),
           );
         }, danger: true),

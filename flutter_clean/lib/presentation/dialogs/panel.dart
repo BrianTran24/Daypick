@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/errors.dart';
 import '../controllers/workspace_controller.dart';
+import '../l10n/problem_text.dart';
 import '../theme/palette.dart';
 import '../widgets/common.dart';
 
@@ -13,6 +14,12 @@ class PanelHandle {
   void close() {
     if (Navigator.of(_context).canPop()) Navigator.of(_context).pop();
   }
+}
+
+/// A mistake in a form, already in the app's language.
+class InputError implements Exception {
+  InputError(this.message);
+  final String message;
 }
 
 typedef Submit = Future<void> Function(PanelHandle panel);
@@ -71,6 +78,8 @@ class _PanelState extends State<_Panel> {
     try {
       await widget.onSubmit!(PanelHandle(context));
     } on AppError catch (e) {
+      if (mounted) setState(() => error = problemText(widget.c.t, e));
+    } on InputError catch (e) {
       if (mounted) setState(() => error = e.message);
     } finally {
       if (mounted) setState(() => working = false);
@@ -92,7 +101,7 @@ class _PanelState extends State<_Panel> {
             padding: const EdgeInsets.fromLTRB(22, 14, 10, 4),
             child: Row(children: [
               Expanded(child: Text(widget.title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
-              IconBtn(Icons.close, 'Close', working ? null : handle.close),
+              IconBtn(Icons.close, widget.c.t.close, working ? null : handle.close),
             ]),
           ),
           Flexible(
@@ -112,9 +121,9 @@ class _PanelState extends State<_Panel> {
             Padding(
               padding: const EdgeInsets.fromLTRB(22, 0, 22, 16),
               child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                Soft('Cancel', working ? null : handle.close),
+                Soft(widget.c.t.cancel, working ? null : handle.close),
                 const SizedBox(width: 8),
-                Soft(working ? 'Working…' : widget.submit!, working ? null : submit, primary: true),
+                Soft(working ? widget.c.t.working : widget.submit!, working ? null : submit, primary: true),
               ]),
             ),
         ]),
@@ -155,9 +164,9 @@ Future<void> formPanel(
       final values = {for (final e in ctrls.entries) e.key: e.value.text};
       for (final f in fields) {
         final v = values[f.name]!;
-        if (f.required && v.trim().isEmpty) throw AppError('${f.label}: required.');
+        if (f.required && v.trim().isEmpty) throw InputError(c.t.required(f.label));
         if (f.minLength != null && f.required && v.trim().length < f.minLength!) {
-          throw AppError('${f.label}: at least ${f.minLength} characters.');
+          throw InputError(c.t.atLeastCharacters(f.label, '${f.minLength}'));
         }
       }
       await onSubmit(values, panel);
