@@ -262,7 +262,7 @@ class Service {
         return save()
       }
       default:
-        throw Error('Unsupported action.')
+        throw new m.AppError('Unsupported action.')
     }
   }
 }

@@ -1,7 +1,7 @@
 'use strict'
 const crypto = require('node:crypto')
 const derive = require('node:util').promisify(crypto.pbkdf2)
-const { check, text, storyID, validate, same, merge } = require('./model.cjs')
+const { AppError, check, text, storyID, validate, same, merge } = require('./model.cjs')
 const { sha } = require('./github.cjs')
 const limit = 32 * 1024 * 1024
 function key(pass, salt) {
@@ -32,7 +32,7 @@ async function open(bytes, pass) {
   try {
     raw = Buffer.concat([d.update(bytes.subarray(32, -16)), d.final()]).toString('utf8')
   } catch {
-    throw Error('The passphrase is incorrect or the encrypted file is damaged. Nothing was changed.')
+    throw new AppError('The passphrase is incorrect or the encrypted file is damaged. Nothing was changed.')
   }
   const record = JSON.parse(raw, (_, v) => {
     check(
