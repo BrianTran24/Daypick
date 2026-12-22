@@ -1,0 +1,343 @@
+{
+  "@@locale": "zh_Hant",
+  "board": "看板",
+  "@board": {
+    "x-source": "Board",
+    "x-origin": "mac"
+  },
+  "branches": "主支線圖",
+  "@branches": {
+    "x-source": "Branches",
+    "x-origin": "mac"
+  },
+  "heatmap": "熱度圖",
+  "@heatmap": {
+    "x-source": "Heatmap",
+    "x-origin": "mac"
+  },
+  "calendar": "行事曆",
+  "@calendar": {
+    "x-source": "Calendar",
+    "x-origin": "mac"
+  },
+  "high": "高",
+  "@high": {
+    "x-source": "High",
+    "x-origin": "mac"
+  },
+  "medium": "中",
+  "@medium": {
+    "x-source": "Medium",
+    "x-origin": "mac"
+  },
+  "low": "低",
+  "@low": {
+    "x-source": "Low",
+    "x-origin": "mac"
+  },
+  "toDo": "待處理",
+  "@toDo": {
+    "x-source": "To Do",
+    "x-origin": "mac"
+  },
+  "inProgress": "進行中",
+  "@inProgress": {
+    "x-source": "In Progress",
+    "x-origin": "mac"
+  },
+  "done": "完成",
+  "@done": {
+    "x-source": "Done",
+    "x-origin": "mac"
+  },
+  "defaultMainLine": "預設主線",
+  "@defaultMainLine": {
+    "x-source": "Default main line",
+    "x-origin": "mac"
+  },
+  "working": "正在處理…",
+  "@working": {
+    "x-source": "Working…",
+    "x-origin": "mac"
+  },
+  "signInToGithub": "登入 GitHub",
+  "@signInToGithub": {
+    "x-source": "Sign in to GitHub",
+    "x-origin": "mac"
+  },
+  "continueLabel": "繼續",
+  "@continueLabel": {
+    "x-source": "Continue",
+    "x-origin": "mac"
+  },
+  "receivedInvitations": "收到的邀請",
+  "@receivedInvitations": {
+    "x-source": "Received Invitations",
+    "x-origin": "mac"
+  },
+  "signOut": "登出帳號",
+  "@signOut": {
+    "x-source": "Sign out",
+    "x-origin": "mac"
+  },
+  "acceptInvitation": "接受邀請",
+  "@acceptInvitation": {
+    "x-source": "Accept invitation",
+    "x-origin": "mac"
+  },
+  "declineInvitation": "拒絕邀請",
+  "@declineInvitation": {
+    "x-source": "Decline invitation",
+    "x-origin": "mac"
+  },
+  "decline": "拒絕",
+  "@decline": {
+    "x-source": "Decline",
+    "x-origin": "mac"
+  },
+  "close": "關閉",
+  "@close": {
+    "x-source": "Close",
+    "x-origin": "mac"
+  },
+  "cancel": "取消",
+  "@cancel": {
+    "x-source": "Cancel",
+    "x-origin": "mac"
+  },
+  "connectAnotherRepository": "連接其他儲存庫",
+  "@connectAnotherRepository": {
+    "x-source": "Connect another repository",
+    "x-origin": "mac"
+  },
+  "create": "建立",
+  "@create": {
+    "x-source": "Create",
+    "x-origin": "mac"
+  },
+  "connectGithubRepository": "連線 GitHub 儲存庫",
+  "@connectGithubRepository": {
+    "x-source": "Connect GitHub Repository",
+    "x-origin": "mac"
+  },
+  "disconnect": "中斷連線",
+  "@disconnect": {
+    "x-source": "Disconnect",
+    "x-origin": "mac"
+  },
+  "confirmSharing": "確認共享範圍",
+  "@confirmSharing": {
+    "x-source": "Confirm Sharing",
+    "x-origin": "mac"
+  },
+  "sendInvitation": "傳送邀請",
+  "@sendInvitation": {
+    "x-source": "Send Invitation",
+    "x-origin": "mac"
+  },
+  "send": "傳送",
+  "@send": {
+    "x-source": "Send",
+    "x-origin": "mac"
+  },
+  "name": "名稱",
+  "@name": {
+    "x-source": "Name",
+    "x-origin": "mac"
+  },
+  "switchStory": "切換故事",
+  "@switchStory": {
+    "x-source": "Switch Story",
+    "x-origin": "mac"
+  },
+  "newStory": "新增故事",
+  "@newStory": {
+    "x-source": "New Story",
+    "x-origin": "mac"
+  },
+  "red": "紅色",
+  "@red": {
+    "x-source": "Red",
+    "x-origin": "mac"
+  },
+  "orange": "橙色",
+  "@orange": {
+    "x-source": "Orange",
+    "x-origin": "mac"
+  },
+  "yellow": "黃色",
+  "@yellow": {
+    "x-source": "Yellow",
+    "x-origin": "mac"
+  },
+  "green": "綠色",
+  "@green": {
+    "x-source": "Green",
+    "x-origin": "mac"
+  },
+  "teal": "青色",
+  "@teal": {
+    "x-source": "Teal",
+    "x-origin": "mac"
+  },
+  "blue": "藍色",
+  "@blue": {
+    "x-source": "Blue",
+    "x-origin": "mac"
+  },
+  "purple": "紫色",
+  "@purple": {
+    "x-source": "Purple",
+    "x-origin": "mac"
+  },
+  "pink": "粉色",
+  "@pink": {
+    "x-source": "Pink",
+    "x-origin": "mac"
+  },
+  "mainLine": "主線",
+  "@mainLine": {
+    "x-source": "Main line",
+    "x-origin": "mac"
+  },
+  "taskName": "任務名稱",
+  "@taskName": {
+    "x-source": "Task name",
+    "x-origin": "mac"
+  },
+  "branch": "支線",
+  "@branch": {
+    "x-source": "Branch",
+    "x-origin": "mac"
+  },
+  "status": "狀態",
+  "@status": {
+    "x-source": "Status",
+    "x-origin": "mac"
+  },
+  "noDeadline": "未設定截止日期",
+  "@noDeadline": {
+    "x-source": "No deadline",
+    "x-origin": "mac"
+  },
+  "priority": "優先順序",
+  "@priority": {
+    "x-source": "Priority",
+    "x-origin": "mac"
+  },
+  "notes": "備註",
+  "@notes": {
+    "x-source": "Notes",
+    "x-origin": "mac"
+  },
+  "assignees": "負責人",
+  "@assignees": {
+    "x-source": "Assignees",
+    "x-origin": "mac"
+  },
+  "tagName": "標籤名稱",
+  "@tagName": {
+    "x-source": "Tag name",
+    "x-origin": "mac"
+  },
+  "addTag": "新增標籤",
+  "@addTag": {
+    "x-source": "Add tag",
+    "x-origin": "mac"
+  },
+  "deleteTask": "刪除任務",
+  "@deleteTask": {
+    "x-source": "Delete task",
+    "x-origin": "mac"
+  },
+  "delete2": "刪除",
+  "@delete2": {
+    "x-source": "Delete",
+    "x-origin": "mac"
+  },
+  "newMainLine": "新增主線",
+  "@newMainLine": {
+    "x-source": "New main line",
+    "x-origin": "mac"
+  },
+  "newMainLine2": "新增主線",
+  "@newMainLine2": {
+    "x-source": "New Main Line",
+    "x-origin": "mac"
+  },
+  "newBranch": "新增支線",
+  "@newBranch": {
+    "x-source": "New Branch",
+    "x-origin": "mac"
+  },
+  "newBranch2": "新增支線",
+  "@newBranch2": {
+    "x-source": "New branch",
+    "x-origin": "mac"
+  },
+  "sync": "同步",
+  "@sync": {
+    "x-source": "Sync",
+    "x-origin": "mac"
+  },
+  "shared2": "共享",
+  "@shared2": {
+    "x-source": "Shared",
+    "x-origin": "mac"
+  },
+  "local": "本機",
+  "@local": {
+    "x-source": "Local",
+    "x-origin": "mac"
+  },
+  "allPriorities": "全部優先順序",
+  "@allPriorities": {
+    "x-source": "All priorities",
+    "x-origin": "mac"
+  },
+  "priority2": "{priorityNames}優先順序",
+  "@priority2": {
+    "x-source": "{priorityNames} priority",
+    "x-origin": "mac"
+  },
+  "addTask": "確定並新增",
+  "@addTask": {
+    "x-source": "Add task",
+    "x-origin": "mac"
+  },
+  "previousMonth": "上個月",
+  "@previousMonth": {
+    "x-source": "Previous month",
+    "x-origin": "mac"
+  },
+  "today": "今天",
+  "@today": {
+    "x-source": "Today",
+    "x-origin": "mac"
+  },
+  "nextMonth": "下個月",
+  "@nextMonth": {
+    "x-source": "Next month",
+    "x-origin": "mac"
+  },
+  "invalidGithubAccount": "GitHub 帳號無效。",
+  "@invalidGithubAccount": {
+    "x-source": "Invalid GitHub account.",
+    "x-origin": "mac"
+  },
+  "connectARepositoryFirst": "請先連線儲存庫。",
+  "@connectARepositoryFirst": {
+    "x-source": "Connect a repository first.",
+    "x-origin": "mac"
+  },
+  "thisRepositoryIsAlreadyConnected": "此儲存庫已連線。",
+  "@thisRepositoryIsAlreadyConnected": {
+    "x-source": "This repository is already connected.",
+    "x-origin": "mac"
+  },
+  "theWorkspaceExceeds32Mb": "工作區超過 32 MB",
+  "@theWorkspaceExceeds32Mb": {
+    "x-source": "The workspace exceeds 32 MB.",
+    "x-origin": "mac"
+  }
+}

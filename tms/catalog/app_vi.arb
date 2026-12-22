@@ -1,0 +1,1051 @@
+{
+  "@@locale": "vi",
+  "board": "Bảng",
+  "@board": {
+    "x-source": "Board"
+  },
+  "branches": "Nhánh",
+  "@branches": {
+    "x-source": "Branches"
+  },
+  "heatmap": "Bản đồ nhiệt",
+  "@heatmap": {
+    "x-source": "Heatmap"
+  },
+  "calendar": "Lịch",
+  "@calendar": {
+    "x-source": "Calendar"
+  },
+  "high": "Cao",
+  "@high": {
+    "x-source": "High"
+  },
+  "medium": "Trung bình",
+  "@medium": {
+    "x-source": "Medium"
+  },
+  "low": "Thấp",
+  "@low": {
+    "x-source": "Low"
+  },
+  "toDo": "Cần làm",
+  "@toDo": {
+    "x-source": "To Do"
+  },
+  "inProgress": "Đang làm",
+  "@inProgress": {
+    "x-source": "In Progress"
+  },
+  "done": "Xong",
+  "@done": {
+    "x-source": "Done"
+  },
+  "defaultMainLine": "Mạch chính mặc định",
+  "@defaultMainLine": {
+    "x-source": "Default main line"
+  },
+  "theActionWasnTCompletedCheck": "Thao tác chưa hoàn tất. Hãy kiểm tra định dạng dữ liệu và mạng, rồi thử lại.",
+  "@theActionWasnTCompletedCheck": {
+    "x-source": "The action wasn’t completed. Check the data format and your network, then try again."
+  },
+  "verifyingAssignees": "Đang xác minh người phụ trách…",
+  "@verifyingAssignees": {
+    "x-source": "Verifying assignees…"
+  },
+  "gettingASignInCode": "Đang lấy mã đăng nhập…",
+  "@gettingASignInCode": {
+    "x-source": "Getting a sign-in code…"
+  },
+  "loadingInvitations": "Đang tải lời mời…",
+  "@loadingInvitations": {
+    "x-source": "Loading invitations…"
+  },
+  "acceptingInvitation": "Đang chấp nhận lời mời…",
+  "@acceptingInvitation": {
+    "x-source": "Accepting invitation…"
+  },
+  "working": "Đang xử lý…",
+  "@working": {
+    "x-source": "Working…"
+  },
+  "creatingRepository": "Đang tạo kho…",
+  "@creatingRepository": {
+    "x-source": "Creating repository…"
+  },
+  "verifyingRepositoryAndPassphrase": "Đang xác minh kho và cụm mật khẩu…",
+  "@verifyingRepositoryAndPassphrase": {
+    "x-source": "Verifying repository and passphrase…"
+  },
+  "readingTheEncryptedStoryCatalog": "Đang đọc danh mục dự án đã mã hoá…",
+  "@readingTheEncryptedStoryCatalog": {
+    "x-source": "Reading the encrypted story catalog…"
+  },
+  "decryptingAndJoining": "Đang giải mã và tham gia…",
+  "@decryptingAndJoining": {
+    "x-source": "Decrypting and joining…"
+  },
+  "publishing": "Đang xuất bản…",
+  "@publishing": {
+    "x-source": "Publishing…"
+  },
+  "syncing": "Đang đồng bộ “{name}”…",
+  "@syncing": {
+    "x-source": "Syncing “{name}”…"
+  },
+  "synced": "Đã đồng bộ “{name}”",
+  "@synced": {
+    "x-source": "“{name}” synced"
+  },
+  "loadingCollaborators": "Đang tải cộng tác viên…",
+  "@loadingCollaborators": {
+    "x-source": "Loading collaborators…"
+  },
+  "sendingInvitation": "Đang gửi lời mời…",
+  "@sendingInvitation": {
+    "x-source": "Sending invitation…"
+  },
+  "savingSignatureEncrypted": "Đang lưu chữ ký (đã mã hoá)…",
+  "@savingSignatureEncrypted": {
+    "x-source": "Saving signature, encrypted…"
+  },
+  "processingTheEncryptedBackup": "Đang xử lý bản sao lưu mã hoá…",
+  "@processingTheEncryptedBackup": {
+    "x-source": "Processing the encrypted backup…"
+  },
+  "signInToGithub": "Đăng nhập GitHub",
+  "@signInToGithub": {
+    "x-source": "Sign in to GitHub"
+  },
+  "continueLabel": "Tiếp tục",
+  "@continueLabel": {
+    "x-source": "Continue"
+  },
+  "signInThroughYourSystemBrowser": "Đăng nhập qua trình duyệt của hệ thống. Daypick sẽ xin quyền đọc và ghi kho, và đọc thông tin tổ chức, để đồng bộ mã hoá, nhận lời mời và giao việc.",
+  "@signInThroughYourSystemBrowser": {
+    "x-source": "Sign in through your system browser. Daypick will request permission to read and write repositories and to read organization information, for encrypted sync, invitations and task assignment."
+  },
+  "signingInDoesNotUploadYour": "Việc đăng nhập không tải các dự án cục bộ của bạn lên.",
+  "@signingInDoesNotUploadYour": {
+    "x-source": "Signing in does not upload your local stories."
+  },
+  "signedInToGithub": "Đã đăng nhập GitHub",
+  "@signedInToGithub": {
+    "x-source": "Signed in to GitHub"
+  },
+  "confirmSignInOnGithub": "Xác nhận đăng nhập trên GitHub",
+  "@confirmSignInOnGithub": {
+    "x-source": "Confirm sign-in on GitHub"
+  },
+  "enterTheCodeBelowInYour": "Nhập mã bên dưới vào trình duyệt. Đừng chia sẻ mã này với ai.",
+  "@enterTheCodeBelowInYour": {
+    "x-source": "Enter the code below in your browser. Don’t share it with anyone."
+  },
+  "openTheGithubAuthorizationPage": "Mở trang cấp quyền GitHub",
+  "@openTheGithubAuthorizationPage": {
+    "x-source": "Open the GitHub authorization page"
+  },
+  "waitingForAuthorization": "Đang chờ cấp quyền…",
+  "@waitingForAuthorization": {
+    "x-source": "Waiting for authorization…"
+  },
+  "receivedInvitations": "Lời mời đã nhận",
+  "@receivedInvitations": {
+    "x-source": "Received Invitations"
+  },
+  "allRepositories": "Tất cả kho",
+  "@allRepositories": {
+    "x-source": "All repositories"
+  },
+  "connected": "Đã kết nối {count}",
+  "@connected": {
+    "x-source": "{count} connected"
+  },
+  "reVerifyGithub": "Xác minh lại GitHub",
+  "@reVerifyGithub": {
+    "x-source": "Re-verify GitHub"
+  },
+  "signOut": "Đăng xuất",
+  "@signOut": {
+    "x-source": "Sign out"
+  },
+  "signOutOfGithub": "Đăng xuất GitHub",
+  "@signOutOfGithub": {
+    "x-source": "Sign out of GitHub"
+  },
+  "removeTheCurrentSignInRepository": "Xoá phiên đăng nhập hiện tại, cụm mật khẩu của các kho và các dự án được chia sẻ trên máy này? Các dự án cục bộ riêng tư và kho GitHub của bạn vẫn được giữ.",
+  "@removeTheCurrentSignInRepository": {
+    "x-source": "Remove the current sign-in, repository passphrases and shared stories on this computer? Your private local stories and GitHub repositories will be kept."
+  },
+  "noRepositoryInvitations": "Không có lời mời vào kho nào",
+  "@noRepositoryInvitations": {
+    "x-source": "No repository invitations"
+  },
+  "from": "Từ @{from}",
+  "@from": {
+    "x-source": "From @{from}"
+  },
+  "acceptInvitation": "Chấp nhận lời mời",
+  "@acceptInvitation": {
+    "x-source": "Accept invitation"
+  },
+  "invitationFromAfterAcceptingYouStill": "Lời mời từ @{from}. Sau khi chấp nhận, bạn vẫn cần nhập cụm mật khẩu của kho và chọn dự án để tham gia.",
+  "@invitationFromAfterAcceptingYouStill": {
+    "x-source": "Invitation from @{from}. After accepting, you still need to enter the repository passphrase and choose a story to join."
+  },
+  "declineInvitation": "Từ chối lời mời",
+  "@declineInvitation": {
+    "x-source": "Decline invitation"
+  },
+  "decline": "Từ chối",
+  "@decline": {
+    "x-source": "Decline"
+  },
+  "encryptedBackup": "Sao lưu mã hoá",
+  "@encryptedBackup": {
+    "x-source": "Encrypted Backup"
+  },
+  "exportAllStories": "Xuất tất cả dự án",
+  "@exportAllStories": {
+    "x-source": "Export all stories"
+  },
+  "saveAsADaypickEncFile": "Lưu thành tệp .enc của Daypick",
+  "@saveAsADaypickEncFile": {
+    "x-source": "Save as a Daypick .enc file"
+  },
+  "importEncryptedBackup": "Nhập bản sao lưu mã hoá",
+  "@importEncryptedBackup": {
+    "x-source": "Import encrypted backup"
+  },
+  "compatibleWithLocalEncryptedBackupsFrom": "Tương thích với bản sao lưu mã hoá cục bộ từ app Mac",
+  "@compatibleWithLocalEncryptedBackupsFrom": {
+    "x-source": "Compatible with local encrypted backups from the Mac app"
+  },
+  "exportEncryptedBackup": "Xuất bản sao lưu mã hoá",
+  "@exportEncryptedBackup": {
+    "x-source": "Export Encrypted Backup"
+  },
+  "importFromBackup": "Nhập từ bản sao lưu",
+  "@importFromBackup": {
+    "x-source": "Import from Backup"
+  },
+  "passphrase": "Cụm mật khẩu",
+  "@passphrase": {
+    "x-source": "Passphrase"
+  },
+  "confirmPassphrase": "Xác nhận cụm mật khẩu",
+  "@confirmPassphrase": {
+    "x-source": "Confirm passphrase"
+  },
+  "allStoriesWillBeExportedWithout": "Tất cả dự án sẽ được xuất, không kèm thông tin đăng nhập tài khoản.",
+  "@allStoriesWillBeExportedWithout": {
+    "x-source": "All stories will be exported, without account credentials."
+  },
+  "onlyStoriesThatDonTExist": "Chỉ thêm những dự án chưa có trên máy này. Nếu có ID bị trùng, toàn bộ việc nhập sẽ bị huỷ.",
+  "@onlyStoriesThatDonTExist": {
+    "x-source": "Only stories that don’t exist on this computer will be added. If any ID is duplicated, the whole import is canceled."
+  },
+  "chooseFile": "Chọn tệp",
+  "@chooseFile": {
+    "x-source": "Choose File"
+  },
+  "thePassphrasesDonTMatch": "Hai cụm mật khẩu không khớp",
+  "@thePassphrasesDonTMatch": {
+    "x-source": "The passphrases don’t match"
+  },
+  "close": "Đóng",
+  "@close": {
+    "x-source": "Close"
+  },
+  "cancel": "Huỷ",
+  "@cancel": {
+    "x-source": "Cancel"
+  },
+  "required": "{label}: bắt buộc.",
+  "@required": {
+    "x-source": "{label}: required."
+  },
+  "atLeastCharacters": "{label}: ít nhất {minLength} ký tự.",
+  "@atLeastCharacters": {
+    "x-source": "{label}: at least {minLength} characters."
+  },
+  "linkRepository": "Liên kết kho",
+  "@linkRepository": {
+    "x-source": "Link Repository"
+  },
+  "connected2": "Đã kết nối",
+  "@connected2": {
+    "x-source": "Connected"
+  },
+  "connectedReadOnly": "Đã kết nối · Chỉ đọc",
+  "@connectedReadOnly": {
+    "x-source": "Connected · Read-only"
+  },
+  "connectAnotherRepository": "Kết nối kho khác",
+  "@connectAnotherRepository": {
+    "x-source": "Connect another repository"
+  },
+  "enterTheRepositoryAddressAndWorkspace": "Nhập địa chỉ kho và cụm mật khẩu workspace",
+  "@enterTheRepositoryAddressAndWorkspace": {
+    "x-source": "Enter the repository address and workspace passphrase"
+  },
+  "createPrivateRepository": "Tạo kho riêng tư",
+  "@createPrivateRepository": {
+    "x-source": "Create private repository"
+  },
+  "createdUnderYourGithubAccount": "Tạo trong tài khoản GitHub của bạn",
+  "@createdUnderYourGithubAccount": {
+    "x-source": "Created under your GitHub account"
+  },
+  "repositoryName": "Tên kho",
+  "@repositoryName": {
+    "x-source": "Repository name"
+  },
+  "thisCreatesAPrivateRepositoryWith": "Thao tác này tạo một kho riêng tư có README. Không dự án nào được tải lên.",
+  "@thisCreatesAPrivateRepositoryWith": {
+    "x-source": "This creates a private repository with a README. No stories will be uploaded."
+  },
+  "create": "Tạo",
+  "@create": {
+    "x-source": "Create"
+  },
+  "connectGithubRepository": "Kết nối kho GitHub",
+  "@connectGithubRepository": {
+    "x-source": "Connect GitHub Repository"
+  },
+  "ownerRepository": "Chủ sở hữu / kho",
+  "@ownerRepository": {
+    "x-source": "Owner / repository"
+  },
+  "workspacePassphrase": "Cụm mật khẩu workspace",
+  "@workspacePassphrase": {
+    "x-source": "Workspace passphrase"
+  },
+  "enterAgainWhenSettingUpFor": "Nhập lại khi thiết lập lần đầu",
+  "@enterAgainWhenSettingUpFor": {
+    "x-source": "Enter again when setting up for the first time"
+  },
+  "forARepositoryThatIsAlready": "Với kho đã đồng bộ, hãy dùng cùng cụm mật khẩu như trên máy Mac. Với kho mới, hãy đặt một cụm mật khẩu riêng từ 12 ký tự trở lên và cất giữ cẩn thận.",
+  "@forARepositoryThatIsAlready": {
+    "x-source": "For a repository that is already synced, use the same passphrase as on your Mac. For a new repository, set a separate passphrase of at least 12 characters and keep it safe."
+  },
+  "connect": "Kết nối",
+  "@connect": {
+    "x-source": "Connect"
+  },
+  "chooseStory": "Chọn dự án",
+  "@chooseStory": {
+    "x-source": "Choose Story"
+  },
+  "joinAnExistingStoryOrPublish": "Tham gia một dự án có sẵn hoặc xuất bản dự án hiện tại",
+  "@joinAnExistingStoryOrPublish": {
+    "x-source": "Join an existing story or publish the current one"
+  },
+  "collaboratorsAndMySignature": "Cộng tác viên và chữ ký của tôi",
+  "@collaboratorsAndMySignature": {
+    "x-source": "Collaborators and My Signature"
+  },
+  "disconnect": "Ngắt kết nối",
+  "@disconnect": {
+    "x-source": "Disconnect"
+  },
+  "storiesFromWillBeKeptAs": "Các dự án từ {name} sẽ được giữ lại thành bản cục bộ. Thay đổi sau này sẽ không còn đồng bộ, và không có gì bị xoá trên kho từ xa.",
+  "@storiesFromWillBeKeptAs": {
+    "x-source": "Stories from {name} will be kept as local copies. Later changes will no longer sync, and nothing is deleted from the remote."
+  },
+  "privateRepository": "kho riêng tư",
+  "@privateRepository": {
+    "x-source": "private repository"
+  },
+  "publicRepository": "kho công khai",
+  "@publicRepository": {
+    "x-source": "public repository"
+  },
+  "noStoriesAvailableToJoin": "Không có dự án nào để tham gia",
+  "@noStoriesAvailableToJoin": {
+    "x-source": "No stories available to join"
+  },
+  "joinStory": "Tham gia dự án · {id}",
+  "@joinStory": {
+    "x-source": "Join story · {id}"
+  },
+  "joinStory2": "Tham gia dự án",
+  "@joinStory2": {
+    "x-source": "Join Story"
+  },
+  "joinFromNoOtherStoriesWill": "Tham gia “{name}” từ {repo}? Không dự án nào khác được tải lên.",
+  "@joinFromNoOtherStoriesWill": {
+    "x-source": "Join “{name}” from {repo}? No other stories will be uploaded."
+  },
+  "join": "Tham gia",
+  "@join": {
+    "x-source": "Join"
+  },
+  "storyJoined": "Đã tham gia dự án",
+  "@storyJoined": {
+    "x-source": "Story joined"
+  },
+  "publish": "Xuất bản “{name}”",
+  "@publish": {
+    "x-source": "Publish “{name}”"
+  },
+  "shareAllMainLinesBranchesTasks": "Chia sẻ toàn bộ mạch chính, nhánh, công việc và lịch sử của dự án này, đã mã hoá",
+  "@shareAllMainLinesBranchesTasks": {
+    "x-source": "Share all main lines, branches, tasks and history of this story, encrypted"
+  },
+  "confirmSharing": "Xác nhận chia sẻ",
+  "@confirmSharing": {
+    "x-source": "Confirm Sharing"
+  },
+  "publishAllMainLinesBranchesTasks": "Xuất bản toàn bộ mạch chính, nhánh, công việc và lịch sử của “{name}”, đã mã hoá, lên {visibility} {repo}. Thành viên có cụm mật khẩu và quyền truy cập kho có thể đọc được.",
+  "@publishAllMainLinesBranchesTasks": {
+    "x-source": "Publish all main lines, branches, tasks and history of “{name}”, encrypted, to the {visibility} {repo}. Members with the passphrase and repository access can read it."
+  },
+  "publish2": "Xuất bản",
+  "@publish2": {
+    "x-source": "Publish"
+  },
+  "currentStoryPublished": "Đã xuất bản dự án hiện tại",
+  "@currentStoryPublished": {
+    "x-source": "Current story published"
+  },
+  "theLegacyFormatIsReadOnly": "Định dạng cũ chỉ đọc được. Hãy nâng cấp bản snapshot trên máy Mac trước.",
+  "@theLegacyFormatIsReadOnly": {
+    "x-source": "The legacy format is read-only. Upgrade the snapshot on your Mac first."
+  },
+  "collaborators": "Cộng tác viên",
+  "@collaborators": {
+    "x-source": "Collaborators"
+  },
+  "saveSignature": "Lưu chữ ký",
+  "@saveSignature": {
+    "x-source": "Save signature"
+  },
+  "enterASignature": "Hãy nhập chữ ký.",
+  "@enterASignature": {
+    "x-source": "Enter a signature."
+  },
+  "signatureSaved": "Đã lưu chữ ký",
+  "@signatureSaved": {
+    "x-source": "Signature saved"
+  },
+  "mySignatureSharedInTheRepository": "Chữ ký của tôi · được chia sẻ trong kho sau khi lưu",
+  "@mySignatureSharedInTheRepository": {
+    "x-source": "My signature · shared in the repository once saved"
+  },
+  "members": "Thành viên · {count}",
+  "@members": {
+    "x-source": "Members · {count}"
+  },
+  "inviteCollaborator": "Mời cộng tác viên",
+  "@inviteCollaborator": {
+    "x-source": "Invite collaborator"
+  },
+  "githubUsername": "Tên người dùng GitHub",
+  "@githubUsername": {
+    "x-source": "GitHub username"
+  },
+  "inviteACollaboratorWithWriteAccess": "Mời một cộng tác viên có quyền ghi vào {repo}.",
+  "@inviteACollaboratorWithWriteAccess": {
+    "x-source": "Invite a collaborator with write access to {repo}."
+  },
+  "reviewInvitation": "Xem lại lời mời",
+  "@reviewInvitation": {
+    "x-source": "Review invitation"
+  },
+  "sendInvitation": "Gửi lời mời",
+  "@sendInvitation": {
+    "x-source": "Send Invitation"
+  },
+  "grantWriteAccessTo": "Cấp cho @{login} quyền ghi vào {repo}?",
+  "@grantWriteAccessTo": {
+    "x-source": "Grant @{login} write access to {repo}?"
+  },
+  "send": "Gửi",
+  "@send": {
+    "x-source": "Send"
+  },
+  "invitationSent": "Đã gửi lời mời",
+  "@invitationSent": {
+    "x-source": "Invitation sent"
+  },
+  "name": "Tên",
+  "@name": {
+    "x-source": "Name"
+  },
+  "switchStory": "Chuyển dự án",
+  "@switchStory": {
+    "x-source": "Switch Story"
+  },
+  "shared": "Đã chia sẻ · {state}",
+  "@shared": {
+    "x-source": "Shared · {state}"
+  },
+  "localStory": "Dự án cục bộ",
+  "@localStory": {
+    "x-source": "Local story"
+  },
+  "newLocalStory": "Dự án cục bộ mới",
+  "@newLocalStory": {
+    "x-source": "New local story"
+  },
+  "newStory": "Dự án mới",
+  "@newStory": {
+    "x-source": "New Story"
+  },
+  "red": "Đỏ",
+  "@red": {
+    "x-source": "Red"
+  },
+  "orange": "Cam",
+  "@orange": {
+    "x-source": "Orange"
+  },
+  "yellow": "Vàng",
+  "@yellow": {
+    "x-source": "Yellow"
+  },
+  "green": "Xanh lá",
+  "@green": {
+    "x-source": "Green"
+  },
+  "teal": "Xanh mòng két",
+  "@teal": {
+    "x-source": "Teal"
+  },
+  "blue": "Xanh dương",
+  "@blue": {
+    "x-source": "Blue"
+  },
+  "purple": "Tím",
+  "@purple": {
+    "x-source": "Purple"
+  },
+  "pink": "Hồng",
+  "@pink": {
+    "x-source": "Pink"
+  },
+  "taskDetails": "Chi tiết công việc",
+  "@taskDetails": {
+    "x-source": "Task details"
+  },
+  "newTask": "Công việc mới",
+  "@newTask": {
+    "x-source": "New task"
+  },
+  "saveChanges": "Lưu thay đổi",
+  "@saveChanges": {
+    "x-source": "Save changes"
+  },
+  "createTask": "Tạo công việc",
+  "@createTask": {
+    "x-source": "Create task"
+  },
+  "mainLine": "Mạch chính",
+  "@mainLine": {
+    "x-source": "Main line"
+  },
+  "taskName": "Tên công việc",
+  "@taskName": {
+    "x-source": "Task name"
+  },
+  "whatNeedsToBeDone": "Cần làm gì?",
+  "@whatNeedsToBeDone": {
+    "x-source": "What needs to be done?"
+  },
+  "branch": "Nhánh",
+  "@branch": {
+    "x-source": "Branch"
+  },
+  "status": "Trạng thái",
+  "@status": {
+    "x-source": "Status"
+  },
+  "noDeadline": "Không có hạn",
+  "@noDeadline": {
+    "x-source": "No deadline"
+  },
+  "priority": "Ưu tiên",
+  "@priority": {
+    "x-source": "Priority"
+  },
+  "notes": "Ghi chú",
+  "@notes": {
+    "x-source": "Notes"
+  },
+  "addMoreDetails": "Thêm chi tiết",
+  "@addMoreDetails": {
+    "x-source": "Add more details"
+  },
+  "assignees": "Người phụ trách",
+  "@assignees": {
+    "x-source": "Assignees"
+  },
+  "chooseCollaborators": "Chọn cộng tác viên",
+  "@chooseCollaborators": {
+    "x-source": "Choose collaborators"
+  },
+  "saveTheTaskFirstThenLink": "Hãy lưu công việc trước, rồi liên kết kho ở góc dưới bên trái.",
+  "@saveTheTaskFirstThenLink": {
+    "x-source": "Save the task first, then link a repository from the lower left."
+  },
+  "noAssignees": "Chưa có người phụ trách",
+  "@noAssignees": {
+    "x-source": "No assignees"
+  },
+  "tagName": "Tên nhãn",
+  "@tagName": {
+    "x-source": "Tag name"
+  },
+  "color": "Màu",
+  "@color": {
+    "x-source": "Color"
+  },
+  "addTag": "Thêm nhãn",
+  "@addTag": {
+    "x-source": "Add tag"
+  },
+  "newBranchFromTask": "Tạo nhánh từ công việc",
+  "@newBranchFromTask": {
+    "x-source": "New branch from task"
+  },
+  "deleteTask": "Xoá công việc",
+  "@deleteTask": {
+    "x-source": "Delete task"
+  },
+  "otherCollaboratorsWillBeAffectedAfter": "Các cộng tác viên khác sẽ bị ảnh hưởng sau khi đồng bộ.",
+  "@otherCollaboratorsWillBeAffectedAfter": {
+    "x-source": " Other collaborators will be affected after syncing."
+  },
+  "delete": "Xoá “{title}”?{link}",
+  "@delete": {
+    "x-source": "Delete “{title}”?{link}"
+  },
+  "delete2": "Xoá",
+  "@delete2": {
+    "x-source": "Delete"
+  },
+  "mainLinesAndBranches": "Mạch chính và nhánh",
+  "@mainLinesAndBranches": {
+    "x-source": "Main lines and branches"
+  },
+  "newMainLine": "Mạch chính mới",
+  "@newMainLine": {
+    "x-source": "New main line"
+  },
+  "newMainLine2": "Mạch chính mới",
+  "@newMainLine2": {
+    "x-source": "New Main Line"
+  },
+  "newBranch": "Nhánh mới",
+  "@newBranch": {
+    "x-source": "New Branch"
+  },
+  "newBranch2": "Nhánh mới",
+  "@newBranch2": {
+    "x-source": "New branch"
+  },
+  "toggleAppearance": "Đổi giao diện sáng/tối",
+  "@toggleAppearance": {
+    "x-source": "Toggle appearance"
+  },
+  "syncPending": "Chờ đồng bộ",
+  "@syncPending": {
+    "x-source": "Sync pending"
+  },
+  "sync": "Đồng bộ",
+  "@sync": {
+    "x-source": "Sync"
+  },
+  "shared2": "Đã chia sẻ",
+  "@shared2": {
+    "x-source": "Shared"
+  },
+  "local": "Cục bộ",
+  "@local": {
+    "x-source": "Local"
+  },
+  "done2": "{done} / {count} đã xong",
+  "@done2": {
+    "x-source": "{done} / {count} done"
+  },
+  "allPriorities": "Mọi mức ưu tiên",
+  "@allPriorities": {
+    "x-source": "All priorities"
+  },
+  "priority2": "Ưu tiên {priorityNames}",
+  "@priority2": {
+    "x-source": "{priorityNames} priority"
+  },
+  "searchTasks": "Tìm công việc",
+  "@searchTasks": {
+    "x-source": "Search tasks"
+  },
+  "addTask": "Thêm công việc",
+  "@addTask": {
+    "x-source": "Add task"
+  },
+  "january": "Tháng 1",
+  "@january": {
+    "x-source": "January"
+  },
+  "february": "Tháng 2",
+  "@february": {
+    "x-source": "February"
+  },
+  "march": "Tháng 3",
+  "@march": {
+    "x-source": "March"
+  },
+  "april": "Tháng 4",
+  "@april": {
+    "x-source": "April"
+  },
+  "may": "Tháng 5",
+  "@may": {
+    "x-source": "May"
+  },
+  "june": "Tháng 6",
+  "@june": {
+    "x-source": "June"
+  },
+  "july": "Tháng 7",
+  "@july": {
+    "x-source": "July"
+  },
+  "august": "Tháng 8",
+  "@august": {
+    "x-source": "August"
+  },
+  "september": "Tháng 9",
+  "@september": {
+    "x-source": "September"
+  },
+  "october": "Tháng 10",
+  "@october": {
+    "x-source": "October"
+  },
+  "november": "Tháng 11",
+  "@november": {
+    "x-source": "November"
+  },
+  "december": "Tháng 12",
+  "@december": {
+    "x-source": "December"
+  },
+  "mon": "T2",
+  "@mon": {
+    "x-source": "Mon"
+  },
+  "tue": "T3",
+  "@tue": {
+    "x-source": "Tue"
+  },
+  "wed": "T4",
+  "@wed": {
+    "x-source": "Wed"
+  },
+  "thu": "T5",
+  "@thu": {
+    "x-source": "Thu"
+  },
+  "fri": "T6",
+  "@fri": {
+    "x-source": "Fri"
+  },
+  "sat": "T7",
+  "@sat": {
+    "x-source": "Sat"
+  },
+  "sun": "CN",
+  "@sun": {
+    "x-source": "Sun"
+  },
+  "previousMonth": "Tháng trước",
+  "@previousMonth": {
+    "x-source": "Previous month"
+  },
+  "today": "Hôm nay",
+  "@today": {
+    "x-source": "Today"
+  },
+  "nextMonth": "Tháng sau",
+  "@nextMonth": {
+    "x-source": "Next month"
+  },
+  "branchTimeline": "Dòng thời gian các nhánh",
+  "@branchTimeline": {
+    "x-source": "Branch timeline"
+  },
+  "due": "Hạn ·",
+  "@due": {
+    "x-source": "Due · "
+  },
+  "created": "Tạo ·",
+  "@created": {
+    "x-source": "Created · "
+  },
+  "last52WeeksTaskDeadlines": "52 tuần gần nhất · hạn công việc",
+  "@last52WeeksTaskDeadlines": {
+    "x-source": "Last 52 weeks · task deadlines"
+  },
+  "addATaskForThisDay": "Thêm công việc cho ngày này",
+  "@addATaskForThisDay": {
+    "x-source": "Add a task for this day"
+  },
+  "enterTheGithubOwnerRepositoryName": "Hãy nhập tên kho GitHub dạng chủ sở hữu/kho.",
+  "@enterTheGithubOwnerRepositoryName": {
+    "x-source": "Enter the GitHub owner/repository name."
+  },
+  "invalidGithubAccount": "Tài khoản GitHub không hợp lệ.",
+  "@invalidGithubAccount": {
+    "x-source": "Invalid GitHub account."
+  },
+  "repositoryNamesCanOnlyUseLetters": "Tên kho chỉ được dùng chữ cái, chữ số, dấu chấm, gạch dưới và gạch ngang.",
+  "@repositoryNamesCanOnlyUseLetters": {
+    "x-source": "Repository names can only use letters, digits, dots, underscores and hyphens."
+  },
+  "enterAValidGithubUsername": "Hãy nhập tên người dùng GitHub hợp lệ.",
+  "@enterAValidGithubUsername": {
+    "x-source": "Enter a valid GitHub username."
+  },
+  "bothSidesMadeIncompatibleChangesBoth": "Hai bên đã thay đổi xung đột nhau. Cả hai bản đều được giữ lại. Hãy xuất bản sao lưu và xem lại các xung đột.",
+  "@bothSidesMadeIncompatibleChangesBoth": {
+    "x-source": "Both sides made incompatible changes. Both copies were kept. Export a backup and review the conflicts."
+  },
+  "aMainLineIdConflictsWith": "ID của một mạch chính bị trùng với dự án khác.",
+  "@aMainLineIdConflictsWith": {
+    "x-source": "A main line ID conflicts with another story."
+  },
+  "theMainLineNameIsInvalid": "Tên mạch chính không hợp lệ hoặc bị trùng.",
+  "@theMainLineNameIsInvalid": {
+    "x-source": "The main line name is invalid or duplicated."
+  },
+  "connectARepositoryFirst": "Hãy kết nối kho trước.",
+  "@connectARepositoryFirst": {
+    "x-source": "Connect a repository first."
+  },
+  "theRepositoryOrAccountHasChanged": "Kho hoặc tài khoản đã thay đổi. Thao tác đã dừng.",
+  "@theRepositoryOrAccountHasChanged": {
+    "x-source": "The repository or account has changed. The operation was stopped."
+  },
+  "theMainLineDoesnTExist": "Mạch chính không tồn tại. Hãy chọn lại.",
+  "@theMainLineDoesnTExist": {
+    "x-source": "The main line doesn’t exist. Choose again."
+  },
+  "theAccountDoesnTMatchSign": "Tài khoản không khớp. Hãy đăng xuất tài khoản cũ trước.",
+  "@theAccountDoesnTMatchSign": {
+    "x-source": "The account doesn’t match. Sign out of the original account first."
+  },
+  "thereAreUnsyncedChangesSyncFirst": "Còn thay đổi chưa đồng bộ. Hãy đồng bộ trước, hoặc ngắt kết nối để giữ bản cục bộ.",
+  "@thereAreUnsyncedChangesSyncFirst": {
+    "x-source": "There are unsynced changes. Sync first, or disconnect to keep a local copy."
+  },
+  "theBackupContainsStoryIdsThat": "Bản sao lưu chứa ID dự án đã có trên máy này. Việc nhập đã dừng và không có gì bị ghi đè.",
+  "@theBackupContainsStoryIdsThat": {
+    "x-source": "The backup contains story IDs that already exist on this computer. The import was stopped and nothing was overwritten."
+  },
+  "thisRepositoryIsAlreadyConnected": "Kho này đã được kết nối.",
+  "@thisRepositoryIsAlreadyConnected": {
+    "x-source": "This repository is already connected."
+  },
+  "forAnEmptyRepositoryEnterThe": "Với kho trống, hãy nhập lại đúng cụm mật khẩu đó.",
+  "@forAnEmptyRepositoryEnterThe": {
+    "x-source": "For an empty repository, enter the same passphrase again."
+  },
+  "theRepositoryHasBeenUpdatedChoose": "Kho vừa được cập nhật. Hãy chọn lại dự án.",
+  "@theRepositoryHasBeenUpdatedChoose": {
+    "x-source": "The repository has been updated. Choose the story again."
+  },
+  "thisStoryIsAlreadyLinked": "Dự án này đã được liên kết.",
+  "@thisStoryIsAlreadyLinked": {
+    "x-source": "This story is already linked."
+  },
+  "aLocalStoryWithTheSame": "Một dự án cục bộ cùng ID khác với bản trên kho. Cả hai đều được giữ lại.",
+  "@aLocalStoryWithTheSame": {
+    "x-source": "A local story with the same ID differs from the repository version. Both were kept."
+  },
+  "storyIdConflict": "Trùng ID dự án.",
+  "@storyIdConflict": {
+    "x-source": "Story ID conflict."
+  },
+  "theRepositoryIsnTWritableOr": "Kho không cho phép ghi, hoặc ID dự án bị trùng.",
+  "@theRepositoryIsnTWritableOr": {
+    "x-source": "The repository isn’t writable, or the story ID is duplicated."
+  },
+  "theLinkHasChangedChooseAgain": "Liên kết đã thay đổi. Hãy chọn lại.",
+  "@theLinkHasChangedChooseAgain": {
+    "x-source": "The link has changed. Choose again."
+  },
+  "theSharedStoryNameHasChanged": "Tên dự án được chia sẻ đã thay đổi. Hãy kiểm tra trên máy Mac rồi đồng bộ lại.",
+  "@theSharedStoryNameHasChanged": {
+    "x-source": "The shared story name has changed. Check it on your Mac, then sync again."
+  },
+  "thisAccountDoesnTHaveWrite": "Tài khoản này không có quyền ghi. Thay đổi cục bộ của bạn vẫn được giữ.",
+  "@thisAccountDoesnTHaveWrite": {
+    "x-source": "This account doesn’t have write access. Your local changes were kept."
+  },
+  "youDonTHaveWriteAccess": "Bạn không có quyền ghi vào kho.",
+  "@youDonTHaveWriteAccess": {
+    "x-source": "You don’t have write access to the repository."
+  },
+  "publishAStoryFirst": "Hãy xuất bản một dự án trước.",
+  "@publishAStoryFirst": {
+    "x-source": "Publish a story first."
+  },
+  "theBranchDoesnTExist": "Nhánh không tồn tại.",
+  "@theBranchDoesnTExist": {
+    "x-source": "The branch doesn’t exist."
+  },
+  "thisTaskCanTBeEdited": "Không thể sửa công việc này.",
+  "@thisTaskCanTBeEdited": {
+    "x-source": "This task can’t be edited."
+  },
+  "theCollaboratorsHaveChangedChooseAgain": "Danh sách cộng tác viên đã thay đổi. Hãy chọn lại.",
+  "@theCollaboratorsHaveChangedChooseAgain": {
+    "x-source": "The collaborators have changed. Choose again."
+  },
+  "theMainLineNameAlreadyExists": "Tên mạch chính đã tồn tại.",
+  "@theMainLineNameAlreadyExists": {
+    "x-source": "The main line name already exists."
+  },
+  "enterAWorkspacePassphraseOfAt": "Hãy nhập cụm mật khẩu workspace từ 12 ký tự trở lên.",
+  "@enterAWorkspacePassphraseOfAt": {
+    "x-source": "Enter a workspace passphrase of at least 12 characters."
+  },
+  "theWorkspaceExceeds32Mb": "Workspace vượt quá 32 MB.",
+  "@theWorkspaceExceeds32Mb": {
+    "x-source": "The workspace exceeds 32 MB."
+  },
+  "unsupportedEncryptionFormat": "Định dạng mã hoá không được hỗ trợ.",
+  "@unsupportedEncryptionFormat": {
+    "x-source": "Unsupported encryption format."
+  },
+  "thePassphraseIsIncorrectOrThe": "Cụm mật khẩu sai hoặc tệp mã hoá bị hỏng. Không có gì bị thay đổi.",
+  "@thePassphraseIsIncorrectOrThe": {
+    "x-source": "The passphrase is incorrect or the encrypted file is damaged. Nothing was changed."
+  },
+  "unableToUnlockTheLocalWorkspace": "Không mở khoá được workspace cục bộ. Hãy đăng nhập bằng người dùng ban đầu và kiểm tra quyền ổ đĩa. Tệp gốc vẫn được giữ.",
+  "@unableToUnlockTheLocalWorkspace": {
+    "x-source": "Unable to unlock the local workspace. Sign in as the original user and check disk permissions. The original file was kept."
+  },
+  "theLocalWorkspaceFileIsDamaged": "Tệp workspace cục bộ bị hỏng. Tệp gốc vẫn được giữ.",
+  "@theLocalWorkspaceFileIsDamaged": {
+    "x-source": "The local workspace file is damaged. The original file was kept."
+  },
+  "saveFailedCheckDiskSpaceAnd": "Lưu thất bại. Hãy kiểm tra dung lượng ổ đĩa và quyền ghi.",
+  "@saveFailedCheckDiskSpaceAnd": {
+    "x-source": "Save failed. Check disk space and write permissions."
+  },
+  "daypickEncryptedBackup": "Bản sao lưu mã hoá Daypick",
+  "@daypickEncryptedBackup": {
+    "x-source": "Daypick Encrypted Backup"
+  },
+  "theBackupExceeds32Mb": "Bản sao lưu vượt quá 32 MB.",
+  "@theBackupExceeds32Mb": {
+    "x-source": "The backup exceeds 32 MB."
+  },
+  "signInWasCanceledExpiredOr": "Đăng nhập đã bị huỷ, hết hạn, hoặc chưa cấp đủ quyền cần thiết.",
+  "@signInWasCanceledExpiredOr": {
+    "x-source": "Sign-in was canceled, expired, or didn’t grant the required permissions."
+  },
+  "githubCanTStartSignIn": "GitHub hiện không thể bắt đầu đăng nhập.",
+  "@githubCanTStartSignIn": {
+    "x-source": "GitHub can’t start sign-in right now."
+  },
+  "theSignInExpiredTryAgain": "Phiên đăng nhập đã hết hạn. Hãy thử lại.",
+  "@theSignInExpiredTryAgain": {
+    "x-source": "The sign-in expired. Try again."
+  },
+  "theStoryWasRemovedFromThe": "Dự án đã bị gỡ khỏi kho. Bản cục bộ của bạn vẫn được giữ.",
+  "@theStoryWasRemovedFromThe": {
+    "x-source": "The story was removed from the repository. Your local copy was kept."
+  },
+  "theStoryDoesnTMatchThe": "Dự án không khớp với danh mục của kho.",
+  "@theStoryDoesnTMatchThe": {
+    "x-source": "The story doesn’t match the repository catalog."
+  },
+  "theLegacyFullRepositorySnapshotIs": "Snapshot toàn kho theo định dạng cũ chỉ đọc được. Hãy nâng cấp trên máy Mac trước, rồi đồng bộ.",
+  "@theLegacyFullRepositorySnapshotIs": {
+    "x-source": "The legacy full-repository snapshot is read-only. Upgrade on your Mac first, then sync."
+  },
+  "aSignatureMustBe1To": "Chữ ký phải dài từ 1 đến 40 ký tự.",
+  "@aSignatureMustBe1To": {
+    "x-source": "A signature must be 1 to 40 characters."
+  },
+  "theRepositoryAddressHasChangedCheck": "Địa chỉ kho đã thay đổi. Hãy kiểm tra lại.",
+  "@theRepositoryAddressHasChangedCheck": {
+    "x-source": "The repository address has changed. Check it again."
+  },
+  "tooManyCollaborators": "Quá nhiều cộng tác viên.",
+  "@tooManyCollaborators": {
+    "x-source": "Too many collaborators."
+  },
+  "onlyRepositoryAdminsCanInviteMembers": "Chỉ quản trị viên của kho mới mời được thành viên.",
+  "@onlyRepositoryAdminsCanInviteMembers": {
+    "x-source": "Only repository admins can invite members."
+  },
+  "thisUserAlreadyHasRepositoryAccess": "Người dùng này đã có quyền truy cập kho. Vai trò của họ không bị thay đổi.",
+  "@thisUserAlreadyHasRepositoryAccess": {
+    "x-source": "This user already has repository access. Their role was not changed."
+  },
+  "theSyncBranchContainsOtherFiles": "Nhánh đồng bộ chứa tệp khác hoặc không đúng định dạng. Thao tác đã dừng.",
+  "@theSyncBranchContainsOtherFiles": {
+    "x-source": "The sync branch contains other files or doesn’t match the expected format. The operation was stopped."
+  },
+  "theRepositoryHasChangedSyncAgain": "Kho đã thay đổi. Hãy đồng bộ lại.",
+  "@theRepositoryHasChangedSyncAgain": {
+    "x-source": "The repository has changed. Sync again."
+  },
+  "theInvitationHasChanged": "Lời mời đã thay đổi.",
+  "@theInvitationHasChanged": {
+    "x-source": "The invitation has changed."
+  },
+  "yourGithubSignInHasExpired": "Phiên đăng nhập GitHub đã hết hạn. Hãy đăng nhập lại.",
+  "@yourGithubSignInHasExpired": {
+    "x-source": "Your GitHub sign-in has expired. Sign in again."
+  },
+  "githubDeniedAccessCheckPermissionsOrganization": "GitHub từ chối truy cập. Hãy kiểm tra quyền, việc cấp quyền cho tổ chức hoặc giới hạn số lượt gọi.",
+  "@githubDeniedAccessCheckPermissionsOrganization": {
+    "x-source": "GitHub denied access. Check permissions, organization authorization or rate limits."
+  },
+  "repositoryNotFoundOrYouDon": "Không tìm thấy kho, hoặc bạn không có quyền đọc.",
+  "@repositoryNotFoundOrYouDon": {
+    "x-source": "Repository not found, or you don’t have read access."
+  },
+  "theRepositoryIsnTInitializedOr": "Kho chưa được khởi tạo hoặc đã thay đổi. Với kho trống, hãy thêm README trước.",
+  "@theRepositoryIsnTInitializedOr": {
+    "x-source": "The repository isn’t initialized or has changed. For an empty repository, add a README first."
+  },
+  "theRepositoryHasBeenUpdatedOr": "Kho vừa được cập nhật hoặc thao tác không khả dụng. Hãy làm mới rồi thử lại.",
+  "@theRepositoryHasBeenUpdatedOr": {
+    "x-source": "The repository has been updated or the action isn’t available. Refresh and try again."
+  },
+  "tooManyGithubRequestsTryAgain": "Quá nhiều yêu cầu tới GitHub. Hãy thử lại sau.",
+  "@tooManyGithubRequestsTryAgain": {
+    "x-source": "Too many GitHub requests. Try again later."
+  },
+  "unableToReachGithubCheckYour": "Không kết nối được GitHub. Hãy kiểm tra mạng và địa chỉ kho, rồi thử lại sau.",
+  "@unableToReachGithubCheckYour": {
+    "x-source": "Unable to reach GitHub. Check your network and the repository address, then try again later."
+  },
+  "githubRequestFailedHttp": "Yêu cầu GitHub thất bại (HTTP {statusCode}).",
+  "@githubRequestFailedHttp": {
+    "x-source": "GitHub request failed (HTTP {statusCode})."
+  },
+  "signInToGithubFirst": "Hãy đăng nhập GitHub trước.",
+  "@signInToGithubFirst": {
+    "x-source": "Sign in to GitHub first."
+  },
+  "theListIsTooLongManage": "Danh sách quá dài. Hãy quản lý trên GitHub.",
+  "@theListIsTooLongManage": {
+    "x-source": "The list is too long. Manage it on GitHub."
+  },
+  "theStoryDataIsIncompleteOr": "Dữ liệu dự án không đầy đủ hoặc sai định dạng. Thao tác đã dừng.",
+  "@theStoryDataIsIncompleteOr": {
+    "x-source": "The story data is incomplete or in an incompatible format. The operation was stopped."
+  },
+  "aValueIsOutsideTheCompatible": "Có giá trị nằm ngoài phạm vi tương thích. Không có gì bị thay đổi.",
+  "@aValueIsOutsideTheCompatible": {
+    "x-source": "A value is outside the compatible range. Nothing was changed."
+  }
+}
