@@ -160,3 +160,7 @@ A local backup contains both local and shared stories. Restoring a full backup d
 The local working files are stored as plain text in `~/Library/Application Support/Daypick/`. You can find them through "File" → "Show Data Folder in Finder". To move to another computer, use an encrypted backup or repository sync.
 
 For more, see the [Daypick manual](MACOS.md), including multi-person assignment, change attribution and handling sync conflicts.
+
+## Flutter version
+
+The `flutter/` folder holds a Flutter port of the app for Windows and macOS desktop. It reads and writes the same encrypted backups and GitHub sync repositories as the native Mac app and the Windows preview. See [flutter/README.md](flutter/README.md) to set it up and run it.
