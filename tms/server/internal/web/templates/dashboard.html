@@ -1,0 +1,37 @@
+{{define "content"}}
+{{$p := .Project}}
+<h1>{{$p.Name}} <span class="muted">· {{.Data.Keys}} chuỗi · nguồn {{$p.SourceLocale}}</span></h1>
+<section class="grid">
+{{range .Data.Stats}}
+  <div class="card stat">
+    <div class="row"><strong>{{.Locale.Name}}</strong><span class="muted">{{.Locale.Code}}</span></div>
+    <meter min="0" max="100" value="{{.Percent}}"></meter>
+    <div class="big">{{.Percent}}%</div>
+    <ul class="counts">
+      <li><a href="/p/{{$p.Slug}}/strings?locale={{.Locale.Code}}&filter=approved">Đã duyệt <b>{{.Approved}}</b></a></li>
+      <li><a href="/p/{{$p.Slug}}/strings?locale={{.Locale.Code}}&filter=pending">Chờ duyệt <b>{{.Pending}}</b></a></li>
+      <li><a href="/p/{{$p.Slug}}/strings?locale={{.Locale.Code}}&filter=missing">Chưa dịch <b>{{.Missing}}</b></a></li>
+      <li><a href="/p/{{$p.Slug}}/strings?locale={{.Locale.Code}}&filter=outdated">Nguồn đã đổi <b>{{.Outdated}}</b></a></li>
+      <li><a href="/p/{{$p.Slug}}/strings?locale={{.Locale.Code}}&filter=rejected">Bị trả lại <b>{{.Rejected}}</b></a></li>
+      <li {{if .Violations}}class="bad"{{end}}><a href="/p/{{$p.Slug}}/strings?locale={{.Locale.Code}}&filter=violations">Vi phạm <b>{{.Violations}}</b></a></li>
+    </ul>
+  </div>
+{{end}}
+</section>
+<div class="cols">
+<section>
+  <h2>Bản phát hành gần đây <a class="small" href="/p/{{$p.Slug}}/releases">tất cả</a></h2>
+  {{if not .Data.Releases}}<p class="muted">Chưa có.</p>{{end}}
+  <table>
+  {{range .Data.Releases}}<tr><td><a href="/p/{{$p.Slug}}/releases/{{.AppVersion}}">{{.AppVersion}}</a></td>
+    <td>{{if .Distributed}}<span class="tag approved">Đã phân phối</span> {{timep .DistributedAt}}{{else}}<span class="tag pending">Nháp</span>{{end}}</td></tr>{{end}}
+  </table>
+</section>
+<section>
+  <h2>Hoạt động <a class="small" href="/p/{{$p.Slug}}/activity">tất cả</a></h2>
+  <table class="activity">
+  {{range .Data.Activity}}<tr><td class="nowrap muted">{{time .At}}</td><td>{{.User}}</td><td>{{.Details}}</td></tr>{{end}}
+  </table>
+</section>
+</div>
+{{end}}

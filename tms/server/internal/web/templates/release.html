@@ -1,0 +1,77 @@
+{{define "content"}}
+{{$p := .Project}}{{$d := .Data}}{{$r := $d.Release}}
+<p><a href="/p/{{$p.Slug}}/releases">← Phát hành</a></p>
+<h1>Bản {{$r.AppVersion}}
+  {{if $r.Distributed}}<span class="tag approved">Đã phân phối</span>{{else}}<span class="tag pending">Nháp</span>{{end}}</h1>
+<p class="muted small">Tạo bởi {{$r.CreatedBy}} · {{time $r.CreatedAt}}{{if $r.Distributed}} · phân phối bởi {{$r.DistributedBy}} · {{timep $r.DistributedAt}}{{end}}</p>
+{{with $r.Notes}}<p class="desc">{{.}}</p>{{end}}
+
+{{if $r.Distributed}}
+<div class="card">
+  <h2>Tệp dịch</h2>
+  <p class="row">
+    <a class="button primary" href="/p/{{$p.Slug}}/releases/{{$r.AppVersion}}/l10n.zip">Tải tất cả (.zip)</a>
+    {{range $d.Files}}<a class="button" href="/p/{{$p.Slug}}/releases/{{$r.AppVersion}}/files/{{.}}">{{.}}</a>{{end}}
+  </p>
+  <p class="small muted">Tệp zip chứa <code>l10n.yaml</code> và <code>lib/l10n/app_*.arb</code> cho <code>flutter gen-l10n</code>. Tệp chỉ có mã ngôn ngữ (vd. <code>app_zh.arb</code>) là bản dự phòng mà gen-l10n yêu cầu.</p>
+</div>
+<h2>Nội dung đã phân phối ({{len $d.Contents}} chuỗi)</h2>
+<table class="strings">
+  <thead><tr><th>Khoá</th><th>Bản gốc ({{$p.SourceLocale}})</th>{{range $d.Locales}}<th>{{.Name}} <span class="muted small">{{.Code}}</span></th>{{end}}</tr></thead>
+  <tbody>
+  {{range $d.Contents}}
+  <tr><td class="key">{{.Key}}</td><td>{{.Source}}</td>{{range .Texts}}<td>{{if .}}{{.}}{{else}}<span class="muted small">(bản gốc)</span>{{end}}</td>{{end}}</tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<div class="cols">
+<section>
+  {{with $d.Plan}}
+  {{if .Problems}}
+  <div class="card">
+    <h2 class="bad">Bản dịch đã duyệt vi phạm ràng buộc ({{len .Problems}})</h2>
+    <table>
+      <thead><tr><th>Khoá</th><th>Ngôn ngữ</th><th>Bản dịch</th><th>Lỗi</th></tr></thead>
+      {{range .Problems}}
+      <tr><td><a class="key" href="/p/{{$p.Slug}}/keys/{{.KeyID}}?locale={{.Locale}}">{{.Key}}</a></td><td>{{.Locale}}</td>
+        <td>{{.Text}} <span class="muted small">v{{.Version}}</span></td><td>{{range .Messages}}<div class="violation">{{.}}</div>{{end}}</td></tr>
+      {{end}}
+    </table>
+  </div>
+  {{end}}
+  {{end}}
+</section>
+<aside>
+  {{template "plan" $d.Plan}}
+  {{if .User.Role.CanOperate}}
+  <form method="post" action="/p/{{$p.Slug}}/releases/{{$r.AppVersion}}/distribute" class="card stack"
+    data-confirm="Phân phối {{$r.AppVersion}}? Nội dung sẽ được cố định và không đổi được nữa.">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <h2>Phân phối</h2>
+    <p class="small muted">Cố định bản gốc hiện tại và bản dịch đã duyệt mới nhất của mỗi ngôn ngữ vào bản {{$r.AppVersion}}. Mỗi phiên bản được chọn sẽ ghi nhận đã phân phối trong {{$r.AppVersion}}.</p>
+    <button class="primary" {{if $d.Plan.Blocked}}disabled{{end}}>Phân phối {{$r.AppVersion}}</button>
+  </form>
+  {{end}}
+</aside>
+</div>
+{{end}}
+{{end}}
+{{define "plan"}}
+<div class="card">
+  <h2>Nếu phân phối bây giờ</h2>
+  <p class="small muted">{{.Keys}} chuỗi đang dùng.</p>
+  <table>
+    <thead><tr><th>Ngôn ngữ</th><th>Đã duyệt</th><th>Nguồn đã đổi</th><th>Dùng bản gốc</th></tr></thead>
+    {{range .Locales}}
+    <tr><td>{{.Locale.Name}} <span class="muted small">{{.Locale.Code}}</span></td>
+      <td><b>{{.Approved}}</b> <span class="small muted">({{.Percent}}%)</span></td><td>{{.Outdated}}</td><td>{{.Fallback}}</td></tr>
+    {{end}}
+  </table>
+  {{if .Blocked}}
+  <p class="bad"><b>Bị chặn:</b> {{len .Problems}} bản dịch đã duyệt vi phạm ràng buộc hiện tại. Sửa hoặc dịch lại trước khi phân phối.</p>
+  {{else}}
+  <p class="ok small">Không có bản dịch đã duyệt nào vi phạm ràng buộc.</p>
+  {{end}}
+</div>
+{{end}}

@@ -1,0 +1,1726 @@
+{
+  "@@locale": "en",
+  "board": "Board",
+  "@board": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:23"
+    ]
+  },
+  "branches": "Branches",
+  "@branches": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:24"
+    ]
+  },
+  "heatmap": "Heatmap",
+  "@heatmap": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:25"
+    ]
+  },
+  "calendar": "Calendar",
+  "@calendar": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:26"
+    ]
+  },
+  "high": "High",
+  "@high": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:29"
+    ]
+  },
+  "medium": "Medium",
+  "@medium": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:29"
+    ]
+  },
+  "low": "Low",
+  "@low": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:29"
+    ]
+  },
+  "toDo": "To Do",
+  "@toDo": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:30"
+    ]
+  },
+  "inProgress": "In Progress",
+  "@inProgress": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:30"
+    ]
+  },
+  "done": "Done",
+  "@done": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:30",
+      "lib/presentation/dialogs/backup_dialogs.dart:45"
+    ]
+  },
+  "defaultMainLine": "Default main line",
+  "@defaultMainLine": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:154"
+    ]
+  },
+  "theActionWasnTCompletedCheck": "The action wasn’t completed. Check the data format and your network, then try again.",
+  "@theActionWasnTCompletedCheck": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:224"
+    ]
+  },
+  "verifyingAssignees": "Verifying assignees…",
+  "@verifyingAssignees": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:271"
+    ]
+  },
+  "gettingASignInCode": "Getting a sign-in code…",
+  "@gettingASignInCode": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:282"
+    ]
+  },
+  "loadingInvitations": "Loading invitations…",
+  "@loadingInvitations": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:288"
+    ]
+  },
+  "acceptingInvitation": "Accepting invitation…",
+  "@acceptingInvitation": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:291"
+    ]
+  },
+  "working": "Working…",
+  "@working": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:291",
+      "lib/presentation/dialogs/panel.dart:117"
+    ]
+  },
+  "creatingRepository": "Creating repository…",
+  "@creatingRepository": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:294"
+    ]
+  },
+  "verifyingRepositoryAndPassphrase": "Verifying repository and passphrase…",
+  "@verifyingRepositoryAndPassphrase": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:299"
+    ]
+  },
+  "readingTheEncryptedStoryCatalog": "Reading the encrypted story catalog…",
+  "@readingTheEncryptedStoryCatalog": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:304"
+    ]
+  },
+  "decryptingAndJoining": "Decrypting and joining…",
+  "@decryptingAndJoining": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:308"
+    ]
+  },
+  "publishing": "Publishing…",
+  "@publishing": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:312"
+    ]
+  },
+  "syncing": "Syncing “{name}”…",
+  "@syncing": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:316"
+    ]
+  },
+  "synced": "“{name}” synced",
+  "@synced": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:317"
+    ]
+  },
+  "loadingCollaborators": "Loading collaborators…",
+  "@loadingCollaborators": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:320"
+    ]
+  },
+  "sendingInvitation": "Sending invitation…",
+  "@sendingInvitation": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:324"
+    ]
+  },
+  "savingSignatureEncrypted": "Saving signature, encrypted…",
+  "@savingSignatureEncrypted": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:327"
+    ]
+  },
+  "processingTheEncryptedBackup": "Processing the encrypted backup…",
+  "@processingTheEncryptedBackup": {
+    "x-used": [
+      "lib/presentation/controllers/workspace_controller.dart:338"
+    ]
+  },
+  "signInToGithub": "Sign in to GitHub",
+  "@signInToGithub": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:18",
+      "lib/presentation/pages/home_page.dart:148"
+    ]
+  },
+  "continueLabel": "Continue",
+  "@continueLabel": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:19"
+    ]
+  },
+  "signInThroughYourSystemBrowser": "Sign in through your system browser. Daypick will request permission to read and write repositories and to read organization information, for encrypted sync, invitations and task assignment.",
+  "@signInThroughYourSystemBrowser": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:22"
+    ]
+  },
+  "signingInDoesNotUploadYour": "Signing in does not upload your local stories.",
+  "@signingInDoesNotUploadYour": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:26"
+    ]
+  },
+  "signedInToGithub": "Signed in to GitHub",
+  "@signedInToGithub": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:50"
+    ]
+  },
+  "confirmSignInOnGithub": "Confirm sign-in on GitHub",
+  "@confirmSignInOnGithub": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:64"
+    ]
+  },
+  "enterTheCodeBelowInYour": "Enter the code below in your browser. Don’t share it with anyone.",
+  "@enterTheCodeBelowInYour": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:66"
+    ]
+  },
+  "openTheGithubAuthorizationPage": "Open the GitHub authorization page",
+  "@openTheGithubAuthorizationPage": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:73"
+    ]
+  },
+  "waitingForAuthorization": "Waiting for authorization…",
+  "@waitingForAuthorization": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:74"
+    ]
+  },
+  "receivedInvitations": "Received Invitations",
+  "@receivedInvitations": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:96",
+      "lib/presentation/dialogs/account_dialogs.dart:137",
+      "lib/presentation/dialogs/repository_dialogs.dart:34"
+    ]
+  },
+  "allRepositories": "All repositories",
+  "@allRepositories": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:100"
+    ]
+  },
+  "connected": "{count} connected",
+  "@connected": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:100"
+    ]
+  },
+  "reVerifyGithub": "Re-verify GitHub",
+  "@reVerifyGithub": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:104"
+    ]
+  },
+  "signOut": "Sign out",
+  "@signOut": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:109",
+      "lib/presentation/dialogs/account_dialogs.dart:117"
+    ]
+  },
+  "signOutOfGithub": "Sign out of GitHub",
+  "@signOutOfGithub": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:114"
+    ]
+  },
+  "removeTheCurrentSignInRepository": "Remove the current sign-in, repository passphrases and shared stories on this computer? Your private local stories and GitHub repositories will be kept.",
+  "@removeTheCurrentSignInRepository": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:116"
+    ]
+  },
+  "noRepositoryInvitations": "No repository invitations",
+  "@noRepositoryInvitations": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:139"
+    ]
+  },
+  "from": "From @{from}",
+  "@from": {
+    "placeholders": {
+      "from": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:142"
+    ]
+  },
+  "acceptInvitation": "Accept invitation",
+  "@acceptInvitation": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:155"
+    ]
+  },
+  "invitationFromAfterAcceptingYouStill": "Invitation from @{from}. After accepting, you still need to enter the repository passphrase and choose a story to join.",
+  "@invitationFromAfterAcceptingYouStill": {
+    "placeholders": {
+      "from": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:158"
+    ]
+  },
+  "declineInvitation": "Decline invitation",
+  "@declineInvitation": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:164",
+      "lib/presentation/dialogs/account_dialogs.dart:169"
+    ]
+  },
+  "decline": "Decline",
+  "@decline": {
+    "x-used": [
+      "lib/presentation/dialogs/account_dialogs.dart:171"
+    ]
+  },
+  "encryptedBackup": "Encrypted Backup",
+  "@encryptedBackup": {
+    "x-used": [
+      "lib/presentation/dialogs/backup_dialogs.dart:13",
+      "lib/presentation/pages/home_page.dart:147"
+    ]
+  },
+  "exportAllStories": "Export all stories",
+  "@exportAllStories": {
+    "x-used": [
+      "lib/presentation/dialogs/backup_dialogs.dart:15"
+    ]
+  },
+  "saveAsADaypickEncFile": "Save as a Daypick .enc file",
+  "@saveAsADaypickEncFile": {
+    "x-used": [
+      "lib/presentation/dialogs/backup_dialogs.dart:15"
+    ]
+  },
+  "importEncryptedBackup": "Import encrypted backup",
+  "@importEncryptedBackup": {
+    "x-used": [
+      "lib/presentation/dialogs/backup_dialogs.dart:19"
+    ]
+  },
+  "compatibleWithLocalEncryptedBackupsFrom": "Compatible with local encrypted backups from the Mac app",
+  "@compatibleWithLocalEncryptedBackupsFrom": {
+    "x-used": [
+      "lib/presentation/dialogs/backup_dialogs.dart:19"
+    ]
+  },
+  "exportEncryptedBackup": "Export Encrypted Backup",
+  "@exportEncryptedBackup": {
+    "x-used": [
+      "lib/presentation/dialogs/backup_dialogs.dart:31"
+    ]
+  },
+  "importFromBackup": "Import from Backup",
+  "@importFromBackup": {
+    "x-used": [
+      "lib/presentation/dialogs/backup_dialogs.dart:31"
+    ]
+  },
+  "passphrase": "Passphrase",
+  "@passphrase": {
+    "x-used": [
+      "lib/presentation/dialogs/backup_dialogs.dart:33"
+    ]
+  },
+  "confirmPassphrase": "Confirm passphrase",
+  "@confirmPassphrase": {
+    "x-used": [
+      "lib/presentation/dialogs/backup_dialogs.dart:34"
+    ]
+  },
+  "allStoriesWillBeExportedWithout": "All stories will be exported, without account credentials.",
+  "@allStoriesWillBeExportedWithout": {
+    "x-used": [
+      "lib/presentation/dialogs/backup_dialogs.dart:37"
+    ]
+  },
+  "onlyStoriesThatDonTExist": "Only stories that don’t exist on this computer will be added. If any ID is duplicated, the whole import is canceled.",
+  "@onlyStoriesThatDonTExist": {
+    "x-used": [
+      "lib/presentation/dialogs/backup_dialogs.dart:38"
+    ]
+  },
+  "chooseFile": "Choose File",
+  "@chooseFile": {
+    "x-used": [
+      "lib/presentation/dialogs/backup_dialogs.dart:39"
+    ]
+  },
+  "thePassphrasesDonTMatch": "The passphrases don’t match",
+  "@thePassphrasesDonTMatch": {
+    "x-used": [
+      "lib/presentation/dialogs/backup_dialogs.dart:41"
+    ]
+  },
+  "close": "Close",
+  "@close": {
+    "x-used": [
+      "lib/presentation/dialogs/panel.dart:95"
+    ]
+  },
+  "cancel": "Cancel",
+  "@cancel": {
+    "x-used": [
+      "lib/presentation/dialogs/panel.dart:115"
+    ]
+  },
+  "required": "{label}: required.",
+  "@required": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/dialogs/panel.dart:158"
+    ]
+  },
+  "atLeastCharacters": "{label}: at least {minLength} characters.",
+  "@atLeastCharacters": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "minLength": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/dialogs/panel.dart:160"
+    ]
+  },
+  "linkRepository": "Link Repository",
+  "@linkRepository": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:18",
+      "lib/presentation/dialogs/story_dialogs.dart:58",
+      "lib/presentation/dialogs/task_editor.dart:167",
+      "lib/presentation/pages/home_page.dart:146"
+    ]
+  },
+  "connected2": "Connected",
+  "@connected2": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:21"
+    ]
+  },
+  "connectedReadOnly": "Connected · Read-only",
+  "@connectedReadOnly": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:21"
+    ]
+  },
+  "connectAnotherRepository": "Connect another repository",
+  "@connectAnotherRepository": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:25"
+    ]
+  },
+  "enterTheRepositoryAddressAndWorkspace": "Enter the repository address and workspace passphrase",
+  "@enterTheRepositoryAddressAndWorkspace": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:26"
+    ]
+  },
+  "createPrivateRepository": "Create private repository",
+  "@createPrivateRepository": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:30",
+      "lib/presentation/dialogs/repository_dialogs.dart:46"
+    ]
+  },
+  "createdUnderYourGithubAccount": "Created under your GitHub account",
+  "@createdUnderYourGithubAccount": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:30"
+    ]
+  },
+  "repositoryName": "Repository name",
+  "@repositoryName": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:47"
+    ]
+  },
+  "thisCreatesAPrivateRepositoryWith": "This creates a private repository with a README. No stories will be uploaded.",
+  "@thisCreatesAPrivateRepositoryWith": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:48"
+    ]
+  },
+  "create": "Create",
+  "@create": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:49",
+      "lib/presentation/dialogs/story_dialogs.dart:20"
+    ]
+  },
+  "connectGithubRepository": "Connect GitHub Repository",
+  "@connectGithubRepository": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:62"
+    ]
+  },
+  "ownerRepository": "Owner / repository",
+  "@ownerRepository": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:64"
+    ]
+  },
+  "workspacePassphrase": "Workspace passphrase",
+  "@workspacePassphrase": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:65"
+    ]
+  },
+  "enterAgainWhenSettingUpFor": "Enter again when setting up for the first time",
+  "@enterAgainWhenSettingUpFor": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:66"
+    ]
+  },
+  "forARepositoryThatIsAlready": "For a repository that is already synced, use the same passphrase as on your Mac. For a new repository, set a separate passphrase of at least 12 characters and keep it safe.",
+  "@forARepositoryThatIsAlready": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:69"
+    ]
+  },
+  "connect": "Connect",
+  "@connect": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:70"
+    ]
+  },
+  "chooseStory": "Choose Story",
+  "@chooseStory": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:85",
+      "lib/presentation/dialogs/repository_dialogs.dart:127"
+    ]
+  },
+  "joinAnExistingStoryOrPublish": "Join an existing story or publish the current one",
+  "@joinAnExistingStoryOrPublish": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:85"
+    ]
+  },
+  "collaboratorsAndMySignature": "Collaborators and My Signature",
+  "@collaboratorsAndMySignature": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:89"
+    ]
+  },
+  "disconnect": "Disconnect",
+  "@disconnect": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:94",
+      "lib/presentation/dialogs/repository_dialogs.dart:99",
+      "lib/presentation/dialogs/repository_dialogs.dart:102"
+    ]
+  },
+  "storiesFromWillBeKeptAs": "Stories from {name} will be kept as local copies. Later changes will no longer sync, and nothing is deleted from the remote.",
+  "@storiesFromWillBeKeptAs": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:101"
+    ]
+  },
+  "privateRepository": "private repository",
+  "@privateRepository": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:123"
+    ]
+  },
+  "publicRepository": "public repository",
+  "@publicRepository": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:123"
+    ]
+  },
+  "noStoriesAvailableToJoin": "No stories available to join",
+  "@noStoriesAvailableToJoin": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:130"
+    ]
+  },
+  "joinStory": "Join story · {id}",
+  "@joinStory": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:132"
+    ]
+  },
+  "joinStory2": "Join Story",
+  "@joinStory2": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:137"
+    ]
+  },
+  "joinFromNoOtherStoriesWill": "Join “{name}” from {repo}? No other stories will be uploaded.",
+  "@joinFromNoOtherStoriesWill": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "repo": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:138"
+    ]
+  },
+  "join": "Join",
+  "@join": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:139"
+    ]
+  },
+  "storyJoined": "Story joined",
+  "@storyJoined": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:142"
+    ]
+  },
+  "publish": "Publish “{name}”",
+  "@publish": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:147"
+    ]
+  },
+  "shareAllMainLinesBranchesTasks": "Share all main lines, branches, tasks and history of this story, encrypted",
+  "@shareAllMainLinesBranchesTasks": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:148"
+    ]
+  },
+  "confirmSharing": "Confirm Sharing",
+  "@confirmSharing": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:153"
+    ]
+  },
+  "publishAllMainLinesBranchesTasks": "Publish all main lines, branches, tasks and history of “{name}”, encrypted, to the {visibility} {repo}. Members with the passphrase and repository access can read it.",
+  "@publishAllMainLinesBranchesTasks": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "visibility": {
+        "type": "String"
+      },
+      "repo": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:155"
+    ]
+  },
+  "publish2": "Publish",
+  "@publish2": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:156"
+    ]
+  },
+  "currentStoryPublished": "Current story published",
+  "@currentStoryPublished": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:159"
+    ]
+  },
+  "theLegacyFormatIsReadOnly": "The legacy format is read-only. Upgrade the snapshot on your Mac first.",
+  "@theLegacyFormatIsReadOnly": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:163"
+    ]
+  },
+  "collaborators": "Collaborators",
+  "@collaborators": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:183"
+    ]
+  },
+  "saveSignature": "Save signature",
+  "@saveSignature": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:184"
+    ]
+  },
+  "enterASignature": "Enter a signature.",
+  "@enterASignature": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:187"
+    ]
+  },
+  "signatureSaved": "Signature saved",
+  "@signatureSaved": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:190"
+    ]
+  },
+  "mySignatureSharedInTheRepository": "My signature · shared in the repository once saved",
+  "@mySignatureSharedInTheRepository": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:201"
+    ]
+  },
+  "members": "Members · {count}",
+  "@members": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:204"
+    ]
+  },
+  "inviteCollaborator": "Invite collaborator",
+  "@inviteCollaborator": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:218",
+      "lib/presentation/dialogs/repository_dialogs.dart:232"
+    ]
+  },
+  "githubUsername": "GitHub username",
+  "@githubUsername": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:233"
+    ]
+  },
+  "inviteACollaboratorWithWriteAccess": "Invite a collaborator with write access to {repo}.",
+  "@inviteACollaboratorWithWriteAccess": {
+    "placeholders": {
+      "repo": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:234"
+    ]
+  },
+  "reviewInvitation": "Review invitation",
+  "@reviewInvitation": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:235"
+    ]
+  },
+  "sendInvitation": "Send Invitation",
+  "@sendInvitation": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:242"
+    ]
+  },
+  "grantWriteAccessTo": "Grant @{login} write access to {repo}?",
+  "@grantWriteAccessTo": {
+    "placeholders": {
+      "login": {
+        "type": "String"
+      },
+      "repo": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:243"
+    ]
+  },
+  "send": "Send",
+  "@send": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:244"
+    ]
+  },
+  "invitationSent": "Invitation sent",
+  "@invitationSent": {
+    "x-used": [
+      "lib/presentation/dialogs/repository_dialogs.dart:247"
+    ]
+  },
+  "name": "Name",
+  "@name": {
+    "x-used": [
+      "lib/presentation/dialogs/story_dialogs.dart:19"
+    ]
+  },
+  "switchStory": "Switch Story",
+  "@switchStory": {
+    "x-used": [
+      "lib/presentation/dialogs/story_dialogs.dart:43"
+    ]
+  },
+  "shared": "Shared · {state}",
+  "@shared": {
+    "placeholders": {
+      "state": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/dialogs/story_dialogs.dart:48"
+    ]
+  },
+  "localStory": "Local story",
+  "@localStory": {
+    "x-used": [
+      "lib/presentation/dialogs/story_dialogs.dart:48"
+    ]
+  },
+  "newLocalStory": "New local story",
+  "@newLocalStory": {
+    "x-used": [
+      "lib/presentation/dialogs/story_dialogs.dart:54"
+    ]
+  },
+  "newStory": "New Story",
+  "@newStory": {
+    "x-used": [
+      "lib/presentation/dialogs/story_dialogs.dart:56"
+    ]
+  },
+  "red": "Red",
+  "@red": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:16"
+    ]
+  },
+  "orange": "Orange",
+  "@orange": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:17"
+    ]
+  },
+  "yellow": "Yellow",
+  "@yellow": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:18"
+    ]
+  },
+  "green": "Green",
+  "@green": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:19"
+    ]
+  },
+  "teal": "Teal",
+  "@teal": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:20"
+    ]
+  },
+  "blue": "Blue",
+  "@blue": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:21"
+    ]
+  },
+  "purple": "Purple",
+  "@purple": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:22"
+    ]
+  },
+  "pink": "Pink",
+  "@pink": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:23"
+    ]
+  },
+  "taskDetails": "Task details",
+  "@taskDetails": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:62"
+    ]
+  },
+  "newTask": "New task",
+  "@newTask": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:62",
+      "lib/presentation/pages/home_page.dart:308"
+    ]
+  },
+  "saveChanges": "Save changes",
+  "@saveChanges": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:63"
+    ]
+  },
+  "createTask": "Create task",
+  "@createTask": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:63"
+    ]
+  },
+  "mainLine": "Main line",
+  "@mainLine": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:104"
+    ]
+  },
+  "taskName": "Task name",
+  "@taskName": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:111"
+    ]
+  },
+  "whatNeedsToBeDone": "What needs to be done?",
+  "@whatNeedsToBeDone": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:111"
+    ]
+  },
+  "branch": "Branch",
+  "@branch": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:117",
+      "lib/presentation/views/graph_view.dart:38"
+    ]
+  },
+  "status": "Status",
+  "@status": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:129"
+    ]
+  },
+  "noDeadline": "No deadline",
+  "@noDeadline": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:141",
+      "lib/presentation/views/task_card.dart:96"
+    ]
+  },
+  "priority": "Priority",
+  "@priority": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:147",
+      "lib/presentation/pages/home_page.dart:301"
+    ]
+  },
+  "notes": "Notes",
+  "@notes": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:162"
+    ]
+  },
+  "addMoreDetails": "Add more details",
+  "@addMoreDetails": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:162"
+    ]
+  },
+  "assignees": "Assignees",
+  "@assignees": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:166"
+    ]
+  },
+  "chooseCollaborators": "Choose collaborators",
+  "@chooseCollaborators": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:167"
+    ]
+  },
+  "saveTheTaskFirstThenLink": "Save the task first, then link a repository from the lower left.",
+  "@saveTheTaskFirstThenLink": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:169"
+    ]
+  },
+  "noAssignees": "No assignees",
+  "@noAssignees": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:182"
+    ]
+  },
+  "tagName": "Tag name",
+  "@tagName": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:213"
+    ]
+  },
+  "color": "Color",
+  "@color": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:224"
+    ]
+  },
+  "addTag": "Add tag",
+  "@addTag": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:233"
+    ]
+  },
+  "newBranchFromTask": "New branch from task",
+  "@newBranchFromTask": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:257",
+      "lib/presentation/dialogs/task_editor.dart:259"
+    ]
+  },
+  "deleteTask": "Delete task",
+  "@deleteTask": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:262",
+      "lib/presentation/dialogs/task_editor.dart:267"
+    ]
+  },
+  "otherCollaboratorsWillBeAffectedAfter": " Other collaborators will be affected after syncing.",
+  "@otherCollaboratorsWillBeAffectedAfter": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:268"
+    ]
+  },
+  "delete": "Delete “{title}”?{link}",
+  "@delete": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "link": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:268"
+    ]
+  },
+  "delete2": "Delete",
+  "@delete2": {
+    "x-used": [
+      "lib/presentation/dialogs/task_editor.dart:269"
+    ]
+  },
+  "mainLinesAndBranches": "Main lines and branches",
+  "@mainLinesAndBranches": {
+    "x-used": [
+      "lib/presentation/pages/home_page.dart:114"
+    ]
+  },
+  "newMainLine": "New main line",
+  "@newMainLine": {
+    "x-used": [
+      "lib/presentation/pages/home_page.dart:115"
+    ]
+  },
+  "newMainLine2": "New Main Line",
+  "@newMainLine2": {
+    "x-used": [
+      "lib/presentation/pages/home_page.dart:115"
+    ]
+  },
+  "newBranch": "New Branch",
+  "@newBranch": {
+    "x-used": [
+      "lib/presentation/pages/home_page.dart:139"
+    ]
+  },
+  "newBranch2": "New branch",
+  "@newBranch2": {
+    "x-used": [
+      "lib/presentation/pages/home_page.dart:141"
+    ]
+  },
+  "toggleAppearance": "Toggle appearance",
+  "@toggleAppearance": {
+    "x-used": [
+      "lib/presentation/pages/home_page.dart:257"
+    ]
+  },
+  "syncPending": "Sync pending",
+  "@syncPending": {
+    "x-used": [
+      "lib/presentation/pages/home_page.dart:258"
+    ]
+  },
+  "sync": "Sync",
+  "@sync": {
+    "x-used": [
+      "lib/presentation/pages/home_page.dart:258"
+    ]
+  },
+  "shared2": "Shared",
+  "@shared2": {
+    "x-used": [
+      "lib/presentation/pages/home_page.dart:288"
+    ]
+  },
+  "local": "Local",
+  "@local": {
+    "x-used": [
+      "lib/presentation/pages/home_page.dart:288"
+    ]
+  },
+  "done2": "{done} / {count} done",
+  "@done2": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "count": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/pages/home_page.dart:292"
+    ]
+  },
+  "allPriorities": "All priorities",
+  "@allPriorities": {
+    "x-used": [
+      "lib/presentation/pages/home_page.dart:303"
+    ]
+  },
+  "priority2": "{priorityNames} priority",
+  "@priority2": {
+    "placeholders": {
+      "priorityNames": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/presentation/pages/home_page.dart:303",
+      "lib/presentation/views/task_card.dart:68"
+    ]
+  },
+  "searchTasks": "Search tasks",
+  "@searchTasks": {
+    "x-used": [
+      "lib/presentation/pages/home_page.dart:346"
+    ]
+  },
+  "addTask": "Add task",
+  "@addTask": {
+    "x-used": [
+      "lib/presentation/views/board_view.dart:61",
+      "lib/presentation/views/board_view.dart:76"
+    ]
+  },
+  "january": "January",
+  "@january": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:10"
+    ]
+  },
+  "february": "February",
+  "@february": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:10"
+    ]
+  },
+  "march": "March",
+  "@march": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:10"
+    ]
+  },
+  "april": "April",
+  "@april": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:10"
+    ]
+  },
+  "may": "May",
+  "@may": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:10"
+    ]
+  },
+  "june": "June",
+  "@june": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:10"
+    ]
+  },
+  "july": "July",
+  "@july": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:10"
+    ]
+  },
+  "august": "August",
+  "@august": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:10"
+    ]
+  },
+  "september": "September",
+  "@september": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:10"
+    ]
+  },
+  "october": "October",
+  "@october": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:10"
+    ]
+  },
+  "november": "November",
+  "@november": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:10"
+    ]
+  },
+  "december": "December",
+  "@december": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:10"
+    ]
+  },
+  "mon": "Mon",
+  "@mon": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:11"
+    ]
+  },
+  "tue": "Tue",
+  "@tue": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:11"
+    ]
+  },
+  "wed": "Wed",
+  "@wed": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:11"
+    ]
+  },
+  "thu": "Thu",
+  "@thu": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:11"
+    ]
+  },
+  "fri": "Fri",
+  "@fri": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:11"
+    ]
+  },
+  "sat": "Sat",
+  "@sat": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:11"
+    ]
+  },
+  "sun": "Sun",
+  "@sun": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:11"
+    ]
+  },
+  "previousMonth": "Previous month",
+  "@previousMonth": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:31"
+    ]
+  },
+  "today": "Today",
+  "@today": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:32",
+      "lib/presentation/views/task_card.dart:97"
+    ]
+  },
+  "nextMonth": "Next month",
+  "@nextMonth": {
+    "x-used": [
+      "lib/presentation/views/calendar_view.dart:33"
+    ]
+  },
+  "branchTimeline": "Branch timeline",
+  "@branchTimeline": {
+    "x-used": [
+      "lib/presentation/views/graph_view.dart:29"
+    ]
+  },
+  "due": "Due · ",
+  "@due": {
+    "x-used": [
+      "lib/presentation/views/graph_view.dart:67"
+    ]
+  },
+  "created": "Created · ",
+  "@created": {
+    "x-used": [
+      "lib/presentation/views/graph_view.dart:67"
+    ]
+  },
+  "last52WeeksTaskDeadlines": "Last 52 weeks · task deadlines",
+  "@last52WeeksTaskDeadlines": {
+    "x-used": [
+      "lib/presentation/views/heat_view.dart:33"
+    ]
+  },
+  "addATaskForThisDay": "Add a task for this day",
+  "@addATaskForThisDay": {
+    "x-used": [
+      "lib/presentation/views/heat_view.dart:61"
+    ]
+  },
+  "enterTheGithubOwnerRepositoryName": "Enter the GitHub owner/repository name.",
+  "@enterTheGithubOwnerRepositoryName": {
+    "x-used": [
+      "lib/domain/rules/github_names.dart:13"
+    ]
+  },
+  "invalidGithubAccount": "Invalid GitHub account.",
+  "@invalidGithubAccount": {
+    "x-used": [
+      "lib/domain/rules/github_names.dart:19"
+    ]
+  },
+  "repositoryNamesCanOnlyUseLetters": "Repository names can only use letters, digits, dots, underscores and hyphens.",
+  "@repositoryNamesCanOnlyUseLetters": {
+    "x-used": [
+      "lib/domain/rules/github_names.dart:27"
+    ]
+  },
+  "enterAValidGithubUsername": "Enter a valid GitHub username.",
+  "@enterAValidGithubUsername": {
+    "x-used": [
+      "lib/domain/rules/github_names.dart:29"
+    ]
+  },
+  "bothSidesMadeIncompatibleChangesBoth": "Both sides made incompatible changes. Both copies were kept. Export a backup and review the conflicts.",
+  "@bothSidesMadeIncompatibleChangesBoth": {
+    "x-used": [
+      "lib/domain/rules/merge.dart:16"
+    ]
+  },
+  "aMainLineIdConflictsWith": "A main line ID conflicts with another story.",
+  "@aMainLineIdConflictsWith": {
+    "x-used": [
+      "lib/domain/rules/validation.dart:46"
+    ]
+  },
+  "theMainLineNameIsInvalid": "The main line name is invalid or duplicated.",
+  "@theMainLineNameIsInvalid": {
+    "x-used": [
+      "lib/domain/rules/validation.dart:49"
+    ]
+  },
+  "connectARepositoryFirst": "Connect a repository first.",
+  "@connectARepositoryFirst": {
+    "x-used": [
+      "lib/domain/session/repository_access.dart:16"
+    ]
+  },
+  "theRepositoryOrAccountHasChanged": "The repository or account has changed. The operation was stopped.",
+  "@theRepositoryOrAccountHasChanged": {
+    "x-used": [
+      "lib/domain/session/repository_access.dart:20"
+    ]
+  },
+  "theMainLineDoesnTExist": "The main line doesn’t exist. Choose again.",
+  "@theMainLineDoesnTExist": {
+    "x-used": [
+      "lib/domain/session/workspace_draft.dart:39",
+      "lib/domain/usecases/sharing/sharing_use_cases.dart:148"
+    ]
+  },
+  "theAccountDoesnTMatchSign": "The account doesn’t match. Sign out of the original account first.",
+  "@theAccountDoesnTMatchSign": {
+    "x-used": [
+      "lib/domain/usecases/account/account_use_cases.dart:30"
+    ]
+  },
+  "thereAreUnsyncedChangesSyncFirst": "There are unsynced changes. Sync first, or disconnect to keep a local copy.",
+  "@thereAreUnsyncedChangesSyncFirst": {
+    "x-used": [
+      "lib/domain/usecases/account/account_use_cases.dart:50"
+    ]
+  },
+  "theBackupContainsStoryIdsThat": "The backup contains story IDs that already exist on this computer. The import was stopped and nothing was overwritten.",
+  "@theBackupContainsStoryIdsThat": {
+    "x-used": [
+      "lib/domain/usecases/backup/backup_use_cases.dart:41"
+    ]
+  },
+  "thisRepositoryIsAlreadyConnected": "This repository is already connected.",
+  "@thisRepositoryIsAlreadyConnected": {
+    "x-used": [
+      "lib/domain/usecases/sharing/sharing_use_cases.dart:22"
+    ]
+  },
+  "forAnEmptyRepositoryEnterThe": "For an empty repository, enter the same passphrase again.",
+  "@forAnEmptyRepositoryEnterThe": {
+    "x-used": [
+      "lib/domain/usecases/sharing/sharing_use_cases.dart:26"
+    ]
+  },
+  "theRepositoryHasBeenUpdatedChoose": "The repository has been updated. Choose the story again.",
+  "@theRepositoryHasBeenUpdatedChoose": {
+    "x-used": [
+      "lib/domain/usecases/sharing/sharing_use_cases.dart:78",
+      "lib/domain/usecases/sharing/sharing_use_cases.dart:111"
+    ]
+  },
+  "thisStoryIsAlreadyLinked": "This story is already linked.",
+  "@thisStoryIsAlreadyLinked": {
+    "x-used": [
+      "lib/domain/usecases/sharing/sharing_use_cases.dart:80",
+      "lib/domain/usecases/sharing/sharing_use_cases.dart:114"
+    ]
+  },
+  "aLocalStoryWithTheSame": "A local story with the same ID differs from the repository version. Both were kept.",
+  "@aLocalStoryWithTheSame": {
+    "x-used": [
+      "lib/domain/usecases/sharing/sharing_use_cases.dart:85"
+    ]
+  },
+  "storyIdConflict": "Story ID conflict.",
+  "@storyIdConflict": {
+    "x-used": [
+      "lib/domain/usecases/sharing/sharing_use_cases.dart:89"
+    ]
+  },
+  "theRepositoryIsnTWritableOr": "The repository isn’t writable, or the story ID is duplicated.",
+  "@theRepositoryIsnTWritableOr": {
+    "x-used": [
+      "lib/domain/usecases/sharing/sharing_use_cases.dart:115"
+    ]
+  },
+  "theLinkHasChangedChooseAgain": "The link has changed. Choose again.",
+  "@theLinkHasChangedChooseAgain": {
+    "x-used": [
+      "lib/domain/usecases/sharing/sharing_use_cases.dart:141"
+    ]
+  },
+  "theSharedStoryNameHasChanged": "The shared story name has changed. Check it on your Mac, then sync again.",
+  "@theSharedStoryNameHasChanged": {
+    "x-used": [
+      "lib/domain/usecases/sharing/sharing_use_cases.dart:157"
+    ]
+  },
+  "thisAccountDoesnTHaveWrite": "This account doesn’t have write access. Your local changes were kept.",
+  "@thisAccountDoesnTHaveWrite": {
+    "x-used": [
+      "lib/domain/usecases/sharing/sharing_use_cases.dart:161"
+    ]
+  },
+  "youDonTHaveWriteAccess": "You don’t have write access to the repository.",
+  "@youDonTHaveWriteAccess": {
+    "x-used": [
+      "lib/domain/usecases/sharing/sharing_use_cases.dart:215"
+    ]
+  },
+  "publishAStoryFirst": "Publish a story first.",
+  "@publishAStoryFirst": {
+    "x-used": [
+      "lib/domain/usecases/sharing/sharing_use_cases.dart:218"
+    ]
+  },
+  "theBranchDoesnTExist": "The branch doesn’t exist.",
+  "@theBranchDoesnTExist": {
+    "x-used": [
+      "lib/domain/usecases/tasks/task_use_cases.dart:25"
+    ]
+  },
+  "thisTaskCanTBeEdited": "This task can’t be edited.",
+  "@thisTaskCanTBeEdited": {
+    "x-used": [
+      "lib/domain/usecases/tasks/task_use_cases.dart:32"
+    ]
+  },
+  "theCollaboratorsHaveChangedChooseAgain": "The collaborators have changed. Choose again.",
+  "@theCollaboratorsHaveChangedChooseAgain": {
+    "x-used": [
+      "lib/domain/usecases/tasks/task_use_cases.dart:104"
+    ]
+  },
+  "theMainLineNameAlreadyExists": "The main line name already exists.",
+  "@theMainLineNameAlreadyExists": {
+    "x-used": [
+      "lib/domain/usecases/workspace/workspace_use_cases.dart:51"
+    ]
+  },
+  "enterAWorkspacePassphraseOfAt": "Enter a workspace passphrase of at least 12 characters.",
+  "@enterAWorkspacePassphraseOfAt": {
+    "x-used": [
+      "lib/data/crypto/dpk1_cipher.dart:17"
+    ]
+  },
+  "theWorkspaceExceeds32Mb": "The workspace exceeds 32 MB.",
+  "@theWorkspaceExceeds32Mb": {
+    "x-used": [
+      "lib/data/crypto/dpk1_cipher.dart:50"
+    ]
+  },
+  "unsupportedEncryptionFormat": "Unsupported encryption format.",
+  "@unsupportedEncryptionFormat": {
+    "x-used": [
+      "lib/data/crypto/dpk1_cipher.dart:59"
+    ]
+  },
+  "thePassphraseIsIncorrectOrThe": "The passphrase is incorrect or the encrypted file is damaged. Nothing was changed.",
+  "@thePassphraseIsIncorrectOrThe": {
+    "x-used": [
+      "lib/data/crypto/dpk1_cipher.dart:70"
+    ]
+  },
+  "unableToUnlockTheLocalWorkspace": "Unable to unlock the local workspace. Sign in as the original user and check disk permissions. The original file was kept.",
+  "@unableToUnlockTheLocalWorkspace": {
+    "x-used": [
+      "lib/data/local/encrypted_workspace_store.dart:21"
+    ]
+  },
+  "theLocalWorkspaceFileIsDamaged": "The local workspace file is damaged. The original file was kept.",
+  "@theLocalWorkspaceFileIsDamaged": {
+    "x-used": [
+      "lib/data/local/encrypted_workspace_store.dart:67"
+    ]
+  },
+  "saveFailedCheckDiskSpaceAnd": "Save failed. Check disk space and write permissions.",
+  "@saveFailedCheckDiskSpaceAnd": {
+    "x-used": [
+      "lib/data/local/encrypted_workspace_store.dart:104",
+      "lib/data/platform/device_services_impl.dart:24"
+    ]
+  },
+  "daypickEncryptedBackup": "Daypick Encrypted Backup",
+  "@daypickEncryptedBackup": {
+    "x-used": [
+      "lib/data/platform/device_services_impl.dart:11"
+    ]
+  },
+  "theBackupExceeds32Mb": "The backup exceeds 32 MB.",
+  "@theBackupExceeds32Mb": {
+    "x-used": [
+      "lib/data/platform/device_services_impl.dart:33"
+    ]
+  },
+  "signInWasCanceledExpiredOr": "Sign-in was canceled, expired, or didn’t grant the required permissions.",
+  "@signInWasCanceledExpiredOr": {
+    "x-used": [
+      "lib/data/remote/device_login.dart:9"
+    ]
+  },
+  "githubCanTStartSignIn": "GitHub can’t start sign-in right now.",
+  "@githubCanTStartSignIn": {
+    "x-used": [
+      "lib/data/remote/device_login.dart:43"
+    ]
+  },
+  "theSignInExpiredTryAgain": "The sign-in expired. Try again.",
+  "@theSignInExpiredTryAgain": {
+    "x-used": [
+      "lib/data/remote/device_login.dart:54"
+    ]
+  },
+  "theStoryWasRemovedFromThe": "The story was removed from the repository. Your local copy was kept.",
+  "@theStoryWasRemovedFromThe": {
+    "x-used": [
+      "lib/data/remote/encrypted_story_store.dart:91"
+    ]
+  },
+  "theStoryDoesnTMatchThe": "The story doesn’t match the repository catalog.",
+  "@theStoryDoesnTMatchThe": {
+    "x-used": [
+      "lib/data/remote/encrypted_story_store.dart:99"
+    ]
+  },
+  "theLegacyFullRepositorySnapshotIs": "The legacy full-repository snapshot is read-only. Upgrade on your Mac first, then sync.",
+  "@theLegacyFullRepositorySnapshotIs": {
+    "x-used": [
+      "lib/data/remote/encrypted_story_store.dart:106"
+    ]
+  },
+  "aSignatureMustBe1To": "A signature must be 1 to 40 characters.",
+  "@aSignatureMustBe1To": {
+    "x-used": [
+      "lib/data/remote/encrypted_story_store.dart:129"
+    ]
+  },
+  "theRepositoryAddressHasChangedCheck": "The repository address has changed. Check it again.",
+  "@theRepositoryAddressHasChangedCheck": {
+    "x-used": [
+      "lib/data/remote/git_repository.dart:50"
+    ]
+  },
+  "tooManyCollaborators": "Too many collaborators.",
+  "@tooManyCollaborators": {
+    "x-used": [
+      "lib/data/remote/git_repository.dart:71"
+    ]
+  },
+  "onlyRepositoryAdminsCanInviteMembers": "Only repository admins can invite members.",
+  "@onlyRepositoryAdminsCanInviteMembers": {
+    "x-used": [
+      "lib/data/remote/git_repository.dart:77"
+    ]
+  },
+  "thisUserAlreadyHasRepositoryAccess": "This user already has repository access. Their role was not changed.",
+  "@thisUserAlreadyHasRepositoryAccess": {
+    "x-used": [
+      "lib/data/remote/git_repository.dart:80"
+    ]
+  },
+  "theSyncBranchContainsOtherFiles": "The sync branch contains other files or doesn’t match the expected format. The operation was stopped.",
+  "@theSyncBranchContainsOtherFiles": {
+    "x-used": [
+      "lib/data/remote/git_repository.dart:108"
+    ]
+  },
+  "theRepositoryHasChangedSyncAgain": "The repository has changed. Sync again.",
+  "@theRepositoryHasChangedSyncAgain": {
+    "x-used": [
+      "lib/data/remote/git_repository.dart:143"
+    ]
+  },
+  "theInvitationHasChanged": "The invitation has changed.",
+  "@theInvitationHasChanged": {
+    "x-used": [
+      "lib/data/remote/github_account.dart:50"
+    ]
+  },
+  "yourGithubSignInHasExpired": "Your GitHub sign-in has expired. Sign in again.",
+  "@yourGithubSignInHasExpired": {
+    "x-used": [
+      "lib/data/remote/http_client.dart:13"
+    ]
+  },
+  "githubDeniedAccessCheckPermissionsOrganization": "GitHub denied access. Check permissions, organization authorization or rate limits.",
+  "@githubDeniedAccessCheckPermissionsOrganization": {
+    "x-used": [
+      "lib/data/remote/http_client.dart:14"
+    ]
+  },
+  "repositoryNotFoundOrYouDon": "Repository not found, or you don’t have read access.",
+  "@repositoryNotFoundOrYouDon": {
+    "x-used": [
+      "lib/data/remote/http_client.dart:15"
+    ]
+  },
+  "theRepositoryIsnTInitializedOr": "The repository isn’t initialized or has changed. For an empty repository, add a README first.",
+  "@theRepositoryIsnTInitializedOr": {
+    "x-used": [
+      "lib/data/remote/http_client.dart:16"
+    ]
+  },
+  "theRepositoryHasBeenUpdatedOr": "The repository has been updated or the action isn’t available. Refresh and try again.",
+  "@theRepositoryHasBeenUpdatedOr": {
+    "x-used": [
+      "lib/data/remote/http_client.dart:17"
+    ]
+  },
+  "tooManyGithubRequestsTryAgain": "Too many GitHub requests. Try again later.",
+  "@tooManyGithubRequestsTryAgain": {
+    "x-used": [
+      "lib/data/remote/http_client.dart:18"
+    ]
+  },
+  "unableToReachGithubCheckYour": "Unable to reach GitHub. Check your network and the repository address, then try again later.",
+  "@unableToReachGithubCheckYour": {
+    "x-used": [
+      "lib/data/remote/http_client.dart:41"
+    ]
+  },
+  "githubRequestFailedHttp": "GitHub request failed (HTTP {statusCode}).",
+  "@githubRequestFailedHttp": {
+    "placeholders": {
+      "statusCode": {
+        "type": "String"
+      }
+    },
+    "x-used": [
+      "lib/data/remote/http_client.dart:45"
+    ]
+  },
+  "signInToGithubFirst": "Sign in to GitHub first.",
+  "@signInToGithubFirst": {
+    "x-used": [
+      "lib/data/remote/http_client.dart:54"
+    ]
+  },
+  "theListIsTooLongManage": "The list is too long. Manage it on GitHub.",
+  "@theListIsTooLongManage": {
+    "x-used": [
+      "lib/data/remote/http_client.dart:83"
+    ]
+  },
+  "theStoryDataIsIncompleteOr": "The story data is incomplete or in an incompatible format. The operation was stopped.",
+  "@theStoryDataIsIncompleteOr": {
+    "x-used": [
+      "lib/core/errors.dart:9"
+    ]
+  },
+  "aValueIsOutsideTheCompatible": "A value is outside the compatible range. Nothing was changed.",
+  "@aValueIsOutsideTheCompatible": {
+    "x-used": [
+      "lib/core/json.dart:11"
+    ]
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "app": "../flutter_clean",
+  "sources": [
+    "lib/presentation",
+    "lib/domain",
+    "lib/data",
+    "lib/core"
+  ],
+  "sourceLocale": "en",
+  "locales": {
+    "en": {
+      "name": "English",
+      "mac": "en.lproj"
+    },
+    "zh_Hans": {
+      "name": "简体中文",
+      "mac": "zh-Hans.lproj"
+    },
+    "zh_Hant": {
+      "name": "繁體中文",
+      "mac": "zh-Hant.lproj"
+    },
+    "vi": {
+      "name": "Tiếng Việt"
+    }
+  },
+  "macStrings": "../macos/Resources",
+  "exportDir": "lib/l10n",
+  "ignore": [
+    "Bearer {token}",
+    "Encrypted snapshot",
+    "Daypick-Flutter",
+    "Daypick",
+    "Daypick-{day}.enc",
+    "My Story",
+    "Authorization",
+    "User-Agent",
+    "Content-Type",
+    "Accept",
+    "repo read:org"
+  ],
+  "ignoreFiles": [
+    "lib/domain/rules/seed.dart",
+    "lib/domain/rules/story_rules.dart",
+    "lib/core/config.dart"
+  ]
+}

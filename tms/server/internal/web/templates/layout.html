@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · TMS</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+{{if .User}}
+<header class="top">
+  <a class="brand" href="/">TMS</a>
+  {{with .Project}}
+  <nav>
+    <a href="/p/{{.Slug}}" {{if eq $.Section "dashboard"}}class="on"{{end}}>Tổng quan</a>
+    <a href="/p/{{.Slug}}/strings" {{if eq $.Section "strings"}}class="on"{{end}}>Chuỗi</a>
+    <a href="/p/{{.Slug}}/releases" {{if eq $.Section "releases"}}class="on"{{end}}>Phát hành</a>
+    <a href="/p/{{.Slug}}/import" {{if eq $.Section "import"}}class="on"{{end}}>Nhập</a>
+    <a href="/p/{{.Slug}}/activity" {{if eq $.Section "activity"}}class="on"{{end}}>Nhật ký</a>
+    {{if $.User.Role.CanOperate}}<a href="/p/{{.Slug}}/settings" {{if eq $.Section "settings"}}class="on"{{end}}>Cài đặt</a>{{end}}
+  </nav>
+  {{end}}
+  <div class="me">
+    {{if eq .User.Role "admin"}}<a href="/users" {{if eq .Section "users"}}class="on"{{end}}>Người dùng</a>{{end}}
+    <a href="/account" title="{{.User.Email}}">{{.User.Name}} · {{roleLabel .User.Role}}</a>
+    <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Đăng xuất</button></form>
+  </div>
+</header>
+{{end}}
+<main>
+{{with .Flash}}<div class="flash {{.Kind}}" role="status">{{.Text}}</div>{{end}}
+{{template "content" .}}
+</main>
+</body>
+</html>

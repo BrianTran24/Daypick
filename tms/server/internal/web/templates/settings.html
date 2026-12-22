@@ -1,0 +1,33 @@
+{{define "content"}}
+{{$p := .Project}}
+<h1>Cài đặt · {{$p.Name}}</h1>
+<section class="card">
+  <h2>Ngôn ngữ</h2>
+  <table>
+    <thead><tr><th>Mã</th><th>Tên</th><th>Đang dùng</th><th></th></tr></thead>
+    {{range .Locales}}
+    <tr>
+      <td><code>{{.Code}}</code>{{if eq .Code $p.SourceLocale}} <span class="tag">nguồn</span>{{end}}</td>
+      <td colspan="3">
+        <form method="post" action="/p/{{$p.Slug}}/locales" class="row">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="code" value="{{.Code}}">
+          <input name="name" value="{{.Name}}" required>
+          {{if eq .Code $p.SourceLocale}}<input type="hidden" name="enabled" value="on"><span class="muted small">luôn bật</span>
+          {{else}}<label class="check"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}> bật</label>{{end}}
+          <button>Lưu</button>
+        </form>
+      </td>
+    </tr>
+    {{end}}
+  </table>
+  <form method="post" action="/p/{{$p.Slug}}/locales" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="enabled" value="on">
+    <label>Mã <input name="code" required placeholder="ja, pt_BR, zh_Hant" pattern="[a-z]{2,3}(_[A-Za-z0-9]{2,8})*"></label>
+    <label>Tên <input name="name" placeholder="日本語"></label>
+    <button class="primary">Thêm ngôn ngữ</button>
+  </form>
+  <p class="small muted">Tắt một ngôn ngữ thì nó không còn trong danh sách dịch và không được phân phối nữa; lịch sử bản dịch vẫn được giữ.</p>
+</section>
+{{end}}

@@ -1,0 +1,48 @@
+{{define "content"}}
+{{$p := .Project}}{{$d := .Data}}
+<form class="toolbar" method="get" action="/p/{{$p.Slug}}/strings">
+  <label>Ngôn ngữ
+    <select name="locale" data-autosubmit>
+      {{range $d.Targets}}<option value="{{.Code}}" {{if eq .Code $d.Locale}}selected{{end}}>{{.Name}} ({{.Code}})</option>{{end}}
+    </select>
+  </label>
+  <label>Lọc
+    <select name="filter" data-autosubmit>
+      {{range $d.Filters}}<option value="{{index . 0}}" {{if eq (index . 0) $d.Filter}}selected{{end}}>{{index . 1}}</option>{{end}}
+    </select>
+  </label>
+  <input type="search" name="q" value="{{$d.Query}}" placeholder="Tìm theo khoá, bản gốc, bản dịch…">
+  <button>Tìm</button>
+  <span class="muted">{{len $d.Rows}} / {{$d.Total}} chuỗi</span>
+  {{if not $d.CanEdit}}<span class="tag">Chỉ xem: bạn không được giao ngôn ngữ này</span>{{end}}
+</form>
+<table class="strings">
+<thead><tr><th>Khoá</th><th>Bản gốc ({{$p.SourceLocale}})</th><th>Bản dịch ({{$d.Locale}})</th><th>Ràng buộc</th><th>Trạng thái</th></tr></thead>
+<tbody>
+{{range $d.Rows}}
+<tr>
+  <td><a href="/p/{{$p.Slug}}/keys/{{.Key.ID}}?locale={{$d.Locale}}&back={{$.Path}}" class="key">{{.Key.Key}}</a></td>
+  <td>{{truncate .Key.SourceText 120}} <span class="muted small">v{{.Key.SourceVersion}}</span></td>
+  <td>{{with .Latest}}{{truncate .Text 120}} <span class="muted small">v{{.Version}}</span>{{else}}<span class="muted">—</span>{{end}}
+    {{range .Violations}}<div class="violation">{{.Message}}</div>{{end}}</td>
+  <td class="small">{{describe .Constraints}}</td>
+  <td><span class="tag {{.State}}">{{stateLabel .State}}</span></td>
+</tr>
+{{else}}
+<tr><td colspan="5" class="muted">Không có chuỗi nào khớp.</td></tr>
+{{end}}
+</tbody>
+</table>
+{{if .User.Role.CanOperate}}
+<details class="card">
+  <summary>Thêm chuỗi mới</summary>
+  <form method="post" action="/p/{{$p.Slug}}/keys" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Khoá (camelCase) <input name="key" required pattern="[a-zA-Z][a-zA-Z0-9_]*"></label>
+    <label>Bản gốc ({{$p.SourceLocale}}) <textarea name="text" rows="2" required></textarea></label>
+    <label>Mô tả cho phiên dịch viên <input name="description"></label>
+    <button class="primary">Thêm</button>
+  </form>
+</details>
+{{end}}
+{{end}}

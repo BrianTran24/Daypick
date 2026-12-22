@@ -1,0 +1,51 @@
+{{define "content"}}
+{{$p := .Project}}{{$d := .Data}}
+<h1>Nhập tệp ARB</h1>
+<div class="cols">
+<section>
+  <form method="post" action="/p/{{$p.Slug}}/import" enctype="multipart/form-data" class="card stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Tệp .arb <input type="file" name="file" accept=".arb,.json,application/json" required></label>
+    <label>Ngôn ngữ
+      <select name="locale">
+        <option value="auto">Theo @@locale trong tệp</option>
+        {{if .User.Role.CanOperate}}<option value="{{$p.SourceLocale}}">{{$p.SourceLocale}} (bản gốc)</option>{{end}}
+        {{range $d.Targets}}{{if $.User.CanTranslate .Code}}<option value="{{.Code}}">{{.Name}} ({{.Code}})</option>{{end}}{{end}}
+      </select>
+    </label>
+    {{if .User.Role.CanOperate}}
+    <label class="check"><input type="checkbox" name="approve"> Đánh dấu bản dịch nhập vào là đã duyệt</label>
+    <label class="check"><input type="checkbox" name="archiveMissing"> Khi nhập bản gốc: ngừng dùng các khoá không còn trong tệp</label>
+    {{end}}
+    <button class="primary">Nhập</button>
+  </form>
+  {{with $d.Result}}
+  <div class="card">
+    <h2>Kết quả ({{.Locale}}{{if .Source}}, bản gốc{{end}})</h2>
+    <ul class="counts">
+      {{if .Source}}
+      <li>Khoá mới <b>{{.Created}}</b></li>
+      <li>Bản gốc đã đổi <b>{{.Updated}}</b></li>
+      <li>Ngừng dùng <b>{{.Archived}}</b></li>
+      {{else}}
+      <li>Phiên bản mới <b>{{.Saved}}</b></li>
+      {{end}}
+      <li>Giữ nguyên <b>{{.Unchanged}}</b></li>
+      <li {{if .Skipped}}class="bad"{{end}}>Bỏ qua <b>{{.Skipped}}</b></li>
+    </ul>
+    {{with .Problems}}<ul class="violations">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  </div>
+  {{end}}
+</section>
+<aside class="card small">
+  <h2>Quy tắc nhập</h2>
+  <ul>
+    <li>Tệp bản gốc ({{$p.SourceLocale}}): khoá mới được thêm; bản gốc khác đi trở thành phiên bản nguồn tiếp theo; thứ tự trong tệp là thứ tự chuỗi.</li>
+    <li>Tệp bản dịch: mỗi nội dung khác phiên bản mới nhất tạo phiên bản mới. Phiên dịch viên nhập thì chờ duyệt.</li>
+    <li>Nội dung vi phạm ràng buộc hoặc thiếu biến <code>{tên}</code> bị bỏ qua.</li>
+    <li><code>"x-constraints": {"minLength": 4, "maxLength": 20, "maxLines": 1}</code> trong <code>@khoá</code> đặt ràng buộc (chung khi ở tệp bản gốc, riêng ngôn ngữ khi ở tệp bản dịch; chỉ người vận hành).</li>
+    <li><code>"x-source"</code> cho biết bản dịch được làm từ bản gốc nào; nếu là bản gốc cũ, bản dịch được đánh dấu "nguồn đã đổi".</li>
+  </ul>
+</aside>
+</div>
+{{end}}

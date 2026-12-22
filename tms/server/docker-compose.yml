@@ -1,0 +1,37 @@
+# docker compose up -d --build
+# Lần đầu, nhập catalog: docker compose run --rm app import -dir /catalog -config /tms.json
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: tms
+      POSTGRES_PASSWORD: tms
+      POSTGRES_DB: tms
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tms -d tms"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://tms:tms@db:5432/tms?sslmode=disable
+      TMS_ADDR: ":8080"
+      TMS_ADMIN_EMAIL: ${TMS_ADMIN_EMAIL:-admin@daypick.local}
+      TMS_ADMIN_PASSWORD: ${TMS_ADMIN_PASSWORD:-doi-mat-khau-ngay}
+    ports:
+      - "8080:8080"
+    volumes:
+      - ../catalog:/catalog:ro
+      - ../tms.json:/tms.json:ro
+    restart: unless-stopped
+
+volumes:
+  pgdata:

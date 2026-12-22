@@ -1,5 +1,5 @@
 'use strict'
-const { check, member } = require('./model.cjs')
+const { AppError, check, member } = require('./model.cjs')
 const api = 'https://api.github.com'
 const sha = (s) => typeof s === 'string' && /^[0-9a-f]{40}$/.test(s)
 function repoName(input) {
@@ -23,11 +23,11 @@ async function request(url, init, missing = false, transport = fetch) {
   try {
     res = await transport(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(45000) })
   } catch {
-    throw Error('Unable to reach GitHub. Check your network and the repository address, then try again later.')
+    throw new AppError('Unable to reach GitHub. Check your network and the repository address, then try again later.')
   }
   if (res.status === 404 && missing) return null
   if (!res.ok)
-    throw Error(
+    throw new AppError(
       {
         401: 'Your GitHub sign-in has expired. Sign in again.',
         403: 'GitHub denied access. Check permissions, organization authorization or rate limits.',
@@ -128,7 +128,7 @@ class GitHub {
       all.push(...batch)
       if (batch.length < 100) return all
     }
-    throw Error('The list is too long. Manage it on GitHub.')
+    throw new AppError('The list is too long. Manage it on GitHub.')
   }
   async me() {
     return person(await this.call('/user'))
@@ -183,7 +183,7 @@ class GitRepo {
       rows.push(...list.map((m) => ({ ...person(m), role: m.role_name })))
       if (list.length < 100) return rows
     }
-    throw Error('Too many collaborators.')
+    throw new AppError('Too many collaborators.')
   }
   async invite(login, id) {
     const info = await this.info()

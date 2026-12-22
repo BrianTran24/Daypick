@@ -1,0 +1,16 @@
+{{define "content"}}
+<h1>Tài khoản</h1>
+<div class="card narrow">
+  <p><b>{{.User.Name}}</b> · {{.User.Email}}</p>
+  <p>Vai trò: {{roleLabel .User.Role}}</p>
+  <p>Ngôn ngữ được dịch: {{if .User.Role.CanOperate}}tất cả{{else}}{{with .User.Locales}}{{join . ", "}}{{else}}chưa được giao{{end}}{{end}}</p>
+</div>
+<form method="post" action="/account/password" class="card stack narrow">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <h2>Đổi mật khẩu</h2>
+  <label>Mật khẩu hiện tại <input type="password" name="current" required autocomplete="current-password"></label>
+  <label>Mật khẩu mới <input type="password" name="next" required minlength="8" autocomplete="new-password"></label>
+  <label>Nhập lại mật khẩu mới <input type="password" name="confirm" required minlength="8" autocomplete="new-password"></label>
+  <button class="primary">Đổi mật khẩu</button>
+</form>
+{{end}}

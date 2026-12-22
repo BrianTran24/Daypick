@@ -1,0 +1,39 @@
+{{define "content"}}
+{{$d := .Data}}
+<h1>Người dùng</h1>
+<div class="cols">
+<section>
+  <table>
+    <thead><tr><th>Tên</th><th>Email</th><th>Vai trò</th><th>Ngôn ngữ</th><th>Trạng thái</th></tr></thead>
+    <tbody>
+    {{range $d.Users}}
+    <tr>
+      <td><a href="/users/{{.ID}}">{{.Name}}</a></td>
+      <td>{{.Email}}</td>
+      <td>{{roleLabel .Role}}</td>
+      <td class="small">{{if .Role.CanOperate}}<span class="muted">tất cả</span>{{else}}{{join .Locales ", "}}{{end}}</td>
+      <td>{{if .Active}}<span class="tag approved">Hoạt động</span>{{else}}<span class="tag rejected">Đã khoá</span>{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+<aside>
+  <form method="post" action="/users" class="card stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <h2>Thêm người dùng</h2>
+    <label>Email <input type="email" name="email" required autocomplete="off"></label>
+    <label>Tên <input name="name"></label>
+    <label>Mật khẩu <input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
+    <label>Vai trò
+      <select name="role">{{range roles}}<option value="{{.}}">{{roleLabel .}}</option>{{end}}</select>
+    </label>
+    <fieldset>
+      <legend>Ngôn ngữ được dịch (phiên dịch viên)</legend>
+      {{range $d.Locales}}<label class="check"><input type="checkbox" name="locales" value="{{.}}"> {{.}}</label>{{end}}
+    </fieldset>
+    <button class="primary">Thêm</button>
+  </form>
+</aside>
+</div>
+{{end}}

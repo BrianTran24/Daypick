@@ -1,0 +1,11 @@
+{{define "content"}}
+<div class="login">
+  <h1>TMS · Quản lý bản dịch</h1>
+  <form method="post" action="/login" class="card stack">
+    <input type="hidden" name="next" value="{{.Data.Next}}">
+    <label>Email <input type="email" name="email" required autofocus autocomplete="username"></label>
+    <label>Mật khẩu <input type="password" name="password" required autocomplete="current-password"></label>
+    <button class="primary">Đăng nhập</button>
+  </form>
+</div>
+{{end}}

@@ -11,8 +11,10 @@ const fields = {
   deadline: ['day', 'due'],
   position: ['status', 'rank'],
 }
+// Errors written for the user. Anything else is replaced by a generic message before it reaches the UI.
+class AppError extends Error {}
 function check(ok, msg = 'The story data is incomplete or in an incompatible format. The operation was stopped.') {
-  if (!ok) throw Error(msg)
+  if (!ok) throw new AppError(msg)
 }
 const text = (s) => typeof s === 'string' && !!s.trim()
 const storyID = (line) => line.spaceId ?? line.id
@@ -241,7 +243,7 @@ function seed() {
 // Keep opaque Mac fields. Resolve only changes with an unambiguous common base.
 function merge(base, local, remote) {
   const conflict = () => {
-    throw Error('Both sides made incompatible changes. Both copies were kept. Export a backup and review the conflicts.')
+    throw new AppError('Both sides made incompatible changes. Both copies were kept. Export a backup and review the conflicts.')
   }
   function combine(b, l, r, key = 'lines') {
     if (same(l, b) || same(l, r)) return r
@@ -294,4 +296,4 @@ function merge(base, local, remote) {
   }
   return validate(combine(base, local, remote))
 }
-module.exports = { check, member, text, storyID, validate, day, line, fork, edit, seed, merge, colors, same }
+module.exports = { AppError, check, member, text, storyID, validate, day, line, fork, edit, seed, merge, colors, same }

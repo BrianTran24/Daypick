@@ -5,7 +5,7 @@ const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { Service } = require('./service.cjs')
 const { seal } = require('./sync.cjs')
-const { check, validate } = require('./model.cjs')
+const { AppError, check, validate } = require('./model.cjs')
 const { clientId } = require('./config.json')
 const entry = pathToFileURL(path.join(__dirname, 'index.html')).href
 let win
@@ -105,7 +105,7 @@ function start() {
     } catch (e) {
       return {
         error:
-          e.message && /^[\u3400-\u9fff]/.test(e.message)
+          e instanceof AppError
             ? e.message
             : 'The action wasn’t completed. Check the data format and your network, then try again.',
       }
