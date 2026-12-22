@@ -1,0 +1,21 @@
+{{define "content"}}
+{{$u := .Data.Edit}}
+<p><a href="/users">← Người dùng</a></p>
+<h1>{{$u.Name}} <span class="muted">· {{$u.Email}}</span></h1>
+<form method="post" action="/users/{{$u.ID}}" class="card stack narrow">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Tên <input name="name" value="{{$u.Name}}" required></label>
+  <label>Vai trò
+    <select name="role">{{range roles}}<option value="{{.}}" {{if eq . $u.Role}}selected{{end}}>{{roleLabel .}}</option>{{end}}</select>
+  </label>
+  <fieldset>
+    <legend>Ngôn ngữ được dịch</legend>
+    {{range .Data.Locales}}<label class="check"><input type="checkbox" name="locales" value="{{.}}" {{if has $u.Locales .}}checked{{end}}> {{.}}</label>{{end}}
+    <p class="small muted">Người vận hành và quản trị được sửa mọi ngôn ngữ.</p>
+  </fieldset>
+  <label class="check"><input type="checkbox" name="active" {{if $u.Active}}checked{{end}}> Đang hoạt động</label>
+  <label>Đặt mật khẩu mới <input type="password" name="password" minlength="8" autocomplete="new-password" placeholder="Để trống nếu không đổi"></label>
+  <p class="small muted">Tạo lúc {{time $u.CreatedAt}}. Đổi mật khẩu hoặc khoá tài khoản sẽ đăng xuất người này khỏi mọi phiên.</p>
+  <button class="primary">Lưu</button>
+</form>
+{{end}}

@@ -1,0 +1,139 @@
+{{define "content"}}
+{{$p := .Project}}{{$d := .Data}}{{$k := $d.Key}}
+<p><a href="{{$d.Back}}">← Danh sách</a></p>
+<h1 class="key">{{$k.Key}} {{if $k.Archived}}<span class="tag rejected">Ngừng sử dụng</span>{{end}} <span class="tag {{$d.State}}">{{stateLabel $d.State}}</span></h1>
+{{with $k.Description}}<p class="desc">{{.}}</p>{{end}}
+
+<div class="cols">
+<section>
+  <div class="card">
+    <h2>Bản gốc ({{$p.SourceLocale}}) · v{{$k.SourceVersion}}</h2>
+    <p class="source">{{$k.SourceText}}</p>
+    {{with $k.Placeholders}}<p class="small">Biến bắt buộc: <code>{{braces .}}</code></p>{{end}}
+  </div>
+
+  <form method="post" action="/p/{{$p.Slug}}/keys/{{$k.ID}}/translate" class="card stack editor">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="back" value="{{$d.Back}}">
+    <input type="hidden" name="next" value="{{$d.Next}}">
+    <div class="row">
+      <h2>Bản dịch</h2>
+      <select name="locale" data-navigate="/p/{{$p.Slug}}/keys/{{$k.ID}}?back={{$d.Back}}&locale=">
+        {{range $d.Targets}}<option value="{{.Code}}" {{if eq .Code $d.Locale}}selected{{end}}>{{.Name}} ({{.Code}})</option>{{end}}
+      </select>
+    </div>
+    <textarea name="text" rows="3" {{if not $d.CanEdit}}readonly{{end}} data-check
+      data-min="{{intval $d.Effective.MinLength}}" data-max="{{intval $d.Effective.MaxLength}}"
+      data-lines="{{intval $d.Effective.MaxLines}}" data-pattern="{{strval $d.Effective.Pattern}}"
+      data-placeholders="{{join $k.Placeholders ","}}">{{$d.Draft}}</textarea>
+    <div class="meter-line">
+      <span data-counter></span>
+      <span class="muted">{{with describe $d.Effective}}Ràng buộc: {{.}}{{else}}Không có ràng buộc độ dài.{{end}}</span>
+    </div>
+    <ul class="violations" data-problems>{{range $d.Errors}}<li>{{.Message}}</li>{{end}}</ul>
+    {{if $d.CanEdit}}
+    <div class="row">
+      <button class="primary" name="go" value="stay">Lưu phiên bản mới</button>
+      {{if $d.Next}}<button name="go" value="next">Lưu và sang chuỗi tiếp</button>{{end}}
+      <span class="muted small">{{if .User.Role.CanOperate}}Bản bạn lưu được duyệt ngay.{{else}}Bản bạn lưu sẽ chờ người vận hành duyệt.{{end}}</span>
+    </div>
+    {{else if $k.Archived}}<p class="muted">Chuỗi đã ngừng sử dụng.</p>
+    {{else}}<p class="muted">Bạn không được giao ngôn ngữ {{$d.Locale}}.</p>{{end}}
+  </form>
+
+  <div class="card">
+    <h2>Lịch sử phiên bản ({{$d.Locale}})</h2>
+    {{if not $d.History}}<p class="muted">Chưa có bản dịch.</p>{{end}}
+    <table class="history">
+      <thead><tr><th>Ver</th><th>Nội dung</th><th>Trạng thái</th><th>Đã phân phối trong</th></tr></thead>
+      {{range $v := $d.History}}
+      <tr>
+        <td><b>v{{$v.Version}}</b></td>
+        <td>
+          <div class="text">{{$v.Text}}</div>
+          <div class="small muted">{{length $v.Text}} ký tự · {{$v.CreatedBy}} · {{time $v.CreatedAt}} · dịch từ nguồn v{{$v.SourceVersion}}{{if outdated $v $k.SourceVersion}} <span class="tag outdated">nguồn đã đổi</span>{{end}}</div>
+          {{with $v.ReviewNote}}<div class="small note">Ghi chú duyệt: {{.}}</div>{{end}}
+        </td>
+        <td><span class="tag {{$v.Status}}">{{statusLabel $v.Status}}</span>
+          {{with $v.ReviewedBy}}<div class="small muted">{{.}} · {{timep $v.ReviewedAt}}</div>{{end}}
+          {{if and (eq $v.Status "pending") $.User.Role.CanOperate}}
+          <form method="post" action="/p/{{$p.Slug}}/versions/{{$v.ID}}/review" class="review">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input name="note" placeholder="Ghi chú (bắt buộc khi trả lại)">
+            <button name="decision" value="approve" class="primary">Duyệt</button>
+            <button name="decision" value="reject">Trả lại</button>
+          </form>
+          {{end}}
+        </td>
+        <td>{{range $v.Releases}}<span class="tag release">{{.}}</span> {{else}}<span class="muted small">chưa</span>{{end}}</td>
+      </tr>
+      {{end}}
+    </table>
+  </div>
+</section>
+
+<aside>
+  <div class="card">
+    <h2>Ràng buộc</h2>
+    <p class="small muted">Số ký tự không tính biến <code>{tên}</code>. Ràng buộc riêng của một ngôn ngữ ghi đè ràng buộc chung.</p>
+    {{if .User.Role.CanOperate}}
+    {{template "constraints" dict3 "Scope" "" "Label" "Chung cho mọi ngôn ngữ" "C" $d.Shared "Page" $}}
+    {{template "constraints" dict3 "Scope" $d.Locale "Label" (printf "Riêng %s" $d.Locale) "C" $d.Own "Page" $}}
+    {{else}}
+    <p>Chung: {{with describe $d.Shared}}{{.}}{{else}}—{{end}}</p>
+    <p>Riêng {{$d.Locale}}: {{with describe $d.Own}}{{.}}{{else}}—{{end}}</p>
+    {{end}}
+  </div>
+
+  {{with $d.OtherOrder}}
+  <div class="card">
+    <h2>Ngôn ngữ khác</h2>
+    <dl>{{range .}}<dt>{{.}}</dt><dd>{{index $d.Others .}}</dd>{{end}}</dl>
+  </div>
+  {{end}}
+
+  <div class="card">
+    <h2>Lịch sử bản gốc</h2>
+    <table class="history">
+    {{range $d.Sources}}
+      <tr><td><b>v{{.Version}}</b></td><td><div class="text">{{.Text}}</div><div class="small muted">{{.CreatedBy}} · {{time .CreatedAt}}</div></td>
+      <td>{{range .Releases}}<span class="tag release">{{.}}</span> {{end}}</td></tr>
+    {{end}}
+    </table>
+  </div>
+
+  {{if .User.Role.CanOperate}}
+  <details class="card">
+    <summary>Sửa bản gốc</summary>
+    <form method="post" action="/p/{{$p.Slug}}/keys/{{$k.ID}}/source" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Bản gốc <textarea name="text" rows="3">{{$k.SourceText}}</textarea></label>
+      <label>Mô tả <input name="description" value="{{$k.Description}}"></label>
+      <p class="small muted">Đổi bản gốc tạo nguồn v{{add $k.SourceVersion 1}}; mọi bản dịch hiện có sẽ được đánh dấu "nguồn đã đổi".</p>
+      <button class="primary">Lưu</button>
+    </form>
+    <form method="post" action="/p/{{$p.Slug}}/keys/{{$k.ID}}/archive">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{if $k.Archived}}<input type="hidden" name="archived" value="0"><button>Dùng lại chuỗi</button>
+      {{else}}<input type="hidden" name="archived" value="1"><button class="danger">Ngừng sử dụng chuỗi</button>{{end}}
+    </form>
+  </details>
+  {{end}}
+</aside>
+</div>
+{{end}}
+
+{{define "constraints"}}
+<form method="post" action="/p/{{.Page.Project.Slug}}/keys/{{.Page.Data.Key.ID}}/constraints" class="stack constraints">
+  <input type="hidden" name="csrf" value="{{.Page.CSRF}}">
+  <input type="hidden" name="scope" value="{{.Scope}}">
+  <strong>{{.Label}}</strong>
+  <div class="row">
+    <label>Tối thiểu <input type="number" min="0" name="minLength" value="{{intval .C.MinLength}}"></label>
+    <label>Tối đa <input type="number" min="0" name="maxLength" value="{{intval .C.MaxLength}}"></label>
+    <label>Số dòng <input type="number" min="1" name="maxLines" value="{{intval .C.MaxLines}}"></label>
+  </div>
+  <label>Mẫu (regex, khớp toàn bộ) <input name="pattern" value="{{strval .C.Pattern}}"></label>
+  <button>Lưu ràng buộc</button>
+</form>
+{{end}}

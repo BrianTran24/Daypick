@@ -1,0 +1,7 @@
+{{define "content"}}
+<h1>Dự án</h1>
+{{if not .Data}}<p class="muted">Chưa có dự án nào. Chạy <code>tms import</code> để tạo dự án từ catalog ARB.</p>{{end}}
+<ul class="cards">
+{{range .Data}}<li class="card"><a href="/p/{{.Slug}}"><strong>{{.Name}}</strong></a><div class="muted">{{.Slug}} · nguồn {{.SourceLocale}}</div></li>{{end}}
+</ul>
+{{end}}

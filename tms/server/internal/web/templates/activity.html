@@ -1,0 +1,13 @@
+{{define "content"}}
+<h1>Nhật ký</h1>
+<table class="activity">
+  <thead><tr><th>Thời điểm</th><th>Người thực hiện</th><th>Hành động</th><th>Chi tiết</th></tr></thead>
+  <tbody>
+  {{range .Data}}
+  <tr><td class="nowrap muted">{{time .At}}</td><td>{{.User}}</td><td><code>{{.Action}}</code></td><td>{{.Details}}</td></tr>
+  {{else}}
+  <tr><td colspan="4" class="muted">Chưa có hoạt động.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+{{end}}

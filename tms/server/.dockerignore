@@ -1,0 +1,5 @@
+*.exe
+l10n/
+HANDOFF.md
+docker-compose.yml
+.env.local
