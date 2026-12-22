@@ -6,3 +6,4 @@ build/
 windows/flutter/ephemeral/
 macos/Flutter/ephemeral/
 macos/Pods/
+lib/l10n/app_localizations*.dart
