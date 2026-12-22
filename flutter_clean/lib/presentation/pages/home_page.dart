@@ -16,6 +16,7 @@ import '../views/board_view.dart';
 import '../views/calendar_view.dart';
 import '../views/graph_view.dart';
 import '../views/heat_view.dart';
+import '../views/notices_panel.dart';
 import '../widgets/common.dart';
 
 const _viewIcons = {
@@ -43,11 +44,24 @@ class HomePage extends StatelessWidget {
           body: Stack(children: [
             AbsorbPointer(
               absorbing: c.busy > 0,
-              child: Row(children: [
-                SizedBox(width: 268, child: _Sidebar(c)),
-                VerticalDivider(width: 1, color: p.line),
-                Expanded(child: _Workspace(c)),
-              ]),
+              child: ListenableBuilder(
+                listenable: c.notices,
+                builder: (context, _) {
+                  final notices = c.notices.panelOpen;
+                  // A narrow window has no room for both panels, so the sidebar returns when the other closes.
+                  final sidebar = !notices || MediaQuery.sizeOf(context).width >= 1500;
+                  return Row(children: [
+                    Visibility(
+                      visible: sidebar,
+                      maintainState: true,
+                      child: SizedBox(width: 268, child: _Sidebar(c)),
+                    ),
+                    if (sidebar) VerticalDivider(width: 1, color: p.line),
+                    Expanded(key: const ValueKey('workspace'), child: _Workspace(c)),
+                    if (notices) SizedBox(width: 340, child: NoticesPanel(c)),
+                  ]);
+                },
+              ),
             ),
             if (c.busy > 0) const Positioned(top: 0, left: 0, right: 0, child: LinearProgressIndicator(minHeight: 3)),
             if (c.toastText == null && c.lang.suggestion != null) _LanguageSuggestion(c, c.lang.suggestion!),
@@ -270,6 +284,8 @@ class _Workspace extends StatelessWidget {
               c.toastError(e);
             }
           }, icon: Icons.sync),
+          const SizedBox(width: 4),
+          NoticesBell(c),
           const SizedBox(width: 8),
           InkWell(
             customBorder: const CircleBorder(),

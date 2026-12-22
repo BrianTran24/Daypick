@@ -190,9 +190,9 @@ HTTP bằng cùng một tài khoản, nên **không cần quyền vào database 
 
 - **Tài khoản đồng bộ** là một tài khoản riêng, không phải admin, có hai quyền `company-dynamic` và `bug-view`, và đọc được các sản phẩm cần theo dõi.
 - **Con trỏ** là ID action lớn nhất đã đọc. Mỗi trang có ít nhất 50 action và luôn đủ ngày cuối cùng. Sau khi ngừng lâu, sync đọc lùi từng trang cho tới con trỏ.
-- **Nhật ký có tiêu đề bug và bình luận.** Tài khoản đồng bộ còn thấy hoạt động của cả sản phẩm riêng tư mà nó không có quyền mở. Connector chỉ giải mã các trường cần dùng và chỉ giữ sản phẩm nằm trong `ZENTAO_PRODUCTS`.
+- **Nhật ký có tiêu đề bug và bình luận.** Tài khoản đồng bộ còn thấy hoạt động của cả sản phẩm riêng tư mà nó không có quyền mở. Connector chỉ giải mã các trường cần dùng và chỉ giữ các sản phẩm được chọn khi kết nối.
 - **Giao bug bằng form sửa** không sinh action `assigned`. Connector nhận ra nhờ lịch sử thay đổi của action `edited`. Lịch sử này chỉ có tên hiển thị, nên nếu trùng tên thì dùng người đang được giao lúc đọc.
-- **Múi giờ:** nhật ký ghi giờ theo cấu hình ZenTao, mặc định `Asia/Shanghai`. Đặt `ZENTAO_TIMEZONE` nếu công ty đã đổi. Đặt sai chỉ làm lệch giờ hiển thị, không làm mất thông báo.
+- **Múi giờ:** nhật ký ghi giờ theo cấu hình ZenTao, mặc định `Asia/Shanghai`. Nhập múi giờ khác khi kết nối nếu công ty đã đổi. Đặt sai chỉ làm lệch giờ hiển thị, không làm mất thông báo.
 - **Phiên hết hạn** được trả bằng chuyển hướng tới trang đăng nhập, bug không tồn tại trả mã 400. Connector xử lý cả hai.
 - **Webhook:** chọn kiểu gửi đồng bộ, vì kiểu bất đồng bộ chờ cron chạy mỗi phút. Bỏ chọn `comment` và `text`. ZenTao gửi một lần, không gửi lại, và không kiểm tra chứng chỉ TLS của bên nhận. Ở kiểu đồng bộ, thao tác của người dùng phải chờ phản hồi, tối đa 30 giây, nên reverse proxy trước Notifigrammer cần timeout khoảng 2 giây.
 - ZenTao ghi URL webhook vào log của nó, nên chuỗi bí mật trong URL chỉ được phép kích hoạt sync.
@@ -369,7 +369,7 @@ trang lỗi của nguồn chứ không phải câu "Nội dung này đã bị x�
 
 ## 8. Bảo mật
 
-- **Bí mật của connector:** nạp từ secret manager qua biến môi trường, không lưu trong DB.
+- **Bí mật của connector:** người quản trị nhập trong app. Server mã hoá bằng AES-256-GCM rồi lưu trong DB. Khoá nằm ở tệp riêng ngoài DB (`NOTIFI_KEY_FILE`), và API không trả bí mật về.
 - **Quyền của tài khoản đồng bộ:** tài khoản ZenTao và bot Discord chỉ có quyền đọc.
 - **Rò rỉ qua nhãn:** tên dự án và tên kênh vẫn hiển thị với người đã nhận thông báo, kể cả khi sau đó họ mất quyền. RFC không đồng bộ ACL nên rủi ro này được chấp nhận. Có thể cấu hình để ẩn `context_label` theo dự án.
 - **Repo công khai:** `notifigrammer/` nằm trong repo Daypick đang công khai. Địa chỉ máy chủ, tên dự án, ID kênh và bảng ánh xạ người dùng chỉ nằm trong cấu hình lúc chạy, không đưa vào mã, dữ liệu mẫu hay test.

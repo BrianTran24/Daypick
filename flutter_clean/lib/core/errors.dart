@@ -69,7 +69,22 @@ enum Problem {
   theCollaboratorsHaveChangedChooseAgain,
   theMainLineNameAlreadyExists,
   theActionWasnTCompletedCheck,
-  languageDownloadFailed;
+  languageDownloadFailed,
+  notificationAddressInvalid,
+  notificationServerUnreachable,
+  notificationCodeRejected,
+  notificationAdminOnly,
+  notificationServerFailed,
+  sourceAddressInvalid,
+  sourceSignInFailed,
+  sourceSecretNeeded,
+  sourceAccessDenied,
+  sourceUnreachable,
+  sourceUserNotFound,
+  sourceAccountTaken,
+  sourceWatchNeeded,
+  sourceNotConnected,
+  sourceTimezoneInvalid,
 }
 
 /// An error that is written for the user and is safe to display. [detail] fills the text's

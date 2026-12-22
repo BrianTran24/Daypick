@@ -20,8 +20,10 @@ import (
 var ErrNotFound = errors.New("không tìm thấy người dùng")
 
 type User struct {
-	ID     int64
-	Locale string
+	ID          int64
+	Login, Name string
+	Locale      string
+	Admin       bool
 }
 
 type Store struct{ pool *pgxpool.Pool }
@@ -85,6 +87,17 @@ func (s *Store) Import(ctx context.Context, r io.Reader) (int, error) {
 	return len(rows), nil
 }
 
+// Add creates a person or updates their name, language and administrator right.
+func (s *Store) Add(ctx context.Context, login, name, locale string, admin bool) error {
+	if login == "" || name == "" {
+		return errors.New("cần login và name")
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO users (auth_subject, display_name, locale, is_admin) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (auth_subject) DO UPDATE SET display_name = excluded.display_name, locale = excluded.locale,
+		is_admin = excluded.is_admin`, login, name, locale, admin)
+	return err
+}
+
 // IssueToken returns a new token for the person. Only its hash is stored.
 func (s *Store) IssueToken(ctx context.Context, login string, ttl time.Duration) (string, error) {
 	token := rand.Text()
@@ -108,8 +121,8 @@ func (s *Store) RevokeTokens(ctx context.Context, login string) (int64, error) {
 
 func (s *Store) ByToken(ctx context.Context, token string) (u User, err error) {
 	hash := sha256.Sum256([]byte(token))
-	err = s.pool.QueryRow(ctx, `SELECT u.id, u.locale FROM access_tokens t JOIN users u ON u.id = t.user_id
-		WHERE t.token_hash = $1 AND t.expires_at > now()`, hash[:]).Scan(&u.ID, &u.Locale)
+	err = s.pool.QueryRow(ctx, `SELECT u.id, u.auth_subject, u.display_name, u.locale, u.is_admin FROM access_tokens t JOIN users u ON u.id = t.user_id
+		WHERE t.token_hash = $1 AND t.expires_at > now()`, hash[:]).Scan(&u.ID, &u.Login, &u.Name, &u.Locale, &u.Admin)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrNotFound
 	}

@@ -1039,5 +1039,257 @@
   "notNow": "Để sau",
   "@notNow": {
     "x-source": "Not now"
+  },
+  "notifications": "Thông báo",
+  "@notifications": {
+    "x-source": "Notifications"
+  },
+  "notificationsUnread": "Thông báo, {count} chưa đọc",
+  "@notificationsUnread": {
+    "x-source": "Notifications, {count} unread"
+  },
+  "allNotifications": "Tất cả",
+  "@allNotifications": {
+    "x-source": "All"
+  },
+  "unreadNotifications": "Chưa đọc",
+  "@unreadNotifications": {
+    "x-source": "Unread"
+  },
+  "markAllAsRead": "Đánh dấu tất cả đã đọc",
+  "@markAllAsRead": {
+    "x-source": "Mark all as read"
+  },
+  "notificationSources": "Nguồn thông báo",
+  "@notificationSources": {
+    "x-source": "Notification sources"
+  },
+  "notificationsReconnecting": "Chưa kết nối được máy chủ thông báo. Đang thử lại…",
+  "@notificationsReconnecting": {
+    "x-source": "The notification server can’t be reached. Trying again…"
+  },
+  "connectServerToGetNotifications": "Kết nối máy chủ Notifigrammer để xem thông báo từ ZenTao và Discord tại đây.",
+  "@connectServerToGetNotifications": {
+    "x-source": "Connect to a Notifigrammer server to see ZenTao and Discord notifications here."
+  },
+  "connectServer": "Kết nối máy chủ",
+  "@connectServer": {
+    "x-source": "Connect to server"
+  },
+  "nothingUnread": "Không có thông báo chưa đọc",
+  "@nothingUnread": {
+    "x-source": "Nothing unread"
+  },
+  "noNotificationsYet": "Chưa có thông báo. Hãy kết nối nguồn và liên kết tài khoản của bạn để nhận.",
+  "@noNotificationsYet": {
+    "x-source": "No notifications yet. Connect a source and link your account to get them."
+  },
+  "showOlder": "Xem cũ hơn",
+  "@showOlder": {
+    "x-source": "Show older"
+  },
+  "serverAddress": "Địa chỉ máy chủ",
+  "@serverAddress": {
+    "x-source": "Server address"
+  },
+  "accessCode": "Mã truy cập",
+  "@accessCode": {
+    "x-source": "Access code"
+  },
+  "accessCodeNote": "Người vận hành máy chủ cấp mã này cho bạn. Mã được giữ trong kho bảo mật của máy này, không nằm trong workspace.",
+  "@accessCodeNote": {
+    "x-source": "The person who runs the server gives you this code. It is kept in this computer’s secure store, not in your workspace."
+  },
+  "addressIsNotEncrypted": "Địa chỉ này dùng http nên mật khẩu có thể bị đọc trên mạng. Bấm lại lần nữa nếu vẫn muốn tiếp tục.",
+  "@addressIsNotEncrypted": {
+    "x-source": "This address uses http, so passwords can be read on the network. Submit again to continue anyway."
+  },
+  "serverConnectedTo": "Đang kết nối tới {address}",
+  "@serverConnectedTo": {
+    "x-source": "Connected to {address}"
+  },
+  "disconnectServer": "Ngắt kết nối máy chủ",
+  "@disconnectServer": {
+    "x-source": "Disconnect from server"
+  },
+  "disconnectServerNote": "Máy này sẽ không hiện thông báo nữa. Dữ liệu trên máy chủ không thay đổi.",
+  "@disconnectServerNote": {
+    "x-source": "This computer stops showing notifications. Nothing changes on the server."
+  },
+  "sourceNotSetUp": "Chưa kết nối",
+  "@sourceNotSetUp": {
+    "x-source": "Not connected"
+  },
+  "sourceFailing": "Máy chủ hiện không đọc được nguồn này",
+  "@sourceFailing": {
+    "x-source": "The server can’t read this source right now"
+  },
+  "linkYourAccountToGetNotifications": "Liên kết tài khoản của bạn để nhận thông báo",
+  "@linkYourAccountToGetNotifications": {
+    "x-source": "Link your account to get notifications"
+  },
+  "linkedAs": "Đã liên kết: {account}",
+  "@linkedAs": {
+    "x-source": "Linked as {account}"
+  },
+  "askAnAdministrator": "{name} chưa được kết nối. Hãy nhờ người quản trị thiết lập.",
+  "@askAnAdministrator": {
+    "x-source": "{name} isn’t connected yet. Ask an administrator to set it up."
+  },
+  "linkMyAccount": "Liên kết tài khoản của tôi",
+  "@linkMyAccount": {
+    "x-source": "Link my account"
+  },
+  "changeMyAccount": "Đổi tài khoản của tôi",
+  "@changeMyAccount": {
+    "x-source": "Change my account"
+  },
+  "unlinkMyAccount": "Gỡ tài khoản của tôi",
+  "@unlinkMyAccount": {
+    "x-source": "Unlink my account"
+  },
+  "setUpSource": "Thiết lập",
+  "@setUpSource": {
+    "x-source": "Set up"
+  },
+  "changeSource": "Sửa thiết lập",
+  "@changeSource": {
+    "x-source": "Change setup"
+  },
+  "removeSource": "Gỡ nguồn",
+  "@removeSource": {
+    "x-source": "Remove source"
+  },
+  "removeSourceNote": "Thao tác này gỡ kết nối {name}, các tài khoản đã liên kết và thông báo của nguồn này cho mọi người trên máy chủ. Dữ liệu trong {name} không thay đổi.",
+  "@removeSourceNote": {
+    "x-source": "For everyone on this server, this removes the {name} connection, its linked accounts and its notifications. Nothing changes in {name}."
+  },
+  "zentaoAddress": "Địa chỉ ZenTao",
+  "@zentaoAddress": {
+    "x-source": "ZenTao address"
+  },
+  "zentaoReaderAccount": "Tài khoản chung chỉ đọc",
+  "@zentaoReaderAccount": {
+    "x-source": "Shared read-only account"
+  },
+  "zentaoAccount": "Tài khoản ZenTao",
+  "@zentaoAccount": {
+    "x-source": "ZenTao account"
+  },
+  "zentaoPasswordLabel": "Mật khẩu ZenTao",
+  "@zentaoPasswordLabel": {
+    "x-source": "ZenTao password"
+  },
+  "zentaoTimezone": "Múi giờ của ZenTao",
+  "@zentaoTimezone": {
+    "x-source": "ZenTao time zone"
+  },
+  "zentaoSetupNote": "Máy chủ dùng tài khoản này để đọc hoạt động của bug cho mọi người. Không nên dùng tài khoản quản trị. Nếu đổi địa chỉ ZenTao, thông báo ZenTao cũ và các tài khoản đã liên kết sẽ bị xoá.",
+  "@zentaoSetupNote": {
+    "x-source": "The server uses this account to read bug activity for everyone. Don’t use an administrator account. If the ZenTao address changes, existing ZenTao notifications and linked accounts are removed."
+  },
+  "zentaoLinkNote": "Mật khẩu chỉ dùng một lần để xác minh tài khoản và không được lưu lại.",
+  "@zentaoLinkNote": {
+    "x-source": "Your password is used once to confirm the account and is not kept."
+  },
+  "discordBotLabel": "Mã bot Discord (token)",
+  "@discordBotLabel": {
+    "x-source": "Discord bot code (token)"
+  },
+  "discordSetupNote": "Hãy mời bot vào server Discord trước, với quyền xem kênh và đọc lịch sử tin nhắn.",
+  "@discordSetupNote": {
+    "x-source": "Invite the bot to your Discord server first, with permission to view channels and read message history."
+  },
+  "discordUserId": "ID người dùng Discord",
+  "@discordUserId": {
+    "x-source": "Discord user ID"
+  },
+  "discordLinkNote": "Trong Discord, bật Chế độ nhà phát triển, rồi bấm chuột phải vào tên của bạn và chọn Sao chép ID người dùng.",
+  "@discordLinkNote": {
+    "x-source": "In Discord, turn on Developer Mode, then right-click your name and choose Copy User ID."
+  },
+  "leaveEmptyToKeep": "Để trống nếu giữ nguyên",
+  "@leaveEmptyToKeep": {
+    "x-source": "Leave empty to keep the current one"
+  },
+  "chooseProducts": "Chọn sản phẩm",
+  "@chooseProducts": {
+    "x-source": "Choose products"
+  },
+  "chooseChannels": "Chọn kênh",
+  "@chooseChannels": {
+    "x-source": "Choose channels"
+  },
+  "noProducts": "Tài khoản này không thấy sản phẩm nào.",
+  "@noProducts": {
+    "x-source": "This account can’t see any products."
+  },
+  "noChannels": "Bot chưa thấy kênh nào. Hãy mời bot vào server Discord trước.",
+  "@noChannels": {
+    "x-source": "The bot can’t see any channels. Invite it to your Discord server first."
+  },
+  "saveSource": "Lưu và kết nối",
+  "@saveSource": {
+    "x-source": "Save and connect"
+  },
+  "notificationAddressInvalid": "Nhập địa chỉ bắt đầu bằng http:// hoặc https://.",
+  "@notificationAddressInvalid": {
+    "x-source": "Enter an address that starts with http:// or https://."
+  },
+  "notificationServerUnreachable": "Không kết nối được máy chủ thông báo. Hãy kiểm tra địa chỉ và mạng rồi thử lại.",
+  "@notificationServerUnreachable": {
+    "x-source": "Unable to reach the notification server. Check the address and your network, then try again."
+  },
+  "notificationCodeRejected": "Mã truy cập không đúng hoặc đã hết hạn. Hãy xin mã mới.",
+  "@notificationCodeRejected": {
+    "x-source": "The access code isn’t valid or has expired. Ask for a new one."
+  },
+  "notificationAdminOnly": "Chỉ người quản trị làm được việc này.",
+  "@notificationAdminOnly": {
+    "x-source": "Only administrators can do this."
+  },
+  "notificationServerFailed": "Máy chủ thông báo gặp lỗi (HTTP {statusCode}).",
+  "@notificationServerFailed": {
+    "x-source": "The notification server reported an error (HTTP {statusCode})."
+  },
+  "sourceAddressInvalid": "Nhập địa chỉ ZenTao, bắt đầu bằng http:// hoặc https://.",
+  "@sourceAddressInvalid": {
+    "x-source": "Enter the ZenTao address, starting with http:// or https://."
+  },
+  "sourceSignInFailed": "Nguồn không chấp nhận thông tin đăng nhập này. Hãy kiểm tra kỹ trước khi thử lại, vì ZenTao khoá tài khoản sau vài lần sai.",
+  "@sourceSignInFailed": {
+    "x-source": "The source didn’t accept these sign-in details. Check them before trying again: ZenTao locks accounts after several failures."
+  },
+  "sourceSecretNeeded": "Hãy nhập mật khẩu hoặc mã bot. Bản đã lưu chỉ dùng được với đúng địa chỉ và tài khoản cũ.",
+  "@sourceSecretNeeded": {
+    "x-source": "Enter the password or bot code. The saved one only works with the same address and account."
+  },
+  "sourceAccessDenied": "Tài khoản hoặc bot không có quyền đọc nguồn này. Hãy kiểm tra quyền.",
+  "@sourceAccessDenied": {
+    "x-source": "The account or bot can’t read this source. Check its permissions."
+  },
+  "sourceUnreachable": "Máy chủ không kết nối được nguồn này. Hãy kiểm tra địa chỉ.",
+  "@sourceUnreachable": {
+    "x-source": "The server can’t reach this source. Check the address."
+  },
+  "sourceUserNotFound": "Discord không có người dùng với ID này.",
+  "@sourceUserNotFound": {
+    "x-source": "Discord has no user with this ID."
+  },
+  "sourceAccountTaken": "Tài khoản này đã được người khác liên kết.",
+  "@sourceAccountTaken": {
+    "x-source": "Someone else has already linked this account."
+  },
+  "sourceWatchNeeded": "Hãy chọn ít nhất một mục.",
+  "@sourceWatchNeeded": {
+    "x-source": "Choose at least one."
+  },
+  "sourceNotConnected": "Nguồn này không còn được kết nối.",
+  "@sourceNotConnected": {
+    "x-source": "This source isn’t connected any more."
+  },
+  "sourceTimezoneInvalid": "Nhập múi giờ, ví dụ Asia/Ho_Chi_Minh.",
+  "@sourceTimezoneInvalid": {
+    "x-source": "Enter a time zone such as Asia/Ho_Chi_Minh."
   }
 }

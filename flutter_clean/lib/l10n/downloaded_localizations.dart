@@ -274,6 +274,69 @@ class DownloadedLocalizations extends AppLocalizationsEn {
     'languageAvailable': ['name'],
     'useLanguage': ['name'],
     'notNow': [],
+    'notifications': [],
+    'notificationsUnread': ['count'],
+    'allNotifications': [],
+    'unreadNotifications': [],
+    'markAllAsRead': [],
+    'notificationSources': [],
+    'notificationsReconnecting': [],
+    'connectServerToGetNotifications': [],
+    'connectServer': [],
+    'nothingUnread': [],
+    'noNotificationsYet': [],
+    'showOlder': [],
+    'serverAddress': [],
+    'accessCode': [],
+    'accessCodeNote': [],
+    'addressIsNotEncrypted': [],
+    'serverConnectedTo': ['address'],
+    'disconnectServer': [],
+    'disconnectServerNote': [],
+    'sourceNotSetUp': [],
+    'sourceFailing': [],
+    'linkYourAccountToGetNotifications': [],
+    'linkedAs': ['account'],
+    'askAnAdministrator': ['name'],
+    'linkMyAccount': [],
+    'changeMyAccount': [],
+    'unlinkMyAccount': [],
+    'setUpSource': [],
+    'changeSource': [],
+    'removeSource': [],
+    'removeSourceNote': ['name'],
+    'zentaoAddress': [],
+    'zentaoReaderAccount': [],
+    'zentaoAccount': [],
+    'zentaoPasswordLabel': [],
+    'zentaoTimezone': [],
+    'zentaoSetupNote': [],
+    'zentaoLinkNote': [],
+    'discordBotLabel': [],
+    'discordSetupNote': [],
+    'discordUserId': [],
+    'discordLinkNote': [],
+    'leaveEmptyToKeep': [],
+    'chooseProducts': [],
+    'chooseChannels': [],
+    'noProducts': [],
+    'noChannels': [],
+    'saveSource': [],
+    'notificationAddressInvalid': [],
+    'notificationServerUnreachable': [],
+    'notificationCodeRejected': [],
+    'notificationAdminOnly': [],
+    'notificationServerFailed': ['statusCode'],
+    'sourceAddressInvalid': [],
+    'sourceSignInFailed': [],
+    'sourceSecretNeeded': [],
+    'sourceAccessDenied': [],
+    'sourceUnreachable': [],
+    'sourceUserNotFound': [],
+    'sourceAccountTaken': [],
+    'sourceWatchNeeded': [],
+    'sourceNotConnected': [],
+    'sourceTimezoneInvalid': [],
   };
 
   @override
@@ -1080,4 +1143,199 @@ class DownloadedLocalizations extends AppLocalizationsEn {
 
   @override
   String get notNow => _texts['notNow'] ?? super.notNow;
+
+  @override
+  String get notifications => _texts['notifications'] ?? super.notifications;
+
+  @override
+  String notificationsUnread(String count) =>
+      fill(_texts['notificationsUnread'], {'count': count}) ?? super.notificationsUnread(count);
+
+  @override
+  String get allNotifications => _texts['allNotifications'] ?? super.allNotifications;
+
+  @override
+  String get unreadNotifications => _texts['unreadNotifications'] ?? super.unreadNotifications;
+
+  @override
+  String get markAllAsRead => _texts['markAllAsRead'] ?? super.markAllAsRead;
+
+  @override
+  String get notificationSources => _texts['notificationSources'] ?? super.notificationSources;
+
+  @override
+  String get notificationsReconnecting => _texts['notificationsReconnecting'] ?? super.notificationsReconnecting;
+
+  @override
+  String get connectServerToGetNotifications => _texts['connectServerToGetNotifications'] ?? super.connectServerToGetNotifications;
+
+  @override
+  String get connectServer => _texts['connectServer'] ?? super.connectServer;
+
+  @override
+  String get nothingUnread => _texts['nothingUnread'] ?? super.nothingUnread;
+
+  @override
+  String get noNotificationsYet => _texts['noNotificationsYet'] ?? super.noNotificationsYet;
+
+  @override
+  String get showOlder => _texts['showOlder'] ?? super.showOlder;
+
+  @override
+  String get serverAddress => _texts['serverAddress'] ?? super.serverAddress;
+
+  @override
+  String get accessCode => _texts['accessCode'] ?? super.accessCode;
+
+  @override
+  String get accessCodeNote => _texts['accessCodeNote'] ?? super.accessCodeNote;
+
+  @override
+  String get addressIsNotEncrypted => _texts['addressIsNotEncrypted'] ?? super.addressIsNotEncrypted;
+
+  @override
+  String serverConnectedTo(String address) =>
+      fill(_texts['serverConnectedTo'], {'address': address}) ?? super.serverConnectedTo(address);
+
+  @override
+  String get disconnectServer => _texts['disconnectServer'] ?? super.disconnectServer;
+
+  @override
+  String get disconnectServerNote => _texts['disconnectServerNote'] ?? super.disconnectServerNote;
+
+  @override
+  String get sourceNotSetUp => _texts['sourceNotSetUp'] ?? super.sourceNotSetUp;
+
+  @override
+  String get sourceFailing => _texts['sourceFailing'] ?? super.sourceFailing;
+
+  @override
+  String get linkYourAccountToGetNotifications => _texts['linkYourAccountToGetNotifications'] ?? super.linkYourAccountToGetNotifications;
+
+  @override
+  String linkedAs(String account) =>
+      fill(_texts['linkedAs'], {'account': account}) ?? super.linkedAs(account);
+
+  @override
+  String askAnAdministrator(String name) =>
+      fill(_texts['askAnAdministrator'], {'name': name}) ?? super.askAnAdministrator(name);
+
+  @override
+  String get linkMyAccount => _texts['linkMyAccount'] ?? super.linkMyAccount;
+
+  @override
+  String get changeMyAccount => _texts['changeMyAccount'] ?? super.changeMyAccount;
+
+  @override
+  String get unlinkMyAccount => _texts['unlinkMyAccount'] ?? super.unlinkMyAccount;
+
+  @override
+  String get setUpSource => _texts['setUpSource'] ?? super.setUpSource;
+
+  @override
+  String get changeSource => _texts['changeSource'] ?? super.changeSource;
+
+  @override
+  String get removeSource => _texts['removeSource'] ?? super.removeSource;
+
+  @override
+  String removeSourceNote(String name) =>
+      fill(_texts['removeSourceNote'], {'name': name}) ?? super.removeSourceNote(name);
+
+  @override
+  String get zentaoAddress => _texts['zentaoAddress'] ?? super.zentaoAddress;
+
+  @override
+  String get zentaoReaderAccount => _texts['zentaoReaderAccount'] ?? super.zentaoReaderAccount;
+
+  @override
+  String get zentaoAccount => _texts['zentaoAccount'] ?? super.zentaoAccount;
+
+  @override
+  String get zentaoPasswordLabel => _texts['zentaoPasswordLabel'] ?? super.zentaoPasswordLabel;
+
+  @override
+  String get zentaoTimezone => _texts['zentaoTimezone'] ?? super.zentaoTimezone;
+
+  @override
+  String get zentaoSetupNote => _texts['zentaoSetupNote'] ?? super.zentaoSetupNote;
+
+  @override
+  String get zentaoLinkNote => _texts['zentaoLinkNote'] ?? super.zentaoLinkNote;
+
+  @override
+  String get discordBotLabel => _texts['discordBotLabel'] ?? super.discordBotLabel;
+
+  @override
+  String get discordSetupNote => _texts['discordSetupNote'] ?? super.discordSetupNote;
+
+  @override
+  String get discordUserId => _texts['discordUserId'] ?? super.discordUserId;
+
+  @override
+  String get discordLinkNote => _texts['discordLinkNote'] ?? super.discordLinkNote;
+
+  @override
+  String get leaveEmptyToKeep => _texts['leaveEmptyToKeep'] ?? super.leaveEmptyToKeep;
+
+  @override
+  String get chooseProducts => _texts['chooseProducts'] ?? super.chooseProducts;
+
+  @override
+  String get chooseChannels => _texts['chooseChannels'] ?? super.chooseChannels;
+
+  @override
+  String get noProducts => _texts['noProducts'] ?? super.noProducts;
+
+  @override
+  String get noChannels => _texts['noChannels'] ?? super.noChannels;
+
+  @override
+  String get saveSource => _texts['saveSource'] ?? super.saveSource;
+
+  @override
+  String get notificationAddressInvalid => _texts['notificationAddressInvalid'] ?? super.notificationAddressInvalid;
+
+  @override
+  String get notificationServerUnreachable => _texts['notificationServerUnreachable'] ?? super.notificationServerUnreachable;
+
+  @override
+  String get notificationCodeRejected => _texts['notificationCodeRejected'] ?? super.notificationCodeRejected;
+
+  @override
+  String get notificationAdminOnly => _texts['notificationAdminOnly'] ?? super.notificationAdminOnly;
+
+  @override
+  String notificationServerFailed(String statusCode) =>
+      fill(_texts['notificationServerFailed'], {'statusCode': statusCode}) ?? super.notificationServerFailed(statusCode);
+
+  @override
+  String get sourceAddressInvalid => _texts['sourceAddressInvalid'] ?? super.sourceAddressInvalid;
+
+  @override
+  String get sourceSignInFailed => _texts['sourceSignInFailed'] ?? super.sourceSignInFailed;
+
+  @override
+  String get sourceSecretNeeded => _texts['sourceSecretNeeded'] ?? super.sourceSecretNeeded;
+
+  @override
+  String get sourceAccessDenied => _texts['sourceAccessDenied'] ?? super.sourceAccessDenied;
+
+  @override
+  String get sourceUnreachable => _texts['sourceUnreachable'] ?? super.sourceUnreachable;
+
+  @override
+  String get sourceUserNotFound => _texts['sourceUserNotFound'] ?? super.sourceUserNotFound;
+
+  @override
+  String get sourceAccountTaken => _texts['sourceAccountTaken'] ?? super.sourceAccountTaken;
+
+  @override
+  String get sourceWatchNeeded => _texts['sourceWatchNeeded'] ?? super.sourceWatchNeeded;
+
+  @override
+  String get sourceNotConnected => _texts['sourceNotConnected'] ?? super.sourceNotConnected;
+
+  @override
+  String get sourceTimezoneInvalid => _texts['sourceTimezoneInvalid'] ?? super.sourceTimezoneInvalid;
 }

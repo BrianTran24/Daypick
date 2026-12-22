@@ -41,6 +41,8 @@ type Client struct {
 	mu    sync.Mutex
 	token string
 	feed  func(day string) string // path of the activity feed, once known
+
+	requestType string // set together with feed
 }
 
 // New reads from the ZenTao at base, for example https://zentao.example.com. The account needs
@@ -303,7 +305,10 @@ func (c *Client) dynamic(ctx context.Context, day string, out any) error {
 			if err := c.do(ctx, http.MethodGet, "/index.php?mode=getconfig", nil, &conf); err != nil {
 				return fmt.Errorf("đọc cấu hình ZenTao: %w", err)
 			}
-			c.feed = feedPath(conf.Type, c.loc)
+			if conf.Type == "" {
+				return errors.New("địa chỉ này không phải ZenTao")
+			}
+			c.feed, c.requestType = feedPath(conf.Type, c.loc), conf.Type
 		}
 		var res struct {
 			Data string `json:"data"`
@@ -360,7 +365,9 @@ func (c *Client) signIn(ctx context.Context) error {
 	var res struct {
 		Token string `json:"token"`
 	}
-	if err := c.do(ctx, http.MethodPost, "/api.php/v1/tokens", body, &res); err != nil {
+	if err := c.do(ctx, http.MethodPost, "/api.php/v1/tokens", body, &res); refused(err) {
+		return ErrSignIn
+	} else if err != nil {
 		return fmt.Errorf("đăng nhập ZenTao: %w", err)
 	}
 	if res.Token == "" {

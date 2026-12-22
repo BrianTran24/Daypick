@@ -339,5 +339,257 @@
   "@theWorkspaceExceeds32Mb": {
     "x-source": "The workspace exceeds 32 MB.",
     "x-origin": "mac"
+  },
+  "notifications": "通知",
+  "@notifications": {
+    "x-source": "Notifications"
+  },
+  "notificationsUnread": "通知，{count} 則未讀",
+  "@notificationsUnread": {
+    "x-source": "Notifications, {count} unread"
+  },
+  "allNotifications": "全部",
+  "@allNotifications": {
+    "x-source": "All"
+  },
+  "unreadNotifications": "未讀",
+  "@unreadNotifications": {
+    "x-source": "Unread"
+  },
+  "markAllAsRead": "全部標為已讀",
+  "@markAllAsRead": {
+    "x-source": "Mark all as read"
+  },
+  "notificationSources": "通知來源",
+  "@notificationSources": {
+    "x-source": "Notification sources"
+  },
+  "notificationsReconnecting": "無法連線至通知伺服器，正在重試…",
+  "@notificationsReconnecting": {
+    "x-source": "The notification server can’t be reached. Trying again…"
+  },
+  "connectServerToGetNotifications": "連線至 Notifigrammer 伺服器，即可在此檢視禪道和 Discord 通知。",
+  "@connectServerToGetNotifications": {
+    "x-source": "Connect to a Notifigrammer server to see ZenTao and Discord notifications here."
+  },
+  "connectServer": "連線至伺服器",
+  "@connectServer": {
+    "x-source": "Connect to server"
+  },
+  "nothingUnread": "沒有未讀通知",
+  "@nothingUnread": {
+    "x-source": "Nothing unread"
+  },
+  "noNotificationsYet": "尚無通知。連接來源並連結您的帳號後即可接收。",
+  "@noNotificationsYet": {
+    "x-source": "No notifications yet. Connect a source and link your account to get them."
+  },
+  "showOlder": "檢視更早的通知",
+  "@showOlder": {
+    "x-source": "Show older"
+  },
+  "serverAddress": "伺服器位址",
+  "@serverAddress": {
+    "x-source": "Server address"
+  },
+  "accessCode": "存取碼",
+  "@accessCode": {
+    "x-source": "Access code"
+  },
+  "accessCodeNote": "存取碼由伺服器管理者提供，儲存在本機的安全儲存區中，不會寫入工作區。",
+  "@accessCodeNote": {
+    "x-source": "The person who runs the server gives you this code. It is kept in this computer’s secure store, not in your workspace."
+  },
+  "addressIsNotEncrypted": "此位址使用 http，密碼可能在網路上被讀取。再次提交即可繼續。",
+  "@addressIsNotEncrypted": {
+    "x-source": "This address uses http, so passwords can be read on the network. Submit again to continue anyway."
+  },
+  "serverConnectedTo": "已連線至 {address}",
+  "@serverConnectedTo": {
+    "x-source": "Connected to {address}"
+  },
+  "disconnectServer": "中斷伺服器連線",
+  "@disconnectServer": {
+    "x-source": "Disconnect from server"
+  },
+  "disconnectServerNote": "本機將不再顯示通知，伺服器上的資料不變。",
+  "@disconnectServerNote": {
+    "x-source": "This computer stops showing notifications. Nothing changes on the server."
+  },
+  "sourceNotSetUp": "未連接",
+  "@sourceNotSetUp": {
+    "x-source": "Not connected"
+  },
+  "sourceFailing": "伺服器目前無法讀取此來源",
+  "@sourceFailing": {
+    "x-source": "The server can’t read this source right now"
+  },
+  "linkYourAccountToGetNotifications": "連結您的帳號以接收通知",
+  "@linkYourAccountToGetNotifications": {
+    "x-source": "Link your account to get notifications"
+  },
+  "linkedAs": "已連結：{account}",
+  "@linkedAs": {
+    "x-source": "Linked as {account}"
+  },
+  "askAnAdministrator": "{name} 尚未連接。請聯絡管理員進行設定。",
+  "@askAnAdministrator": {
+    "x-source": "{name} isn’t connected yet. Ask an administrator to set it up."
+  },
+  "linkMyAccount": "連結我的帳號",
+  "@linkMyAccount": {
+    "x-source": "Link my account"
+  },
+  "changeMyAccount": "變更我的帳號",
+  "@changeMyAccount": {
+    "x-source": "Change my account"
+  },
+  "unlinkMyAccount": "取消連結我的帳號",
+  "@unlinkMyAccount": {
+    "x-source": "Unlink my account"
+  },
+  "setUpSource": "設定",
+  "@setUpSource": {
+    "x-source": "Set up"
+  },
+  "changeSource": "變更設定",
+  "@changeSource": {
+    "x-source": "Change setup"
+  },
+  "removeSource": "移除來源",
+  "@removeSource": {
+    "x-source": "Remove source"
+  },
+  "removeSourceNote": "這將為此伺服器上的所有人移除 {name} 連接、已連結的帳號及其通知。{name} 中的資料不變。",
+  "@removeSourceNote": {
+    "x-source": "For everyone on this server, this removes the {name} connection, its linked accounts and its notifications. Nothing changes in {name}."
+  },
+  "zentaoAddress": "禪道位址",
+  "@zentaoAddress": {
+    "x-source": "ZenTao address"
+  },
+  "zentaoReaderAccount": "共用唯讀帳號",
+  "@zentaoReaderAccount": {
+    "x-source": "Shared read-only account"
+  },
+  "zentaoAccount": "禪道帳號",
+  "@zentaoAccount": {
+    "x-source": "ZenTao account"
+  },
+  "zentaoPasswordLabel": "禪道密碼",
+  "@zentaoPasswordLabel": {
+    "x-source": "ZenTao password"
+  },
+  "zentaoTimezone": "禪道時區",
+  "@zentaoTimezone": {
+    "x-source": "ZenTao time zone"
+  },
+  "zentaoSetupNote": "伺服器使用此帳號為所有人讀取 Bug 動態。請勿使用管理員帳號。變更禪道位址會移除現有的禪道通知和已連結的帳號。",
+  "@zentaoSetupNote": {
+    "x-source": "The server uses this account to read bug activity for everyone. Don’t use an administrator account. If the ZenTao address changes, existing ZenTao notifications and linked accounts are removed."
+  },
+  "zentaoLinkNote": "密碼僅用於一次性確認帳號，不會儲存。",
+  "@zentaoLinkNote": {
+    "x-source": "Your password is used once to confirm the account and is not kept."
+  },
+  "discordBotLabel": "Discord 機器人權杖",
+  "@discordBotLabel": {
+    "x-source": "Discord bot code (token)"
+  },
+  "discordSetupNote": "請先邀請機器人加入 Discord 伺服器，並授予檢視頻道和讀取訊息歷史的權限。",
+  "@discordSetupNote": {
+    "x-source": "Invite the bot to your Discord server first, with permission to view channels and read message history."
+  },
+  "discordUserId": "Discord 使用者 ID",
+  "@discordUserId": {
+    "x-source": "Discord user ID"
+  },
+  "discordLinkNote": "在 Discord 中開啟開發者模式，然後在您的名字上按右鍵並選擇「複製使用者 ID」。",
+  "@discordLinkNote": {
+    "x-source": "In Discord, turn on Developer Mode, then right-click your name and choose Copy User ID."
+  },
+  "leaveEmptyToKeep": "留空則保持不變",
+  "@leaveEmptyToKeep": {
+    "x-source": "Leave empty to keep the current one"
+  },
+  "chooseProducts": "選擇產品",
+  "@chooseProducts": {
+    "x-source": "Choose products"
+  },
+  "chooseChannels": "選擇頻道",
+  "@chooseChannels": {
+    "x-source": "Choose channels"
+  },
+  "noProducts": "此帳號看不到任何產品。",
+  "@noProducts": {
+    "x-source": "This account can’t see any products."
+  },
+  "noChannels": "機器人看不到任何頻道。請先邀請它加入 Discord 伺服器。",
+  "@noChannels": {
+    "x-source": "The bot can’t see any channels. Invite it to your Discord server first."
+  },
+  "saveSource": "儲存並連接",
+  "@saveSource": {
+    "x-source": "Save and connect"
+  },
+  "notificationAddressInvalid": "請輸入以 http:// 或 https:// 開頭的位址。",
+  "@notificationAddressInvalid": {
+    "x-source": "Enter an address that starts with http:// or https://."
+  },
+  "notificationServerUnreachable": "無法連線至通知伺服器。請檢查位址和網路後重試。",
+  "@notificationServerUnreachable": {
+    "x-source": "Unable to reach the notification server. Check the address and your network, then try again."
+  },
+  "notificationCodeRejected": "存取碼無效或已過期。請索取新的存取碼。",
+  "@notificationCodeRejected": {
+    "x-source": "The access code isn’t valid or has expired. Ask for a new one."
+  },
+  "notificationAdminOnly": "只有管理員可以執行此操作。",
+  "@notificationAdminOnly": {
+    "x-source": "Only administrators can do this."
+  },
+  "notificationServerFailed": "通知伺服器發生錯誤（HTTP {statusCode}）。",
+  "@notificationServerFailed": {
+    "x-source": "The notification server reported an error (HTTP {statusCode})."
+  },
+  "sourceAddressInvalid": "請輸入以 http:// 或 https:// 開頭的禪道位址。",
+  "@sourceAddressInvalid": {
+    "x-source": "Enter the ZenTao address, starting with http:// or https://."
+  },
+  "sourceSignInFailed": "來源不接受這些登入資訊。請核對後再試：多次失敗後禪道會鎖定帳號。",
+  "@sourceSignInFailed": {
+    "x-source": "The source didn’t accept these sign-in details. Check them before trying again: ZenTao locks accounts after several failures."
+  },
+  "sourceSecretNeeded": "請輸入密碼或機器人權杖。已儲存的資訊僅適用於原本的位址和帳號。",
+  "@sourceSecretNeeded": {
+    "x-source": "Enter the password or bot code. The saved one only works with the same address and account."
+  },
+  "sourceAccessDenied": "該帳號或機器人無法讀取此來源。請檢查權限。",
+  "@sourceAccessDenied": {
+    "x-source": "The account or bot can’t read this source. Check its permissions."
+  },
+  "sourceUnreachable": "伺服器無法連線至此來源。請檢查位址。",
+  "@sourceUnreachable": {
+    "x-source": "The server can’t reach this source. Check the address."
+  },
+  "sourceUserNotFound": "Discord 中沒有此 ID 的使用者。",
+  "@sourceUserNotFound": {
+    "x-source": "Discord has no user with this ID."
+  },
+  "sourceAccountTaken": "此帳號已被其他人連結。",
+  "@sourceAccountTaken": {
+    "x-source": "Someone else has already linked this account."
+  },
+  "sourceWatchNeeded": "請至少選擇一項。",
+  "@sourceWatchNeeded": {
+    "x-source": "Choose at least one."
+  },
+  "sourceNotConnected": "此來源已中斷連線。",
+  "@sourceNotConnected": {
+    "x-source": "This source isn’t connected any more."
+  },
+  "sourceTimezoneInvalid": "請輸入時區，例如 Asia/Taipei。",
+  "@sourceTimezoneInvalid": {
+    "x-source": "Enter a time zone such as Asia/Ho_Chi_Minh."
   }
 }

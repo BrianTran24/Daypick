@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -19,13 +19,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/daypick/notifigrammer/internal/api"
-	"github.com/daypick/notifigrammer/internal/connector"
-	"github.com/daypick/notifigrammer/internal/connector/discord"
-	"github.com/daypick/notifigrammer/internal/connector/zentao"
 	"github.com/daypick/notifigrammer/internal/feed"
 	"github.com/daypick/notifigrammer/internal/grammar"
 	"github.com/daypick/notifigrammer/internal/ingest"
 	"github.com/daypick/notifigrammer/internal/runner"
+	"github.com/daypick/notifigrammer/internal/secret"
+	"github.com/daypick/notifigrammer/internal/sources"
 	"github.com/daypick/notifigrammer/internal/store"
 	"github.com/daypick/notifigrammer/internal/users"
 )
@@ -33,8 +32,9 @@ import (
 const usage = `Cách dùng: notifigrammer <lệnh> [tuỳ chọn]
 
 Lệnh:
-  serve          chạy API và các connector đã cấu hình
+  serve          chạy API và các connector đã kết nối trong app
   migrate        tạo hoặc cập nhật cấu trúc cơ sở dữ liệu
+  add-user       thêm hoặc sửa một người dùng, có thể kèm quyền quản trị
   import-users   nhập người dùng và tài khoản của họ ở từng nguồn từ tệp CSV
   token          cấp token truy cập cho một người dùng
   revoke         thu hồi mọi token của một người dùng
@@ -50,7 +50,7 @@ func main() {
 	defer stop()
 	commands := map[string]func(context.Context, []string) error{
 		"serve": serve, "migrate": migrate, "import-users": importUsers,
-		"token": token, "revoke": revoke, "status": status,
+		"add-user": addUser, "token": token, "revoke": revoke, "status": status,
 	}
 	if len(os.Args) < 2 || commands[os.Args[1]] == nil {
 		fmt.Fprint(os.Stderr, usage)
@@ -66,10 +66,6 @@ func env(name, def string) string {
 		return v
 	}
 	return def
-}
-
-func list(name string) []string {
-	return strings.FieldsFunc(os.Getenv(name), func(r rune) bool { return r == ',' || r == ' ' })
 }
 
 // open connects and migrates.
@@ -93,34 +89,6 @@ func open(ctx context.Context) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// connectors builds the sources whose settings are present. A half-configured source is an error.
-func connectors() ([]connector.Connector, error) {
-	var out []connector.Connector
-	if base := os.Getenv("ZENTAO_URL"); base != "" {
-		login, password, products := os.Getenv("ZENTAO_ACCOUNT"), os.Getenv("ZENTAO_PASSWORD"), list("ZENTAO_PRODUCTS")
-		if login == "" || password == "" || len(products) == 0 {
-			return nil, errors.New("ZenTao cần ZENTAO_ACCOUNT, ZENTAO_PASSWORD và ZENTAO_PRODUCTS")
-		}
-		if s := os.Getenv("ZENTAO_WEBHOOK_SECRET"); s != "" && len(s) < 24 {
-			return nil, errors.New("ZENTAO_WEBHOOK_SECRET cần ít nhất 24 ký tự")
-		}
-		// ZenTao's own default, unless its config/my.php says otherwise.
-		zone, err := time.LoadLocation(env("ZENTAO_TIMEZONE", "Asia/Shanghai"))
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, zentao.New(base, login, password, products, zone))
-	}
-	if token := os.Getenv("DISCORD_BOT_TOKEN"); token != "" {
-		channels := list("DISCORD_CHANNELS")
-		if len(channels) == 0 {
-			return nil, errors.New("Discord cần DISCORD_CHANNELS")
-		}
-		out = append(out, discord.New(token, channels))
-	}
-	return out, nil
-}
-
 func serve(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	addr := fs.String("addr", env("NOTIFI_ADDR", ":8090"), "địa chỉ lắng nghe")
@@ -134,7 +102,19 @@ func serve(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	sources, err := connectors()
+	hook := os.Getenv("ZENTAO_WEBHOOK_SECRET")
+	if hook != "" && len(hook) < 24 {
+		return errors.New("ZENTAO_WEBHOOK_SECRET cần ít nhất 24 ký tự")
+	}
+	keyFile := os.Getenv("NOTIFI_KEY_FILE")
+	if keyFile == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return errors.New("hãy đặt NOTIFI_KEY_FILE (xem README.md)")
+		}
+		keyFile = filepath.Join(home, ".notifigrammer", "secret.key")
+	}
+	box, err := secret.Open(keyFile)
 	if err != nil {
 		return err
 	}
@@ -151,22 +131,17 @@ func serve(ctx context.Context, args []string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	run := runner.New(pool, ingest.New(loc), *interval)
 	hub := api.NewHub()
+	conns := sources.New(pool, box, run, os.Getenv("DISCORD_API"))
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()
 	wg.Go(func() { hub.Listen(ctx, pool) })
 	wg.Go(func() { run.Clean(ctx, time.Duration(*keep)*24*time.Hour) })
-	for _, c := range sources {
-		log.Printf("nguồn %s: %d phạm vi", c.Source(), len(c.Scopes()))
-		wg.Go(func() { run.Run(ctx, c) })
-	}
-	if len(sources) == 0 {
-		log.Print("chưa cấu hình nguồn nào, chỉ chạy API")
-	}
+	wg.Go(func() { conns.Run(ctx) })
 
 	srv := &http.Server{Addr: *addr, ReadHeaderTimeout: 10 * time.Second, Handler: (&api.Server{
 		Pool: pool, Feed: feed.New(pool, templates), Users: users.New(pool), Runner: run, Hub: hub,
-		ZentaoSecret: os.Getenv("ZENTAO_WEBHOOK_SECRET"), Done: ctx.Done(),
+		Sources: conns, ZentaoSecret: hook, Done: ctx.Done(),
 	}).Handler()}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
@@ -211,6 +186,25 @@ func importUsers(ctx context.Context, args []string) error {
 		return err
 	}
 	log.Printf("đã nhập %d người dùng", n)
+	return nil
+}
+
+func addUser(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("add-user", flag.ExitOnError)
+	login := fs.String("login", "", "login của người dùng")
+	name := fs.String("name", "", "tên hiển thị")
+	locale := fs.String("locale", "vi", "vi, en hoặc zh")
+	admin := fs.Bool("admin", false, "cho phép kết nối nguồn trong app")
+	fs.Parse(args)
+	pool, err := open(ctx)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := users.New(pool).Add(ctx, *login, *name, *locale, *admin); err != nil {
+		return err
+	}
+	log.Printf("đã lưu %s", *login)
 	return nil
 }
 

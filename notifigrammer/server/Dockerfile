@@ -6,7 +6,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/notifigrammer ./cmd/notifigrammer
 
 FROM alpine:3.22
-RUN apk add --no-cache ca-certificates && adduser -D -H -u 10001 notifi
+RUN apk add --no-cache ca-certificates && adduser -D -H -u 10001 notifi && install -d -o notifi -m 700 /keys
 COPY --from=build /out/notifigrammer /usr/local/bin/notifigrammer
 USER notifi
 EXPOSE 8090

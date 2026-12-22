@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -46,7 +47,12 @@ type channel struct {
 
 // New watches the given channel ids, which the bot must be able to view.
 func New(token string, channels []string) *Client {
-	return &Client{token: token, channels: channels, api: "https://discord.com/api/v10",
+	return NewAt("https://discord.com/api/v10", token, channels)
+}
+
+// NewAt is New with another API address, for tests.
+func NewAt(api, token string, channels []string) *Client {
+	return &Client{token: token, channels: channels, api: strings.TrimRight(api, "/"),
 		http: &http.Client{Timeout: 20 * time.Second}, known: map[string]channel{}}
 }
 
@@ -205,7 +211,7 @@ func (c *Client) try(ctx context.Context, path string, out any) (time.Duration, 
 		seconds, _ := strconv.ParseFloat(res.Header.Get("Retry-After"), 64)
 		return time.Duration(max(seconds, 0.5) * float64(time.Second)), errors.New("Discord giới hạn tần suất gọi")
 	default:
-		return 0, fmt.Errorf("Discord trả mã %d", res.StatusCode)
+		return 0, Refusal(res.StatusCode)
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 32<<20)).Decode(out); err != nil {
 		return 0, errors.New("Discord trả JSON không đúng cấu trúc")

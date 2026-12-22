@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"log"
 	"sync"
 	"time"
@@ -50,9 +49,11 @@ func (r *Runner) lead(ctx context.Context, c connector.Connector) error {
 		return err
 	}
 	defer conn.Release()
-	h := fnv.New64a()
-	h.Write([]byte("notifigrammer:" + c.Source()))
-	key := int64(h.Sum64())
+	// Advisory locks cover the whole database, so the key names the schema too.
+	var key int64
+	if err := conn.QueryRow(ctx, "SELECT hashtextextended('notifigrammer:' || $1 || ':' || current_schema(), 0)", c.Source()).Scan(&key); err != nil {
+		return err
+	}
 	var locked bool
 	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", key).Scan(&locked); err != nil || !locked {
 		return err
@@ -154,10 +155,13 @@ func (r *Runner) syncDue(ctx context.Context, c connector.Connector) (bool, erro
 			return err
 		}
 		// A nudge that arrived during the sync may be about something it did not see, so run again.
-		_, err := tx.Exec(ctx, `UPDATE sync_cursors SET cursor = $3, last_status = 'ok', last_error = '', failures = 0,
+		tag, err := tx.Exec(ctx, `UPDATE sync_cursors SET cursor = $3, last_status = 'ok', last_error = '', failures = 0,
 			updated_at = now(),
 			next_run_at = now() + CASE WHEN nudged_at > $4 THEN 1 ELSE $5::float8 END * interval '1 second'
 			WHERE source_type = $1 AND scope = $2`, c.Source(), req.Scope, next, started, r.interval.Seconds())
+		if err == nil && tag.RowsAffected() == 0 {
+			return errors.New("phạm vi đã bị gỡ trong lúc sync") // drops what was just read
+		}
 		return err
 	})
 }

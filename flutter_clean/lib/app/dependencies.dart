@@ -7,6 +7,8 @@ import '../data/crypto/dpk1_cipher.dart';
 import '../data/local/encrypted_workspace_store.dart';
 import '../data/languages/file_language_store.dart';
 import '../data/languages/tms_language_source.dart';
+import '../data/notifications/http_notification_server.dart';
+import '../data/notifications/secure_server_login_store.dart';
 import '../data/platform/device_services_impl.dart';
 import '../data/remote/github_account.dart';
 import '../domain/repositories/device_services.dart';
@@ -17,6 +19,7 @@ import '../domain/session/workspace_session.dart';
 import '../domain/usecases/account/account_use_cases.dart';
 import '../domain/usecases/backup/backup_use_cases.dart';
 import '../domain/usecases/languages/languages.dart';
+import '../domain/usecases/notifications/server_connection.dart';
 import '../domain/usecases/sharing/sharing_use_cases.dart';
 import '../domain/usecases/tasks/task_use_cases.dart';
 import '../domain/usecases/workspace/watch_workspace.dart';
@@ -27,6 +30,10 @@ import 'use_cases.dart';
 /// Opens the languages on this computer. Damaged or missing files mean English.
 Future<Languages> buildLanguages() async =>
     Languages.open(await FileLanguageStore.open(), TmsLanguageSource(tmsUrl, tmsProject, tmsSigners), bundledRelease: bundledRelease);
+
+/// Opens the connection to the notification server, if this computer has one.
+Future<ServerConnection> buildServerConnection() =>
+    ServerConnection.open(const SecureServerLoginStore(), HttpNotificationServer.new);
 
 /// Opens the local workspace and builds every use case. Throws an AppError when the workspace
 /// can't be unlocked; the original file is never overwritten.

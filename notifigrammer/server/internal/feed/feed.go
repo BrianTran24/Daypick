@@ -32,6 +32,7 @@ type Item struct {
 	Events     int               `json:"events"`
 	Unread     int               `json:"unread"`
 	Target     json.RawMessage   `json:"target_ref"`
+	URL        string            `json:"url"` // the original; filled in by the API
 	OccurredAt time.Time         `json:"occurred_at"`
 }
 

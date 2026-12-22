@@ -18,6 +18,8 @@ import (
 	"github.com/daypick/notifigrammer/internal/grammar"
 	"github.com/daypick/notifigrammer/internal/ingest"
 	"github.com/daypick/notifigrammer/internal/runner"
+	"github.com/daypick/notifigrammer/internal/secret"
+	"github.com/daypick/notifigrammer/internal/sources"
 	"github.com/daypick/notifigrammer/internal/store/storetest"
 	"github.com/daypick/notifigrammer/internal/users"
 )
@@ -50,9 +52,13 @@ func TestAPI(t *testing.T) {
 	listening, stop := context.WithCancel(ctx)
 	defer stop()
 	go hub.Listen(listening, pool)
+	box, err := secret.New(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
 	hookKey := strings.Repeat("x", 24)
 	srv := httptest.NewServer((&Server{Pool: pool, Feed: feed.New(pool, templates), Users: people, Runner: run, Hub: hub,
-		ZentaoSecret: hookKey, Done: listening.Done()}).Handler())
+		Sources: sources.New(pool, box, run, ""), ZentaoSecret: hookKey, Done: listening.Done()}).Handler())
 	defer srv.Close()
 
 	do := func(method, path, token, body string) (int, string) {

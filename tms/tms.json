@@ -28,6 +28,11 @@
   "macStrings": "../macos/Resources",
   "ignore": [
     "Bearer {token}",
+    "Bearer {code}",
+    "data: ",
+    "ZenTao",
+    "Discord",
+    "Asia/Shanghai",
     "Encrypted snapshot",
     "Daypick-Flutter",
     "Daypick",

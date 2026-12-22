@@ -1,5 +1,6 @@
 # docker compose up -d --build
-# Nhập người dùng: docker compose run --rm -v ./users.csv:/users.csv:ro app import-users -file /users.csv
+# Thêm người quản trị: docker compose run --rm app add-user -login an -name An -admin
+# Cấp mã truy cập:     docker compose run --rm app token -login an
 services:
   db:
     image: postgres:16
@@ -23,17 +24,14 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://notifi:notifi@db:5432/notifi?sslmode=disable
-      ZENTAO_URL: ${ZENTAO_URL:-}
-      ZENTAO_ACCOUNT: ${ZENTAO_ACCOUNT:-}
-      ZENTAO_PASSWORD: ${ZENTAO_PASSWORD:-}
-      ZENTAO_PRODUCTS: ${ZENTAO_PRODUCTS:-}
-      ZENTAO_TIMEZONE: ${ZENTAO_TIMEZONE:-Asia/Shanghai}
+      NOTIFI_KEY_FILE: /keys/secret.key
       ZENTAO_WEBHOOK_SECRET: ${ZENTAO_WEBHOOK_SECRET:-}
-      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
-      DISCORD_CHANNELS: ${DISCORD_CHANNELS:-}
+    volumes:
+      - keys:/keys # mất khoá này thì phải nhập lại mật khẩu và mã bot trong app
     ports:
       - "8090:8090"
     restart: unless-stopped
 
 volumes:
+  keys:
   pgdata:

@@ -20,6 +20,7 @@ import '../../domain/usecases/tasks/task_use_cases.dart';
 import '../../l10n/app_localizations.dart';
 import '../l10n/problem_text.dart';
 import 'language_controller.dart';
+import 'notifications_controller.dart';
 
 enum ViewMode { board, graph, heat, calendar }
 
@@ -38,7 +39,7 @@ class ColumnView {
 }
 
 class WorkspaceController extends ChangeNotifier {
-  WorkspaceController(this._u, this.lang) : state = _u.watch.current {
+  WorkspaceController(this._u, this.lang, this.notices) : state = _u.watch.current {
     _subscriptions = [
       _u.watch.changes.listen((s) {
         state = s;
@@ -53,6 +54,7 @@ class WorkspaceController extends ChangeNotifier {
 
   final UseCases _u;
   final LanguageController lang;
+  final NotificationsController notices;
 
   /// The app's text in the chosen language.
   AppLocalizations get t => lang.text;

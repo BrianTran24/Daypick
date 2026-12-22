@@ -23,7 +23,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final u = await buildDependencies(store: MemoryStore(), github: FakeGitHub({}), backupFiles: NoBackupFiles());
-    final c = WorkspaceController(u, await languages());
+    final c = await workspace(u, await languages());
     addTearDown(c.dispose);
     await tester.pumpWidget(DaypickApp(c));
     await tester.pumpAndSettle();
@@ -52,7 +52,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final u = await buildDependencies(store: MemoryStore(), github: FakeGitHub({}), backupFiles: NoBackupFiles());
-    final c = WorkspaceController(u, await languages());
+    final c = await workspace(u, await languages());
     addTearDown(c.dispose);
     await tester.pumpWidget(DaypickApp(c));
     await tester.pumpAndSettle();
@@ -80,7 +80,7 @@ void main() {
         'vi': {'newTask': 'Việc mới', 'calendar': 'Lịch', 'language': 'Ngôn ngữ'},
       };
     final u = await buildDependencies(store: MemoryStore(), github: FakeGitHub({}), backupFiles: NoBackupFiles());
-    final c = WorkspaceController(u, await languages(tms: tms, system: const Locale('vi', 'VN')));
+    final c = await workspace(u, await languages(tms: tms, system: const Locale('vi', 'VN')));
     addTearDown(c.dispose);
     await tester.pumpWidget(DaypickApp(c));
     await tester.pumpAndSettle();

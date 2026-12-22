@@ -455,5 +455,110 @@
       }
     }
   },
-  "notNow": "Not now"
+  "notNow": "Not now",
+  "notifications": "Notifications",
+  "notificationsUnread": "Notifications, {count} unread",
+  "@notificationsUnread": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "allNotifications": "All",
+  "unreadNotifications": "Unread",
+  "markAllAsRead": "Mark all as read",
+  "notificationSources": "Notification sources",
+  "notificationsReconnecting": "The notification server can’t be reached. Trying again…",
+  "connectServerToGetNotifications": "Connect to a Notifigrammer server to see ZenTao and Discord notifications here.",
+  "connectServer": "Connect to server",
+  "nothingUnread": "Nothing unread",
+  "noNotificationsYet": "No notifications yet. Connect a source and link your account to get them.",
+  "showOlder": "Show older",
+  "serverAddress": "Server address",
+  "accessCode": "Access code",
+  "accessCodeNote": "The person who runs the server gives you this code. It is kept in this computer’s secure store, not in your workspace.",
+  "addressIsNotEncrypted": "This address uses http, so passwords can be read on the network. Submit again to continue anyway.",
+  "serverConnectedTo": "Connected to {address}",
+  "@serverConnectedTo": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "disconnectServer": "Disconnect from server",
+  "disconnectServerNote": "This computer stops showing notifications. Nothing changes on the server.",
+  "sourceNotSetUp": "Not connected",
+  "sourceFailing": "The server can’t read this source right now",
+  "linkYourAccountToGetNotifications": "Link your account to get notifications",
+  "linkedAs": "Linked as {account}",
+  "@linkedAs": {
+    "placeholders": {
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "askAnAdministrator": "{name} isn’t connected yet. Ask an administrator to set it up.",
+  "@askAnAdministrator": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "linkMyAccount": "Link my account",
+  "changeMyAccount": "Change my account",
+  "unlinkMyAccount": "Unlink my account",
+  "setUpSource": "Set up",
+  "changeSource": "Change setup",
+  "removeSource": "Remove source",
+  "removeSourceNote": "For everyone on this server, this removes the {name} connection, its linked accounts and its notifications. Nothing changes in {name}.",
+  "@removeSourceNote": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "zentaoAddress": "ZenTao address",
+  "zentaoReaderAccount": "Shared read-only account",
+  "zentaoAccount": "ZenTao account",
+  "zentaoPasswordLabel": "ZenTao password",
+  "zentaoTimezone": "ZenTao time zone",
+  "zentaoSetupNote": "The server uses this account to read bug activity for everyone. Don’t use an administrator account. If the ZenTao address changes, existing ZenTao notifications and linked accounts are removed.",
+  "zentaoLinkNote": "Your password is used once to confirm the account and is not kept.",
+  "discordBotLabel": "Discord bot code (token)",
+  "discordSetupNote": "Invite the bot to your Discord server first, with permission to view channels and read message history.",
+  "discordUserId": "Discord user ID",
+  "discordLinkNote": "In Discord, turn on Developer Mode, then right-click your name and choose Copy User ID.",
+  "leaveEmptyToKeep": "Leave empty to keep the current one",
+  "chooseProducts": "Choose products",
+  "chooseChannels": "Choose channels",
+  "noProducts": "This account can’t see any products.",
+  "noChannels": "The bot can’t see any channels. Invite it to your Discord server first.",
+  "saveSource": "Save and connect",
+  "notificationAddressInvalid": "Enter an address that starts with http:// or https://.",
+  "notificationServerUnreachable": "Unable to reach the notification server. Check the address and your network, then try again.",
+  "notificationCodeRejected": "The access code isn’t valid or has expired. Ask for a new one.",
+  "notificationAdminOnly": "Only administrators can do this.",
+  "notificationServerFailed": "The notification server reported an error (HTTP {statusCode}).",
+  "@notificationServerFailed": {
+    "placeholders": {
+      "statusCode": {
+        "type": "String"
+      }
+    }
+  },
+  "sourceAddressInvalid": "Enter the ZenTao address, starting with http:// or https://.",
+  "sourceSignInFailed": "The source didn’t accept these sign-in details. Check them before trying again: ZenTao locks accounts after several failures.",
+  "sourceSecretNeeded": "Enter the password or bot code. The saved one only works with the same address and account.",
+  "sourceAccessDenied": "The account or bot can’t read this source. Check its permissions.",
+  "sourceUnreachable": "The server can’t reach this source. Check the address.",
+  "sourceUserNotFound": "Discord has no user with this ID.",
+  "sourceAccountTaken": "Someone else has already linked this account.",
+  "sourceWatchNeeded": "Choose at least one.",
+  "sourceNotConnected": "This source isn’t connected any more.",
+  "sourceTimezoneInvalid": "Enter a time zone such as Asia/Ho_Chi_Minh."
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/daypick/notifigrammer/internal/connector/zentao"
 	"github.com/daypick/notifigrammer/internal/feed"
 	"github.com/daypick/notifigrammer/internal/runner"
+	"github.com/daypick/notifigrammer/internal/sources"
 	"github.com/daypick/notifigrammer/internal/users"
 )
 
@@ -26,11 +27,12 @@ const (
 )
 
 type Server struct {
-	Pool   *pgxpool.Pool
-	Feed   *feed.Feed
-	Users  *users.Store
-	Runner *runner.Runner
-	Hub    *Hub
+	Pool    *pgxpool.Pool
+	Feed    *feed.Feed
+	Users   *users.Store
+	Runner  *runner.Runner
+	Hub     *Hub
+	Sources *sources.Manager
 	// ZentaoSecret is the last part of the webhook address. Empty turns the webhook off.
 	ZentaoSecret string
 	// Done ends open streams so the server can shut down.
@@ -46,6 +48,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/notifications/stream", s.auth(s.stream))
 	mux.HandleFunc("POST /api/v1/notifications/read-all", s.auth(s.readAll))
 	mux.HandleFunc("POST /api/v1/notifications/{id}/read", s.auth(s.read))
+	mux.HandleFunc("GET /api/v1/me", s.auth(s.me))
+	mux.HandleFunc("GET /api/v1/sources", s.auth(s.sources))
+	mux.HandleFunc("POST /api/v1/sources/{type}/options", s.admin(s.options))
+	mux.HandleFunc("PUT /api/v1/sources/{type}", s.admin(s.saveSource))
+	mux.HandleFunc("DELETE /api/v1/sources/{type}", s.admin(s.deleteSource))
+	mux.HandleFunc("PUT /api/v1/sources/{type}/account", s.auth(s.link))
+	mux.HandleFunc("DELETE /api/v1/sources/{type}/account", s.auth(s.unlink))
 	return mux
 }
 
@@ -108,11 +117,23 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, u users.User) {
 			return
 		}
 	}
+	locale := u.Locale
+	if v := q.Get("locale"); v == "vi" || v == "en" || v == "zh" {
+		locale = v // the app's own language
+	}
 	// One extra tells whether there is another page.
-	items, err := s.Feed.List(r.Context(), u.ID, u.Locale, before, limit+1, q.Get("unread") == "true")
+	items, err := s.Feed.List(r.Context(), u.ID, locale, before, limit+1, q.Get("unread") == "true")
 	if err != nil {
 		broken(w, r, err)
 		return
+	}
+	link, err := s.Sources.Links(r.Context())
+	if err != nil {
+		broken(w, r, err)
+		return
+	}
+	for i := range items {
+		items[i].URL = link(items[i].Source, items[i].Target)
 	}
 	var next *string
 	if len(items) > limit {
