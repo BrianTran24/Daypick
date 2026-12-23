@@ -1291,5 +1291,17 @@
   "sourceTimezoneInvalid": "Nhập múi giờ, ví dụ Asia/Ho_Chi_Minh.",
   "@sourceTimezoneInvalid": {
     "x-source": "Enter a time zone such as Asia/Ho_Chi_Minh."
+  },
+  "memberLabel": "Thành viên",
+  "@memberLabel": {
+    "x-source": "Member"
+  },
+  "allMembers": "Tất cả thành viên",
+  "@allMembers": {
+    "x-source": "All members"
+  },
+  "unassigned": "Chưa giao",
+  "@unassigned": {
+    "x-source": "Unassigned"
   }
 }

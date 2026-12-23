@@ -302,31 +302,50 @@ class _Workspace extends StatelessWidget {
       ),
       Padding(
         padding: const EdgeInsets.fromLTRB(24, 6, 24, 10),
-        child: Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${c.current.name}  /  ${link != null ? c.t.shared2 : c.t.local}', style: TextStyle(color: p.sub, fontSize: 12)),
-              Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-                Flexible(child: Text(branchTitle, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800))),
-                const SizedBox(width: 10),
-                Text(c.t.done2('$done', '${items.length}'), style: TextStyle(color: p.sub, fontSize: 13)),
-              ]),
+        child: LayoutBuilder(builder: (context, box) {
+          final title = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${c.current.name}  /  ${link != null ? c.t.shared2 : c.t.local}', style: TextStyle(color: p.sub, fontSize: 12)),
+            Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+              Flexible(child: Text(branchTitle, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800))),
+              const SizedBox(width: 10),
+              Text(c.t.done2('$done', '${items.length}'), style: TextStyle(color: p.sub, fontSize: 13)),
             ]),
-          ),
-          SizedBox(width: 220, child: _SearchBox(c)),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 170,
-            child: Choice<String>(
-              label: c.t.priority,
-              value: c.filter,
-              items: {'all': c.t.allPriorities, for (final i in [2, 1, 0]) '$i': c.t.priority2(c.priorityNames[i])},
-              onChanged: c.setFilter,
+          ]);
+          final filters = [
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 170,
+              child: Choice<String>(label: c.t.memberLabel, value: c.memberFilter, items: c.memberChoices, onChanged: c.setMemberFilter),
             ),
-          ),
-          const SizedBox(width: 8),
-          Soft(c.t.newTask, () => openEditor(context, c), icon: Icons.add, primary: true),
-        ]),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 170,
+              child: Choice<String>(
+                label: c.t.priority,
+                value: c.filter,
+                items: {'all': c.t.allPriorities, for (final i in [2, 1, 0]) '$i': c.t.priority2(c.priorityNames[i])},
+                onChanged: c.setFilter,
+              ),
+            ),
+          ];
+          final add = Soft(c.t.newTask, () => openEditor(context, c), icon: Icons.add, primary: true);
+          // Without room for everything in one row, the filters get their own.
+          if (box.maxWidth < 940) {
+            return Column(children: [
+              Row(children: [Expanded(child: title), const SizedBox(width: 8), add]),
+              const SizedBox(height: 12),
+              Row(children: [Expanded(child: _SearchBox(c)), ...filters]),
+            ]);
+          }
+          return Row(children: [
+            Expanded(child: title),
+            const SizedBox(width: 8),
+            SizedBox(width: 200, child: _SearchBox(c)),
+            ...filters,
+            const SizedBox(width: 8),
+            add,
+          ]);
+        }),
       ),
       Expanded(
         child: switch (c.mode) {

@@ -560,5 +560,8 @@
   "sourceAccountTaken": "Someone else has already linked this account.",
   "sourceWatchNeeded": "Choose at least one.",
   "sourceNotConnected": "This source isn’t connected any more.",
-  "sourceTimezoneInvalid": "Enter a time zone such as Asia/Ho_Chi_Minh."
+  "sourceTimezoneInvalid": "Enter a time zone such as Asia/Ho_Chi_Minh.",
+  "memberLabel": "Member",
+  "allMembers": "All members",
+  "unassigned": "Unassigned"
 }

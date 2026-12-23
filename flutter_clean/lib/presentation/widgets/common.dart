@@ -128,7 +128,7 @@ class Choice<T> extends StatelessWidget {
           value: value,
           isDense: true,
           isExpanded: true,
-          items: [for (final e in items.entries) DropdownMenuItem<T>(value: e.key, child: Text(e.value))],
+          items: [for (final e in items.entries) DropdownMenuItem<T>(value: e.key, child: Text(e.value, maxLines: 1, overflow: TextOverflow.ellipsis))],
           onChanged: (v) {
             if (v != null) onChanged(v);
           },

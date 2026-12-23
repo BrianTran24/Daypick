@@ -591,5 +591,17 @@
   "sourceTimezoneInvalid": "請輸入時區，例如 Asia/Taipei。",
   "@sourceTimezoneInvalid": {
     "x-source": "Enter a time zone such as Asia/Ho_Chi_Minh."
+  },
+  "memberLabel": "成員",
+  "@memberLabel": {
+    "x-source": "Member"
+  },
+  "allMembers": "所有成員",
+  "@allMembers": {
+    "x-source": "All members"
+  },
+  "unassigned": "未指派",
+  "@unassigned": {
+    "x-source": "Unassigned"
   }
 }

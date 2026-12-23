@@ -591,5 +591,17 @@
   "sourceTimezoneInvalid": "请输入时区，例如 Asia/Shanghai。",
   "@sourceTimezoneInvalid": {
     "x-source": "Enter a time zone such as Asia/Ho_Chi_Minh."
+  },
+  "memberLabel": "成员",
+  "@memberLabel": {
+    "x-source": "Member"
+  },
+  "allMembers": "所有成员",
+  "@allMembers": {
+    "x-source": "All members"
+  },
+  "unassigned": "未分配",
+  "@unassigned": {
+    "x-source": "Unassigned"
   }
 }

@@ -337,6 +337,9 @@ class DownloadedLocalizations extends AppLocalizationsEn {
     'sourceWatchNeeded': [],
     'sourceNotConnected': [],
     'sourceTimezoneInvalid': [],
+    'memberLabel': [],
+    'allMembers': [],
+    'unassigned': [],
   };
 
   @override
@@ -1338,4 +1341,13 @@ class DownloadedLocalizations extends AppLocalizationsEn {
 
   @override
   String get sourceTimezoneInvalid => _texts['sourceTimezoneInvalid'] ?? super.sourceTimezoneInvalid;
+
+  @override
+  String get memberLabel => _texts['memberLabel'] ?? super.memberLabel;
+
+  @override
+  String get allMembers => _texts['allMembers'] ?? super.allMembers;
+
+  @override
+  String get unassigned => _texts['unassigned'] ?? super.unassigned;
 }

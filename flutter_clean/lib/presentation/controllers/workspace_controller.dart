@@ -77,6 +77,7 @@ class WorkspaceController extends ChangeNotifier {
   String branchId = Branch.mainId;
   String query = '';
   String filter = 'all';
+  String _memberFilter = 'all';
   DateTime month = DateTime.now();
   String focusDate = day();
   int busy = 0;
@@ -148,11 +149,28 @@ class WorkspaceController extends ChangeNotifier {
     return sig ?? '@${person.login}';
   }
 
+  /// The choices of the member filter: everyone, nobody, then each person with a task shown here.
+  Map<String, String> get memberChoices {
+    final people = {
+      for (final x in items)
+        for (final m in x.task.assignees) '${m.id}': who(m)
+    }.entries.toList()
+      ..sort((a, b) => a.value.toLowerCase().compareTo(b.value.toLowerCase()));
+    return {'all': t.allMembers, 'none': t.unassigned, ...Map.fromEntries(people)};
+  }
+
+  /// A person's GitHub ID, 'none' for tasks without one, or 'all'. Falls back to 'all' once the
+  /// chosen person has no task left here.
+  String get memberFilter => memberChoices.containsKey(_memberFilter) ? _memberFilter : 'all';
+
   List<TaskItem> get visibleItems {
     final q = query.toLowerCase();
+    final member = memberFilter;
     return items.where((x) {
       final t = x.task;
       if (filter != 'all' && '${t.priority}' != filter) return false;
+      if (member == 'none' && t.assignees.isNotEmpty) return false;
+      if (member != 'all' && member != 'none' && !t.assignees.any((m) => '${m.id}' == member)) return false;
       final hay = [
         t.title,
         t.notes,
@@ -182,6 +200,11 @@ class WorkspaceController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setMemberFilter(String m) {
+    _memberFilter = m;
+    notifyListeners();
+  }
+
   void setMonth(DateTime m) {
     month = m;
     notifyListeners();
@@ -195,6 +218,7 @@ class WorkspaceController extends ChangeNotifier {
   void _resetFilters() {
     query = '';
     filter = 'all';
+    _memberFilter = 'all';
   }
 
   /// Shows [id] (a branch of the current main line) with the filters cleared.
